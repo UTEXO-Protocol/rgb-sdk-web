@@ -18,6 +18,7 @@ src/
     types.ts          the runtime API this package calls
     session.ts        the open wallet: handle, sync, sign, flush
     lock.ts           the Web Lock on an open wallet (WALLET_STORAGE_IN_USE)
+    psbt.ts           fee, size and txid of a PSBT before approval
     codec.ts          decoding of every WasmWallet result to the core types
     rgb-lib-messages.generated.ts   beta.7 error table (generated)
 ```
@@ -73,18 +74,21 @@ beta.7; state saved by beta.4 does not.
 
 ## Status
 
-| Step                                                                                    | State |
-| --------------------------------------------------------------------------------------- | ----- |
-| 1. Remove RLN, depend on the split core and `@utexo/rgb-lib-wasm`                       | done  |
-| 2. Move `RgbLibWeb` and its tests here                                                  | done  |
-| 3. Load the WASM runtime inside the package                                             | done  |
-| 4. One-call start: `RgbLibWeb.create()`, `generateKeys`, one config object              | done  |
-| VSS backup: zero config, `backupToVss()`, automatic upload                              | done  |
-| VSS restore before connect, unrestored-backup hold                                      | done  |
-| Byte backup: `exportBackup()`, `restoreBackup()`, with e2e                              | done  |
-| VSS backup and restore e2e against a local VSS server                                   | done  |
-| Burn: `burn()`, `getBfaCapabilities()`, `getConsignment()`                              | done  |
-| Prepare, approve, submit: `beginEnd` and `psbt` carriers (unit tests only)              | done  |
-| rgb-lib-wasm 1.0.0-beta.5: Web Lock, `signal`, `witnessVersion`, `checkIndexerUrl`      | done  |
-| `allowRecklessSchemas` (mainnet schemas) and `getAssetMetadata()`, unit tests           | done  |
-| rgb-lib-wasm 1.0.0-beta.7: any transfer's consignment, `assetId` in `getReceivedMint()` | done  |
+| Step                                                                                                    | State |
+| ------------------------------------------------------------------------------------------------------- | ----- |
+| 1. Remove RLN, depend on the split core and `@utexo/rgb-lib-wasm`                                       | done  |
+| 2. Move `RgbLibWeb` and its tests here                                                                  | done  |
+| 3. Load the WASM runtime inside the package                                                             | done  |
+| 4. One-call start: `RgbLibWeb.create()`, `generateKeys`, one config object                              | done  |
+| VSS backup: zero config, `backupToVss()`, automatic upload                                              | done  |
+| VSS restore before connect, unrestored-backup hold                                                      | done  |
+| Byte backup: `exportBackup()`, `restoreBackup()`, with e2e                                              | done  |
+| VSS backup and restore e2e against a local VSS server                                                   | done  |
+| Burn: `burn()`, `getBfaCapabilities()`, `getConsignment()`                                              | done  |
+| Prepare, approve, submit: `beginEnd` and `psbt` carriers, with e2e                                      | done  |
+| rgb-lib-wasm 1.0.0-beta.5: Web Lock, `signal`, `witnessVersion`, `checkIndexerUrl`                      | done  |
+| `allowRecklessSchemas` (mainnet schemas) and `getAssetMetadata()`, unit tests                           | done  |
+| rgb-lib-wasm 1.0.0-beta.7: any transfer's consignment, `assetId` in `getReceivedMint()`                 | done  |
+| Requested amounts of outgoing transfers in the history, with e2e                                        | done  |
+| `signet_custom` network, unit tests                                                                     | done  |
+| `listPendingVanillaTxs()`, `abortPendingVanillaTx()`; a failed one-step call reserves nothing, with e2e | done  |

@@ -1,8 +1,8 @@
 # @utexo/rgb-sdk-web
 
-> **Not released yet.** This branch turns `@utexo/rgb-sdk-web` into the RGB
-> on-chain wallet engine for browsers. The version on npm today is the RLN
-> (Lightning) wallet.
+> [!NOTE]
+> This is a beta. The API may change between beta releases; read
+> [CHANGELOG.md](CHANGELOG.md) before upgrading.
 
 `RgbLibWeb` is an RGB on-chain (`RGB_L1`) wallet that runs in the browser, over
 [`@utexo/rgb-lib-wasm`](https://www.npmjs.com/package/@utexo/rgb-lib-wasm). It
@@ -23,7 +23,7 @@ This package has no Lightning.
 ## Installation
 
 ```bash
-npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.11
+npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.12
 ```
 
 ## Bundler setup
@@ -215,8 +215,9 @@ const { txid } = await wallet.beginEnd.burnEnd({ signedPsbt });
 ### Cancel a prepared BTC transaction
 
 `sendBtcBegin` and `createUtxosBegin` reserve their BTC inputs until their end,
-also after a page reload. One-step `sendBtc` and `createUtxos` do not. `failTransfers` does not release them. If the user
-declines, use `abortPendingVanillaTx`:
+also after a page reload. `failTransfers` does not release them. The one-step
+`sendBtc` and `createUtxos` leave nothing reserved if they fail. If the user
+declines a prepared transaction, use `abortPendingVanillaTx`:
 
 ```ts
 import { getPsbtTxid } from '@utexo/rgb-sdk-core';
@@ -395,17 +396,17 @@ await wallet.syncWallet({ signal: controller.signal });
 
 ## API
 
-| Group     | Methods                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| Lifecycle | `RgbLibWeb.create()`, `init()`, `unlock()` / `goOnline()`, `destroy()`, `isDisposed()`                       |
-| Network   | `getNetwork()`, `getNetworkInfo()`, `getWalletIdentity()`, `estimateFeeRate()`, `checkIndexerUrl()`          |
-| Bitcoin   | `getAddress()`, `getBtcBalance()`, `listUnspents()`, `createUtxos()`, `sendBtc()`                            |
-| Assets    | `listAssets()`, `getAssetBalance()`, `getAssetMetadata()`, `issueAssetNia()`, `issueAssetIfa()`, `inflate()` |
-| BFA       | `burn()`, `getBfaCapabilities()`, `getConsignment()`, `getReceivedMint()`                                    |
-| Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`), `psbt` (`signPsbt()`, `estimateFee()`)             |
-| Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`              |
-| Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`   |
-| Backup    | `exportBackup()`, `restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`               |
+| Group     | Methods                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lifecycle | `RgbLibWeb.create()`, `init()`, `unlock()` / `goOnline()`, `destroy()`, `isDisposed()`                                                                 |
+| Network   | `getNetwork()`, `getNetworkInfo()`, `getWalletIdentity()`, `estimateFeeRate()`, `checkIndexerUrl()`                                                    |
+| Bitcoin   | `getAddress()`, `getBtcBalance()`, `listUnspents()`, `createUtxos()`, `sendBtc()`                                                                      |
+| Assets    | `listAssets()`, `getAssetBalance()`, `getAssetMetadata()`, `issueAssetNia()`, `issueAssetIfa()`, `inflate()`                                           |
+| BFA       | `burn()`, `getBfaCapabilities()`, `getConsignment()`, `getReceivedMint()`                                                                              |
+| Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
+| Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`                                                        |
+| Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                             |
+| Backup    | `exportBackup()`, `restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                                         |
 
 ## Error handling
 

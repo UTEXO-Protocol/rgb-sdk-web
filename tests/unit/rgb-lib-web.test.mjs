@@ -215,6 +215,89 @@ describe('RgbLibWeb lifecycle', () => {
     );
   });
 
+  it('opens signet_custom as SignetCustom, with the React Native wallet ID', async () => {
+    const { engine, runtime } = create({
+      params: { network: 'signet_custom' },
+      keys: KEYS.mnemonic,
+    });
+    await engine.init();
+    await engine.checkIndexerUrl('http://esplora.test/api');
+    const args = (name) => runtime.calls.find((c) => c.name === name).args;
+    assert.equal(args('create')[0].bitcoinNetwork, 'SignetCustom');
+    // The runtime does not parse "signet_custom".
+    assert.equal(args('restoreKeys')[0], 'signetcustom');
+    assert.equal(args('checkIndexerUrl')[1], 'signetcustom');
+    assert.equal(engine.getNetwork(), 'signet_custom');
+    assert.deepEqual(await engine.getWalletIdentity(), {
+      id: createHash('sha256')
+        .update(
+          `signet_custom:taproot:${KEYS.accountXpubVanilla}:${KEYS.accountXpubColored}`
+        )
+        .digest('hex'),
+      network: 'signet_custom',
+      protocol: 'RGB_L1',
+    });
+  });
+
+  it('signet_custom needs an explicit indexer and proxy', async () => {
+    const { indexerUrl, proxyEndpoint } = ONLINE;
+    for (const params of [{ indexerUrl }, { proxyEndpoint }])
+      assert.throws(
+        () => create({ params: { network: 'signet_custom', ...params } }),
+        (error) => isEngineError(error, 'INVALID_CONFIG')
+      );
+    for (const network of ['signetcustom', 'signet-custom', 'SignetCustom'])
+      assert.throws(
+        () => create({ params: { network } }),
+        (error) => isEngineError(error, 'INVALID_CONFIG')
+      );
+
+    const { engine, names } = create({ params: { network: 'signet_custom' } });
+    await engine.init();
+    await rejects(engine.getBtcBalance(), 'WALLET_OFFLINE', 'getBtcBalance');
+    await rejects(engine.unlock(), 'INVALID_CONFIG');
+    assert.ok(!names().includes('goOnline'));
+    await engine.unlock({ indexerUrl, proxyEndpoint });
+    assert.ok(names().includes('goOnline'));
+  });
+
+  it('keeps custom signet invoices apart from signet and utexo', async () => {
+    for (const [network, wasmNetwork, decoded, ownNetwork] of [
+      ['signet_custom', 'SignetCustom', 'signet_custom', true],
+      ['signet_custom', 'Signet', 'signet', false],
+      ['utexo', 'Signet', 'signet', true],
+      ['utexo', 'SignetCustom', 'signet_custom', false],
+      ['signet', 'SignetCustom', 'signet_custom', false],
+    ]) {
+      const { engine, names } = await ready({
+        params: { network },
+        invoice: {
+          recipientId: 'utxob:recipient',
+          assetSchema: 'Nia',
+          assetId: ASSET_ID,
+          assignment: 'Any',
+          assignmentName: null,
+          network: wasmNetwork,
+          expirationTimestamp: BigInt(Math.floor(Date.now() / 1000) + 7200),
+          transportEndpoints: ['rpc://proxy'],
+          publicKey: 'pk',
+          encryption: 'Required',
+          unknownQueryParams: {},
+        },
+      });
+      const data = await engine.decodeRGBInvoice({ invoice: 'rgb:x' });
+      assert.equal(data.network, decoded);
+      const send = engine.onchainSend({
+        invoice: 'rgb:x',
+        amount: 10,
+        feeRate: 2,
+      });
+      if (ownNetwork) await send;
+      else await rejects(send, 'INVALID_PARAMS', 'onchainSend');
+      assert.equal(names().includes('sendBegin'), ownNetwork);
+    }
+  });
+
   it('operations before init reject with WALLET_NOT_INITIALIZED', async () => {
     const { engine } = create();
     await rejects(engine.getAddress(), 'WALLET_NOT_INITIALIZED', 'getAddress');

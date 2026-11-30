@@ -1155,6 +1155,7 @@ const INVOICE_NETWORKS: Readonly<Record<string, BitcoinNetwork>> = {
   Testnet: 'testnet',
   Testnet4: 'testnet4',
   Signet: 'signet',
+  SignetCustom: 'signet_custom',
   Regtest: 'regtest',
 };
 /** beta.7 `TransportType` (`src/database/enums.rs`): its only variant. */

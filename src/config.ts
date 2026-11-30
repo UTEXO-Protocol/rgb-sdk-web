@@ -10,7 +10,11 @@ import {
   DEFAULT_TRANSPORT_ENDPOINTS as CORE_DEFAULT_TRANSPORT_ENDPOINTS,
   DEFAULT_VSS_SERVER_URL,
 } from '@utexo/rgb-sdk-core';
-import type { Network, VssBackupConfig } from '@utexo/rgb-sdk-core';
+import type {
+  DefaultEndpointNetwork,
+  Network,
+  VssBackupConfig,
+} from '@utexo/rgb-sdk-core';
 import { RgbLibWebError, unsupported } from './errors.js';
 import type { RgbLibWebKeys } from './keys.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
@@ -54,8 +58,8 @@ export interface RgbLibWebOptions {
   wasmUrl?: string | URL;
   /**
    * VSS (cloud) backup server. Default: the UTEXO server
-   * (`DEFAULT_VSS_SERVER_URL`), except on regtest, where VSS is off unless
-   * this or `vss` is set; `null` turns VSS off. The identity is derived
+   * (`DEFAULT_VSS_SERVER_URL`), except on regtest and
+   * signet_custom, where VSS is off unless this or `vss` is set; `null` turns VSS off. The identity is derived
    * from the mnemonic on `init()`, as on the RLN web wallet: store
    * `wallet_<masterFingerprint>`, signing key from the mnemonic. A watch-only
    * wallet has no mnemonic, so it gets VSS only with `vss`.
@@ -166,27 +170,29 @@ export const DEFAULT_EVM_MINT_LOCK_BLOCKS: Readonly<RgbLibWebMintLockBlocks> =
   Object.freeze({ min: 1200, max: 28800 });
 
 /** The `@utexo/rgb-sdk-rn` defaults; only Esplora (HTTP) indexers apply here. */
-const SDK_INDEXER_URLS: Readonly<Record<Network, string>> = Object.freeze({
-  ...CORE_DEFAULT_INDEXER_URLS,
-  mainnet: 'ssl://electrs-01.utexo.com:50002',
-  utexo: 'https://dev.esplora-01.mint.utexo.com',
-});
-const SDK_TRANSPORT_ENDPOINTS: Readonly<Record<Network, string>> =
+const SDK_INDEXER_URLS: Readonly<Record<DefaultEndpointNetwork, string>> =
   Object.freeze({
-    ...CORE_DEFAULT_TRANSPORT_ENDPOINTS,
-    mainnet: 'rpcs://rgb-proxy.utexo.com/json-rpc',
-    utexo: 'rpcs://dev.rgb-proxy.utexo.com/json-rpc',
-    signet: 'rpcs://staging.rgb-proxy.utexo.com/json-rpc',
+    ...CORE_DEFAULT_INDEXER_URLS,
+    mainnet: 'ssl://electrs-01.utexo.com:50002',
+    utexo: 'https://dev.esplora-01.mint.utexo.com',
   });
+const SDK_TRANSPORT_ENDPOINTS: Readonly<
+  Record<DefaultEndpointNetwork, string>
+> = Object.freeze({
+  ...CORE_DEFAULT_TRANSPORT_ENDPOINTS,
+  mainnet: 'rpcs://rgb-proxy.utexo.com/json-rpc',
+  utexo: 'rpcs://dev.rgb-proxy.utexo.com/json-rpc',
+  signet: 'rpcs://staging.rgb-proxy.utexo.com/json-rpc',
+});
 
 function networkDefaults(network: string) {
   if (!Object.prototype.hasOwnProperty.call(SDK_INDEXER_URLS, network))
     return undefined;
-  const indexerUrl = SDK_INDEXER_URLS[network as Network];
+  const indexerUrl = SDK_INDEXER_URLS[network as DefaultEndpointNetwork];
   return {
     // Electrum defaults (mainnet, signet) do not work in the browser.
     indexerUrl: /^https?:\/\//.test(indexerUrl) ? indexerUrl : undefined,
-    proxyEndpoint: SDK_TRANSPORT_ENDPOINTS[network as Network],
+    proxyEndpoint: SDK_TRANSPORT_ENDPOINTS[network as DefaultEndpointNetwork],
   };
 }
 
@@ -224,6 +230,7 @@ const NETWORKS: readonly string[] = [
   'testnet4',
   'regtest',
   'signet',
+  'signet_custom',
   'utexo',
 ];
 
@@ -295,7 +302,13 @@ export function validateWalletParams(params: RgbLibWebParams) {
 /** How the wallet gets its VSS identity; resolved once, before init(). */
 export type VssSetting =
   /** `reason` goes into the error of a VSS call on a wallet with VSS off. */
-  | { kind: 'off'; reason: 'vssUrl: null' | 'regtest without vssUrl' }
+  | {
+      kind: 'off';
+      reason:
+        | 'vssUrl: null'
+        | 'regtest without vssUrl'
+        | 'signet_custom without vssUrl';
+    }
   | { kind: 'derived'; serverUrl: string }
   | { kind: 'explicit'; config: Readonly<VssBackupConfig> };
 
@@ -329,10 +342,10 @@ export function resolveVss(params: RgbLibWebOptions): VssSetting {
   }
   if (vssUrl === null) return { kind: 'off', reason: 'vssUrl: null' };
   if (vssUrl === undefined)
-    // A regtest wallet would upload to the production server: off unless
-    // the app names a server.
-    return params.network === 'regtest'
-      ? { kind: 'off', reason: 'regtest without vssUrl' }
+    // A regtest or custom signet wallet would upload to the production
+    // server: off unless the app names a server.
+    return params.network === 'regtest' || params.network === 'signet_custom'
+      ? { kind: 'off', reason: `${params.network} without vssUrl` }
       : { kind: 'derived', serverUrl: DEFAULT_VSS_SERVER_URL };
   return {
     kind: 'derived',

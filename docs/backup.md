@@ -5,9 +5,9 @@ lists the full rules.
 
 ## VSS backup
 
-VSS (cloud) backup is on by default, with no setup. On regtest it is off
-unless `vssUrl` or `vss` names a server, so test wallets do not upload to the
-production server. `vssUrl: null` turns it off on any network.
+VSS (cloud) backup is on by default, with no setup. On regtest and
+signet_custom it is off unless `vssUrl` or `vss` names a server, so these
+wallets do not upload to the production server. `vssUrl: null` turns it off on any network.
 
 - `init()` derives the identity from the mnemonic with the core helpers:
   store `wallet_<masterFingerprint>`, signing key from the mnemonic. The key

@@ -99,6 +99,22 @@ describe('VSS identity on init()', () => {
     await rejects(engine.restoreFromVss(), 'INVALID_CONFIG');
   });
 
+  it('signet_custom without vssUrl or vss: off; with vssUrl: on', async () => {
+    const { engine, names } = await ready({
+      params: { network: 'signet_custom', vssUrl: undefined },
+    });
+    assert.ok(!names().includes('configureVssBackup'));
+    await assert.rejects(engine.backupToVss(), (error) => {
+      assert.ok(isEngineError(error, 'INVALID_CONFIG'), error?.message);
+      assert.match(error.message, /signet_custom without vssUrl/);
+      return true;
+    });
+    const { args } = await ready({
+      params: { network: 'signet_custom', vssUrl: LOCAL_VSS },
+    });
+    assert.equal(args('configureVssBackup')[0].args[0], LOCAL_VSS);
+  });
+
   it('regtest with an explicit vss config: on', async () => {
     const { args } = await ready({ params: { vss: EXPLICIT } });
     assert.equal(args('configureVssBackup').length, 1);

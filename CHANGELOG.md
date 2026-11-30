@@ -2,6 +2,17 @@
 
 ## 1.0.0-beta.17 (unreleased)
 
+Needs `@utexo/rgb-sdk-core` 1.0.0-beta.12.
+
+### Added
+
+- **Network `signet_custom`**, as on React Native: a signet with its own
+  challenge (rgb-lib's `SignetCustom`). It has no default endpoints: set an
+  Esplora `indexerUrl` and the `proxyEndpoint`. VSS is off unless `vssUrl` or
+  `vss` is set. The other networks, `utexo` included, do not change.
+- `decodeRGBInvoice` decodes custom signet (`sbc`) invoices; they were
+  rejected.
+
 ### Fixed
 
 - **Transfer history shows the right amount of outgoing transfers**, in

@@ -259,7 +259,7 @@ transfer history live only in its state. Keep a backup of that state.
   failed upload is logged and does not fail the change, so a completed
   transfer does not mean a completed backup: call `backupToVss()` to upload
   now and get an error if it fails. Pass `vssUrl: null` to turn VSS off. On
-  regtest it is off unless you set `vssUrl`.
+  regtest and signet_custom it is off unless you set `vssUrl` or `vss`.
 - **Restore before the first connection.** `restoreFromVss()` and
   `restoreBackup()` run only after `init()` and before the wallet connects.
 
@@ -300,7 +300,7 @@ One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 
 | Field                                              | Meaning                                                                                                                                                                                                                              |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `regtest` or `utexo`                                                                                                                                                                     |
+| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `signet_custom`, `regtest` or `utexo`                                                                                                                                                    |
 | `mnemonic`                                         | the wallet mnemonic; or use `keys`                                                                                                                                                                                                   |
 | `keys`                                             | a function or `{ getMnemonic }` that returns the mnemonic on `init()`, optionally with public keys that must match; or public keys alone for a watch-only wallet                                                                     |
 | `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                              |
@@ -312,7 +312,7 @@ One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 | `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                        |
 | `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                  |
 | `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                    |
-| `vssUrl`                                           | VSS backup server; default the UTEXO server (on regtest: off), `null` turns VSS off                                                                                                                                                  |
+| `vssUrl`                                           | VSS backup server; default the UTEXO server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                |
 | `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                          |
 
 Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and
@@ -325,6 +325,16 @@ Network defaults:
 | `testnet`, `testnet4`, `utexo` | Yes: UTEXO Esplora and proxy                                                  |
 | `mainnet`, `signet`            | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
 | `regtest`                      | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
+| `signet_custom`                | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
+
+`signet_custom` is a signet with its own challenge (rgb-lib's `SignetCustom`).
+Keys and addresses are the same as on `signet`, but its RGB invoices and assets
+are separate from those of `signet` and `utexo`. There is no challenge setting,
+and every signet has the same genesis block, so rgb-lib cannot tell one custom
+signet from another, and `checkIndexerUrl()` accepts any signet server: check
+the URL. Wallets with the same keys on two custom signets need separate
+`dataDir`s and, with VSS, separate stores: pass a different `vss.storeId` for
+each.
 
 `unlock(params)` connects with other settings than the config's.
 `checkIndexerUrl(url)` checks an indexer before you use it: it resolves with

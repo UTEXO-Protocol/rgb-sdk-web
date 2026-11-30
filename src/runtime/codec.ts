@@ -27,6 +27,7 @@ import type {
   AssetMetadata,
   AssetNIA,
   BitcoinNetwork,
+  PendingVanillaTx,
   ReceivedMint,
   RefreshTransfersResult,
   Transaction,
@@ -120,6 +121,10 @@ export const FIELDS = {
       pending: NOT_IN_CORE,
     },
     nested: { confirmationTime: 'BlockTime' },
+  },
+  PendingVanillaTx: {
+    rust: 'src/wallet/offline.rs PendingVanillaTx',
+    fields: { txid: 'mapped', type: 'mapped' },
   },
   Media: {
     rust: 'src/wallet/offline.rs Media',
@@ -343,6 +348,8 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   createUtxosEnd: null,
   sendBtcBegin: null,
   sendBtcEnd: null,
+  listPendingVanillaTxs: 'PendingVanillaTx',
+  abortPendingVanillaTx: null,
   sendBegin: 'SendBeginResult',
   sendEnd: 'OperationResult',
   inflateBegin: 'InflateBeginResult',
@@ -736,6 +743,24 @@ export function decodeTransactions(value: unknown): WalletTransaction[] {
         timestamp: big(time.timestamp, 'confirmation timestamp'),
       },
       transactionType: known(type, TRANSACTION_TYPES, 'transaction type'),
+    };
+  });
+}
+const PENDING_VANILLA_TYPES: readonly PendingVanillaTx['type'][] = [
+  'CreateUtxos',
+  'Drain',
+  'SendBtc',
+];
+export function decodePendingVanillaTxs(value: unknown): PendingVanillaTx[] {
+  return list(value, 'pending transactions').map((item) => {
+    const v = record(item, 'pending transaction');
+    return {
+      txid: str(v.txid, 'txid'),
+      type: known(
+        str(v.type, 'pending transaction type'),
+        PENDING_VANILLA_TYPES,
+        'pending transaction type'
+      ),
     };
   });
 }

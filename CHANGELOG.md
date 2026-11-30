@@ -4,8 +4,24 @@
 
 Needs `@utexo/rgb-sdk-core` 1.0.0-beta.12.
 
+### Breaking
+
+- `RgbLibWasmWallet` needs `listPendingVanillaTxs` and
+  `abortPendingVanillaTx`: a custom runtime passed as `runtime` must follow.
+  The pinned runtime already has both.
+
 ### Added
 
+- **`beginEnd.listPendingVanillaTxs()` and
+  `beginEnd.abortPendingVanillaTx(txid)`** (core's `IPendingVanillaTxs`).
+  `sendBtcBegin` and `createUtxosBegin` reserve their BTC inputs until their
+  end, also after a reload. If the user declines, abort releases them, which
+  `failTransfers` does not do. Get the txid from the begin's PSBT with core's
+  `getPsbtTxid(psbt)`. Both work offline and on a watch-only wallet. Abort
+  resolves once the change is saved to IndexedDB; if the save fails, call it
+  again. It then queues the automatic VSS backup. It rejects with
+  `NATIVE_ERROR` when no such operation is pending. It does not invalidate a
+  signed PSBT.
 - **Network `signet_custom`**, as on React Native: a signet with its own
   challenge (rgb-lib's `SignetCustom`). It has no default endpoints: set an
   Esplora `indexerUrl` and the `proxyEndpoint`. VSS is off unless `vssUrl` or

@@ -1830,6 +1830,28 @@ export const golden = {
       "witnessReceive",
     ],
   },
+  "handmade: listPendingVanillaTxs — every type": {
+    result: {
+      ok: true,
+      value: [
+        {
+          txid: "0000000000000000000000000000000000000000000000000000000000000000",
+          type: "CreateUtxos",
+        },
+        {
+          txid: "0101010101010101010101010101010101010101010101010101010101010101",
+          type: "Drain",
+        },
+        {
+          txid: "0202020202020202020202020202020202020202020202020202020202020202",
+          type: "SendBtc",
+        },
+      ],
+    },
+    calls: [
+      "listPendingVanillaTxs",
+    ],
+  },
   "handmade: listAssets — NIA with media": {
     result: {
       ok: true,

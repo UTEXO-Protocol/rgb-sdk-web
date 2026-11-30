@@ -348,6 +348,8 @@ describe('automatic upload', () => {
       issueAssetNia: (e) => e.issueAssetNia(NIA),
       blindReceive: (e) => e.blindReceive({ amount: 1 }),
       failTransfers: (e) => e.failTransfers({}),
+      abortPendingVanillaTx: (e) =>
+        e.beginEnd.abortPendingVanillaTx('ab'.repeat(32)),
       refresh: (e) => e.refresh(),
       refreshWallet: (e) => e.refreshWallet(),
     };
@@ -365,6 +367,7 @@ describe('automatic upload', () => {
     await engine.listAssets();
     await engine.listTransfers();
     await engine.getAssetBalance('rgb:x');
+    await engine.beginEnd.listPendingVanillaTxs();
     await drained(engine);
     assert.ok(!names().includes('ensureInitialBackup'));
   });

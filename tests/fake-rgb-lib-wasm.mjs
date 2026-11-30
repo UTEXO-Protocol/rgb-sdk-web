@@ -167,6 +167,8 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     createUtxosEnd: async () => 3,
     sendBtcBegin: async () => 'psbt-btc',
     sendBtcEnd: async () => TXID,
+    listPendingVanillaTxs: () => [{ txid: TXID, type: 'SendBtc' }],
+    abortPendingVanillaTx: () => undefined,
     sendBegin: async () => ({
       psbt: 'psbt-send',
       batchTransferIdx: 9,

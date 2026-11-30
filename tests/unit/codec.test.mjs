@@ -51,6 +51,7 @@ const PROJECT = {
   listAssets: (c, v) => c.publicAssets(c.decodeAssets(v)),
   listUnspents: (c, v) => c.decodeUnspents(v).map(c.publicUnspent),
   listTransactions: (c, v) => c.decodeTransactions(v).map(c.publicTransaction),
+  listPendingVanillaTxs: (c, v) => c.decodePendingVanillaTxs(v),
   listTransfers: (c, v) => c.decodeTransfers(v).map(c.publicTransfer),
   getReceivedMint: (c, v) => c.decodeReceivedMint(v),
   issueAssetNia: (c, v) => c.publicNia(c.decodeNia(v)),

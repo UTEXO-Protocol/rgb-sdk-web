@@ -1044,6 +1044,130 @@ describe('RgbLibWeb persistence (sync mutations save in the background)', () => 
   }
 });
 
+describe('RgbLibWeb pending vanilla transactions', () => {
+  const ID = 'ab'.repeat(32);
+  const OTHER = 'cd'.repeat(32);
+
+  /** A wallet with pending operations whose saves can fail. */
+  function pendingWallet(...txids) {
+    const state = { pending: new Set(txids), failSave: false };
+    state.overrides = {
+      listPendingVanillaTxs: () =>
+        [...state.pending].map((txid) => ({ txid, type: 'SendBtc' })),
+      abortPendingVanillaTx: (txid) => {
+        if (!state.pending.delete(txid))
+          throw 'Pending vanilla TX cannot be aborted';
+      },
+      flush: async () => {
+        if (state.failSave) throw 'Persistence error: quota exceeded';
+      },
+    };
+    return state;
+  }
+
+  it('lists every type', async () => {
+    const all = ['CreateUtxos', 'Drain', 'SendBtc'].map((type) => ({
+      txid: ID,
+      type,
+    }));
+    const { engine } = await ready({
+      overrides: { listPendingVanillaTxs: () => all },
+    });
+    assert.deepEqual(await engine.beginEnd.listPendingVanillaTxs(), all);
+  });
+
+  it('rejects malformed results', async () => {
+    for (const value of [null, [{ txid: ID, type: 'Other' }], [{ txid: 1 }]]) {
+      const { engine } = await ready({
+        overrides: { listPendingVanillaTxs: () => value },
+      });
+      await rejects(
+        engine.beginEnd.listPendingVanillaTxs(),
+        'INVALID_NATIVE_RESPONSE',
+        'listPendingVanillaTxs'
+      );
+    }
+  });
+
+  it('aborts only the given transaction, then saves', async () => {
+    const wallet = pendingWallet(ID, OTHER);
+    const { engine, names } = await ready({ overrides: wallet.overrides });
+    assert.equal(
+      await engine.beginEnd.abortPendingVanillaTx(ID.toUpperCase()),
+      undefined
+    );
+    assert.deepEqual(names().slice(-2), ['abortPendingVanillaTx', 'flush']);
+    assert.deepEqual([...wallet.pending], [OTHER]);
+  });
+
+  it('refuses a bad txid before the runtime, and reports one not pending', async () => {
+    const wallet = pendingWallet();
+    const { engine, names } = await ready({ overrides: wallet.overrides });
+    const before = names().length;
+    for (const txid of [undefined, null, 1, '', 'ab', `${ID}0`])
+      await rejects(
+        engine.beginEnd.abortPendingVanillaTx(txid),
+        'INVALID_PARAMS',
+        'abortPendingVanillaTx'
+      );
+    assert.equal(names().length, before);
+    await rejects(
+      engine.beginEnd.abortPendingVanillaTx(ID),
+      'NATIVE_ERROR',
+      'abortPendingVanillaTx'
+    );
+  });
+
+  it('after a failed save, a retry only saves, and works once', async () => {
+    const wallet = pendingWallet(ID);
+    const { engine, names } = await ready({ overrides: wallet.overrides });
+    const abort = () => engine.beginEnd.abortPendingVanillaTx(ID);
+    const aborts = () =>
+      names().filter((n) => n === 'abortPendingVanillaTx').length;
+    wallet.failSave = true;
+    await rejects(abort(), 'NATIVE_ERROR', 'abortPendingVanillaTx');
+    await rejects(abort(), 'NATIVE_ERROR', 'abortPendingVanillaTx');
+    wallet.failSave = false;
+    await abort();
+    assert.equal(aborts(), 1);
+    // Saved: the next call is an ordinary abort of nothing.
+    await rejects(abort(), 'NATIVE_ERROR', 'abortPendingVanillaTx');
+    assert.equal(aborts(), 2);
+  });
+
+  it('after a failed save, a new begin of the same transaction is aborted', async () => {
+    const wallet = pendingWallet(ID);
+    const { engine } = await ready({ overrides: wallet.overrides });
+    wallet.failSave = true;
+    await rejects(
+      engine.beginEnd.abortPendingVanillaTx(ID),
+      'NATIVE_ERROR',
+      'abortPendingVanillaTx'
+    );
+    wallet.failSave = false;
+    wallet.pending.add(ID);
+    await engine.beginEnd.abortPendingVanillaTx(ID);
+    assert.equal(wallet.pending.size, 0);
+  });
+
+  it('works offline on a watch-only wallet', async () => {
+    const wallet = pendingWallet(ID);
+    const { engine, names } = create({
+      keys: {
+        accountXpubVanilla: KEYS.accountXpubVanilla,
+        accountXpubColored: KEYS.accountXpubColored,
+        masterFingerprint: KEYS.masterFingerprint,
+      },
+      overrides: wallet.overrides,
+    });
+    await engine.init();
+    assert.equal(engine.capabilities.canSignTransactions, false);
+    assert.equal((await engine.beginEnd.listPendingVanillaTxs()).length, 1);
+    await engine.beginEnd.abortPendingVanillaTx(ID);
+    assert.ok(!names().includes('goOnline'));
+  });
+});
+
 describe('RgbLibWeb concurrent destroy', () => {
   it('every caller gets an engine error; no free on failure; retry works', async () => {
     let fail = true;

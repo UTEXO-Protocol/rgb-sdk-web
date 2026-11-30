@@ -212,6 +212,32 @@ const { txid } = await wallet.beginEnd.burnEnd({ signedPsbt });
 - RGB sends work the same way with `onchainSendBegin` and `onchainSendEnd`;
   fee details for any PSBT come from `wallet.psbt.estimateFee(psbt)`.
 
+### Cancel a prepared BTC transaction
+
+`sendBtcBegin` and `createUtxosBegin` reserve their BTC inputs until their end,
+also after a page reload. `failTransfers` does not release them. If the user
+declines, use `abortPendingVanillaTx`:
+
+```ts
+import { getPsbtTxid } from '@utexo/rgb-sdk-core';
+
+const psbt = await wallet.beginEnd.sendBtcBegin({ address, amount, feeRate });
+const txid = getPsbtTxid(psbt); // keep it with this review
+// If declined before signing:
+await wallet.beginEnd.abortPendingVanillaTx(txid);
+```
+
+- `listPendingVanillaTxs()` returns the `txid` and `type` of every such
+  operation. Both methods work offline.
+- Abort resolves once the change is saved. If the save fails, call it again.
+- Aborting does not invalidate a signed PSBT: anyone who has it can still
+  broadcast it. Abort only if the PSBT was never signed, or every signed copy
+  is gone.
+- If an end fails with an unclear result, do not abort: the transaction may be
+  on the network. Call the end again with the same signed PSBT, or check the
+  transaction's status.
+- Do not abort everything on startup: another review may still be open.
+
 ## Check a received BFA mint
 
 Before a bridge user pays the EVM lock of a mint, the receiving wallet can

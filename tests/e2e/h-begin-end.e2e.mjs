@@ -3,9 +3,11 @@
  * and `psbt` carriers over the real runtime: a declined burn gives its inputs
  * back, an approved burn reports the exact fee of the transaction on chain, and
  * repeating an end step with the same signed PSBT returns the same result,
- * and its consignment can be exported (`getConsignment`).
+ * and its consignment can be exported (`getConsignment`). A declined BTC send
+ * or UTXO creation gives its inputs back too, also after a reload.
  */
 import { test, expect } from '@playwright/test';
+import { getPsbtTxid } from '@utexo/rgb-sdk-core';
 import { report, HEX_32 } from '@utexo/rgb-sdk-core/conformance';
 import {
   bootWallet,
@@ -23,6 +25,15 @@ const BURNED = 1200;
 const SENT = 400;
 
 const sign = (page, psbt) => wcall(page, 'psbt.signPsbt', psbt);
+/** The outpoints a PSBT spends (fewer than 253 inputs), as hex. */
+function psbtInputs(psbt) {
+  const bytes = Buffer.from(psbt, 'base64');
+  // Magic, key 0x00, then the transaction length (CompactSize) and version.
+  const at = 7 + (bytes[7] === 0xfd ? 3 : 1) + 4;
+  return Array.from({ length: bytes[at] }, (_, i) =>
+    bytes.subarray(at + 1 + i * 41, at + 37 + i * 41).toString('hex')
+  ).sort();
+}
 const settled = async (page, assetId) =>
   (await wcall(page, 'getAssetBalance', assetId)).settled;
 
@@ -252,4 +263,80 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }
+});
+
+test('H: a declined BTC operation gives its inputs back, also after a reload', async ({
+  page,
+}) => {
+  wirePageLogging(page);
+  const { mnemonic, dataDir } = await bootWallet(page);
+  const reopen = async () => {
+    await page.reload();
+    await bootWallet(page, { mnemonic, dataDir });
+  };
+  const pending = () => wcall(page, 'beginEnd.listPendingVanillaTxs');
+  const abort = (txid) => wcall(page, 'beginEnd.abortPendingVanillaTx', txid);
+  // The wallet's own address: an external one is not needed here.
+  const send = {
+    address: await wcall(page, 'getAddress'),
+    amount: 20_000,
+    feeRate: 2,
+  };
+
+  // One UTXO, so a begin reserves everything.
+  await fund(await wcall(page, 'getAddress'));
+  expect(await pending()).toEqual([]);
+
+  for (const [type, begin] of [
+    ['SendBtc', () => wcall(page, 'beginEnd.sendBtcBegin', send)],
+    [
+      'CreateUtxos',
+      () =>
+        wcall(page, 'beginEnd.createUtxosBegin', {
+          num: 2,
+          size: 2000,
+          feeRate: 2,
+        }),
+    ],
+  ]) {
+    const psbt = await begin();
+    const txid = getPsbtTxid(psbt);
+    expect(await pending()).toEqual([{ txid, type }]);
+    // Reserved, and failTransfers does not release it.
+    await wcall(page, 'failTransfers', {});
+    const refused = await wcallError(page, 'beginEnd.sendBtcBegin', send);
+    expect(refused.code).toBe('INSUFFICIENT_FUNDS');
+
+    await reopen();
+    expect(await pending()).toEqual([{ txid, type }]);
+    await abort(txid);
+    // Abort resolved, so the release is already stored.
+    await reopen();
+    expect(await pending()).toEqual([]);
+    expect(
+      (await wcallError(page, 'beginEnd.abortPendingVanillaTx', txid)).code
+    ).toBe('NATIVE_ERROR');
+
+    const again = await begin();
+    expect(psbtInputs(again)).toEqual(psbtInputs(psbt));
+    await abort(getPsbtTxid(again));
+  }
+
+  // Two reviews: declining one leaves the other, which can still be sent.
+  await fund(await wcall(page, 'getAddress'));
+  await wcall(page, 'syncWallet');
+  const first = await wcall(page, 'beginEnd.sendBtcBegin', send);
+  const second = await wcall(page, 'beginEnd.sendBtcBegin', send);
+  expect(psbtInputs(first)).not.toEqual(psbtInputs(second));
+  await abort(getPsbtTxid(first));
+  const kept = getPsbtTxid(second);
+  expect(await pending()).toEqual([{ txid: kept, type: 'SendBtc' }]);
+  const signedPsbt = await sign(page, second);
+  expect(getPsbtTxid(signedPsbt)).toBe(kept);
+  expect(await wcall(page, 'beginEnd.sendBtcEnd', { signedPsbt })).toBe(kept);
+  expect(await pending()).toEqual([]);
+  // Sent: there is nothing to abort.
+  expect(
+    (await wcallError(page, 'beginEnd.abortPendingVanillaTx', kept)).code
+  ).toBe('NATIVE_ERROR');
 });

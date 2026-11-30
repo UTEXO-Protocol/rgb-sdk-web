@@ -170,6 +170,7 @@ const AUTO_BACKUP: ReadonlySet<string> = new Set([
   'sendBtc',
   'sendBtcBegin',
   'sendBtcEnd',
+  'abortPendingVanillaTx',
   'issueAssetNia',
   'issueAssetIfa',
   'inflate',
@@ -909,7 +910,9 @@ export class RgbLibWebBackend {
 
   // ── externally approved flows ─────────────────────────────────────────────
   // No `signs` rule: the keys may be elsewhere, so a watch-only wallet can run
-  // these. Each begin reserves its inputs until the end or `failTransfers`.
+  // these. Each begin reserves its inputs until the end, or until
+  // `failTransfers` (RGB operations) or `abortPendingVanillaTx` (createUtxos
+  // and sendBtc).
 
   createUtxosBegin(params: CreateUtxosBeginRequestModel) {
     return this.checked(
@@ -948,6 +951,19 @@ export class RgbLibWebBackend {
       params,
       { prepare: ops.sendBtcEnd.prepare },
       (s, _p, v) => ops.sendBtcEnd.execute(s, v)
+    );
+  }
+
+  listPendingVanillaTxs() {
+    return this.run('listPendingVanillaTxs', false, async (s) =>
+      ops.listPendingVanillaTxs.execute(s)
+    );
+  }
+
+  abortPendingVanillaTx(txid: string) {
+    const id = ops.abortPendingVanillaTx.prepare(txid);
+    return this.run('abortPendingVanillaTx', false, (s) =>
+      ops.abortPendingVanillaTx.execute(s, id)
     );
   }
 

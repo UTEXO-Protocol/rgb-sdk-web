@@ -102,6 +102,8 @@ export class WasmSession {
    * each queued task (tasks never overlap). The long runtime calls take it.
    */
   signal: AbortSignal | undefined;
+  /** Aborts done in memory whose save failed, by txid; a retry only saves. */
+  readonly unsavedAborts = new Set<string>();
 
   private constructor(
     private readonly runtime: RgbLibWasmRuntime,

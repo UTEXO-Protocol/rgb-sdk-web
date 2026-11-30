@@ -781,6 +781,34 @@ export const sendBtcEnd = operation({
   },
 });
 
+export const listPendingVanillaTxs = {
+  execute: (s: WasmSession) =>
+    codec.decodePendingVanillaTxs(s.wallet.listPendingVanillaTxs()),
+};
+
+/**
+ * A synchronous mutation, flushed before it resolves. If the flush fails, the
+ * inputs are already released in memory and the runtime would refuse a second
+ * abort, so a retry only flushes. It still aborts if a new begin built the
+ * same transaction in between.
+ */
+export const abortPendingVanillaTx = {
+  prepare(txid: string) {
+    if (typeof txid !== 'string' || !/^[0-9a-fA-F]{64}$/.test(txid))
+      throw new ValidationError('txid must be 64 hex characters', 'txid');
+    return txid.toLowerCase();
+  },
+  async execute(s: WasmSession, txid: string): Promise<void> {
+    const onlySave =
+      s.unsavedAborts.has(txid) &&
+      !listPendingVanillaTxs.execute(s).some((tx) => tx.txid === txid);
+    if (!onlySave) s.wallet.abortPendingVanillaTx(txid);
+    s.unsavedAborts.add(txid);
+    await s.persisted(undefined);
+    s.unsavedAborts.delete(txid);
+  },
+};
+
 export const onchainSendBegin = operation({
   prepare: prepareSend,
   execute: beginSend,

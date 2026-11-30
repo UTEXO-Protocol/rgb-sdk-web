@@ -1072,15 +1072,26 @@ export function decodeTransfers(value: unknown): Transfer[] {
   });
 }
 
+/**
+ * The amount of one transfer. For an outgoing one it is only what was
+ * requested: its assignments are change, or all the amounts of an inflation,
+ * and rows of one batch share them. For an incoming one or an issuance it is
+ * what the wallet got, or the invoice amount while nothing has arrived.
+ */
+function transferAmount({
+  kind,
+  requestedAssignment: requested,
+  assignments,
+}: Transfer): bigint | undefined {
+  const incoming =
+    kind === 'Issuance' || kind === 'ReceiveBlind' || kind === 'ReceiveWitness';
+  const got = incoming ? assignments.filter((a) => a.type === 'Fungible') : [];
+  if (got.length) return got.reduce((sum, a) => sum + a.amount!, 0n);
+  return requested?.type === 'Fungible' ? requested.amount! : undefined;
+}
+
 export function publicTransfer(value: Transfer): WalletTransfer {
-  const fungible = value.assignments
-    .filter((a) => a.type === 'Fungible')
-    .map((a) => a.amount!);
-  const total = fungible.length
-    ? fungible.reduce((sum, n) => sum + n, 0n)
-    : value.requestedAssignment?.type === 'Fungible'
-      ? value.requestedAssignment.amount!
-      : undefined;
+  const total = transferAmount(value);
   const changeUtxos = value.changeUtxos.map((o) => ({ ...o }));
   return {
     idx: value.idx,

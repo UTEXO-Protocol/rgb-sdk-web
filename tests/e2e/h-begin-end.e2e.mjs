@@ -118,7 +118,12 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
   const transfer = (await wcall(page, 'listTransfers', assetId)).find(
     (t) => t.txid === begun.txid
   );
-  expect(transfer).toMatchObject({ kind: 'Burn', status: 'Settled' });
+  // The burned amount, not the change.
+  expect(transfer).toMatchObject({
+    kind: 'Burn',
+    status: 'Settled',
+    amountBaseUnits: String(BURNED),
+  });
 
   // The burn's consignment proves it (WebRGB's burn proof), as base64.
   const consignment = await wcall(page, 'getConsignment', assetId, begun.txid);

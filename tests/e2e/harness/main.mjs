@@ -8,6 +8,8 @@
  *   start(cfgJson)       — generateKeys → RgbLibWeb.create, no unlock
  *   boot({ capture: true }) records raw runtime values (capture.mjs);
  *   label(name) tags the next records; takeCapture() returns and clears them
+ *   boot({ raw: true }) allows raw(operation, params) — the operations of
+ *   raw.mjs, which the public API does not have
  *   call(method, args)   — call a wallet method, or `carrier.method`
  *   get(property)        — read a wallet property ('capabilities')
  *
@@ -17,6 +19,7 @@
 import initRgbLibWasm, * as rgbLibWasm from '@utexo/rgb-lib-wasm';
 import { LogLevel, generateKeys, logger } from '@utexo/rgb-sdk-core';
 import { recordingRuntime } from './capture.mjs';
+import { rawAccess } from './raw.mjs';
 import {
   RgbLibWeb,
   generateKeys as generateKeysFromPackage,
@@ -26,6 +29,7 @@ import {
 logger.setLevel(LogLevel.WARN);
 
 let wallet = null;
+let rawOperations = null;
 let captureLabel = 'unlabeled';
 const captured = [];
 const statusEl = document.getElementById('status');
@@ -70,7 +74,8 @@ window.harness = {
   ready: false,
 
   /**
-   * cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir?, unlock?, vssUrl? }.
+   * cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir?, unlock?, vssUrl?,
+   * evmRpcUrls?, evmMintLockBlocks? }.
    * A fresh dataDir per boot unless the spec passes one (persistence specs).
    */
   boot: (cfgJson) =>
@@ -85,6 +90,11 @@ window.harness = {
         runtime = recordingRuntime(rgbLibWasm, (r) =>
           captured.push({ label: captureLabel, ...r })
         );
+      } else if (cfg.raw) {
+        await initRgbLibWasm();
+        const raw = rawAccess(rgbLibWasm);
+        runtime = raw.runtime;
+        rawOperations = raw.operations;
       }
       wallet = new RgbLibWeb({
         network: 'regtest',
@@ -99,6 +109,10 @@ window.harness = {
         await wallet.unlock({
           indexerUrl: cfg.indexerUrl,
           proxyEndpoint: cfg.proxyEndpoint,
+          ...(cfg.evmRpcUrls && { evmRpcUrls: cfg.evmRpcUrls }),
+          ...(cfg.evmMintLockBlocks && {
+            evmMintLockBlocks: cfg.evmMintLockBlocks,
+          }),
         });
       }
       statusEl.textContent = `wallet booted (${dataDir})`;
@@ -145,6 +159,13 @@ window.harness = {
         throw new Error(`harness.call: ${method} is not a wallet method`);
       }
       return await fn.apply(target, dec(argsJson));
+    }),
+
+  raw: (operation, paramsJson) =>
+    run(async () => {
+      const fn = rawOperations?.[operation];
+      if (!fn) throw new Error(`harness.raw: ${operation} needs boot({ raw })`);
+      return await fn(JSON.parse(paramsJson));
     }),
 
   get: (property) => run(() => live()[property]),

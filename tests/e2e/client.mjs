@@ -73,6 +73,15 @@ export async function wcall(page, method, ...args) {
   return unwrap(res, method);
 }
 
+/** Runs an operation of harness/raw.mjs; needs `bootWallet(page, { raw: true })`. */
+export async function rawCall(page, operation, params) {
+  const res = await page.evaluate(
+    ([o, p]) => window.harness.raw(o, p),
+    [operation, JSON.stringify(params)]
+  );
+  return unwrap(res, `raw ${operation}`);
+}
+
 /** Calls a wallet method that must reject; returns the error. */
 export async function wcallError(page, method, ...args) {
   try {

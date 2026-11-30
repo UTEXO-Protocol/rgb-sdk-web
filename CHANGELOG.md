@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.0.0-beta.16 (unreleased)
+## 1.0.0-beta.17 (unreleased)
+
+### Fixed
+
+- **Transfer history shows the right amount of outgoing transfers**, in
+  `listTransfers()` and everything built on it (WebRGB included). `amount` and
+  `amountBaseUnits` of a send, burn, inflation or mint are now always the
+  requested amount of that transfer. Before, a partial send or burn showed its
+  change, and each transfer of an inflation of several amounts showed their
+  total. A transfer that moves a right, not an amount, has no amount. Receives
+  and issuances do not change, nor do `requestedAssignment` and `assignments`.
+  Only the reported amount was wrong, not what was sent or burned: an app that
+  stored amounts from the history should read them again.
+
+## 1.0.0-beta.16
 
 Runs on `@utexo/rgb-lib-wasm` **1.0.0-beta.7** (was 1.0.0-beta.5). Wallets and
 backups made with beta.5 open and keep working, receives pending at the

@@ -147,6 +147,49 @@ describe('capabilities', () => {
   });
 });
 
+describe('what a begin reserves', () => {
+  const utxos = { num: 2, feeRate: 2 };
+  const btc = { address: 'bcrt1q', amount: 500, feeRate: 2 };
+  const send = { invoice: 'rgb:x', feeRate: 2 };
+  const inflation = {
+    assetId: ASSET_ID,
+    inflationAmounts: [1],
+    feeRate: 2,
+  };
+  for (const [oneStep, begin, params] of [
+    ['createUtxos', 'createUtxosBegin', utxos],
+    ['sendBtc', 'sendBtcBegin', btc],
+    ['onchainSend', 'onchainSendBegin', send],
+    ['inflate', 'inflateBegin', inflation],
+    ['burn', 'burnBegin', BURN],
+  ]) {
+    const wasm = begin === 'onchainSendBegin' ? 'sendBegin' : begin;
+    // Every begin ends with dryRun, signal.
+    const dryRun = (runtime) =>
+      runtime.calls.filter((c) => c.name === wasm).map((c) => c.args.at(-2));
+
+    it(`${oneStep} reserves nothing, so a failure leaves nothing`, async () => {
+      const { engine, runtime, names } = await ready({
+        invoice: INVOICE,
+        overrides: {
+          signPsbt: () => {
+            throw 'signing failed';
+          },
+        },
+      });
+      await rejects(engine[oneStep](params), 'NATIVE_ERROR', oneStep);
+      assert.deepEqual(dryRun(runtime), [true]);
+      assert.ok(!names().some((name) => name.endsWith('End')));
+    });
+
+    it(`${begin} keeps its inputs reserved`, async () => {
+      const { engine, runtime } = await ready({ invoice: INVOICE });
+      await engine.beginEnd[begin](params);
+      assert.deepEqual(dryRun(runtime), [false]);
+    });
+  }
+});
+
 describe('burnBegin', () => {
   it('shows the exact transaction and fee and signs nothing', async () => {
     const { engine, runtime, names } = await ready();

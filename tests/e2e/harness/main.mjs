@@ -11,6 +11,7 @@
  *   boot({ raw: true }) allows raw(operation, params) — the operations of
  *   raw.mjs, which the public API does not have
  *   call(method, args)   — call a wallet method, or `carrier.method`
+ *   failNextSign()       — the next signing throws, once
  *   get(property)        — read a wallet property ('capabilities')
  *
  * Results cross the page boundary as JSON `{ ok, value | error }`; an error
@@ -70,8 +71,23 @@ function live() {
   return wallet;
 }
 
+// failNextSign(): the next signing in the page throws, once.
+let failSign = false;
+const { signPsbt } = rgbLibWasm.WasmWallet.prototype;
+rgbLibWasm.WasmWallet.prototype.signPsbt = function (...args) {
+  if (failSign) {
+    failSign = false;
+    throw 'signing failed';
+  }
+  return signPsbt.apply(this, args);
+};
+
 window.harness = {
   ready: false,
+
+  failNextSign: () => {
+    failSign = true;
+  },
 
   /**
    * cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir?, unlock?, vssUrl?,

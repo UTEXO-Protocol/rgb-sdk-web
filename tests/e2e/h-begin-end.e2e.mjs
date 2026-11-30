@@ -340,3 +340,153 @@ test('H: a declined BTC operation gives its inputs back, also after a reload', a
     (await wcallError(page, 'beginEnd.abortPendingVanillaTx', kept)).code
   ).toBe('NATIVE_ERROR');
 });
+
+/** Aborts matching requests while `run` runs; they never leave the page. */
+async function cutOff(page, matches, run) {
+  let cut = 0;
+  const handler = (route) => {
+    if (!matches(route.request())) return route.fallback();
+    cut += 1;
+    return route.abort();
+  };
+  await page.route('**/*', handler);
+  try {
+    await run();
+  } finally {
+    await page.unroute('**/*', handler);
+  }
+  // The failure is the one this spec asked for.
+  expect(cut).toBeGreaterThan(0);
+}
+const isBroadcast = (request) =>
+  request.method() === 'POST' && request.url() === `${STAND.indexerUrl}/tx`;
+/** A send's end makes this proxy call; its begin makes other ones. */
+const isAckPrepare = (request) =>
+  request.method() === 'POST' &&
+  (request.postDataBuffer()?.includes('ack.prepare') ?? false);
+
+test('H: a failed sendBtc or createUtxos reserves nothing, also after a reload', async ({
+  page,
+}) => {
+  wirePageLogging(page);
+  const { mnemonic, dataDir } = await bootWallet(page);
+  const pending = () => wcall(page, 'beginEnd.listPendingVanillaTxs');
+
+  // One UTXO, so anything left reserved makes the retry fail.
+  await fund(await wcall(page, 'getAddress'));
+  for (const [method, params] of [
+    [
+      'sendBtc',
+      {
+        address: await wcall(page, 'getAddress'),
+        amount: 20_000,
+        feeRate: 2,
+      },
+    ],
+    ['createUtxos', { num: 2, size: 2000, feeRate: 2 }],
+  ]) {
+    await page.evaluate(() => window.harness.failNextSign());
+    const unsigned = await wcallError(page, method, params);
+    expect(unsigned.message).toContain('signing failed');
+    expect(await pending()).toEqual([]);
+
+    await cutOff(page, isBroadcast, () => wcallError(page, method, params));
+    expect(await pending()).toEqual([]);
+
+    await page.reload();
+    await bootWallet(page, { mnemonic, dataDir });
+    expect(await pending()).toEqual([]);
+    await wcall(page, method, params);
+    await mine(1);
+    await wcall(page, 'syncWallet');
+  }
+});
+
+test('H: a failed inflate, burn or send leaves no transfer, also after a reload', async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const contexts = [await browser.newContext(), await browser.newContext()];
+  const [page, receiver] = await Promise.all(contexts.map((c) => c.newPage()));
+  try {
+    wirePageLogging(page);
+    const { mnemonic, dataDir } = await bootWallet(page);
+    await bootWallet(receiver);
+    await fundAndCreateUtxos(page, 8);
+    await fundAndCreateUtxos(receiver, 3);
+    const { assetId } = await wcall(page, 'issueAssetIfa', {
+      ticker: 'E2EF',
+      name: 'E2E Failed Steps',
+      precision: 0,
+      amounts: [ISSUED],
+      inflationAmounts: [INFLATED],
+      rejectListUrl: null,
+    });
+    const history = async () =>
+      (await wcall(page, 'listTransfers', assetId)).map((t) => [
+        t.kind,
+        t.status,
+      ]);
+    const { invoice } = await wcall(receiver, 'onchainReceive', {
+      minConfirmations: 1,
+      durationSeconds: 3600,
+      witness: false,
+    });
+
+    // Each one needs the only allocation of its kind.
+    let balance = ISSUED;
+    for (const [method, params, cut, change] of [
+      [
+        'inflate',
+        { assetId, inflationAmounts: [INFLATED], feeRate: 2 },
+        isBroadcast,
+        INFLATED,
+      ],
+      [
+        'burn',
+        {
+          assetId,
+          amount: String(BURNED),
+          burnRecipient: 'ab'.repeat(32),
+          feeRate: 2,
+          minConfirmations: 1,
+        },
+        isBroadcast,
+        -BURNED,
+      ],
+      [
+        'onchainSend',
+        { invoice, assetId, amount: SENT, feeRate: 2 },
+        isAckPrepare,
+        -SENT,
+      ],
+    ]) {
+      const before = await history();
+
+      await page.evaluate(() => window.harness.failNextSign());
+      const unsigned = await wcallError(page, method, params);
+      expect(unsigned.message).toContain('signing failed');
+      expect(await history()).toEqual(before);
+
+      await cutOff(page, cut, () => wcallError(page, method, params));
+      expect(await history()).toEqual(before);
+
+      await page.reload();
+      await bootWallet(page, { mnemonic, dataDir });
+      expect(await history()).toEqual(before);
+      const { txid } = await wcall(page, method, params);
+      expect(txid).toMatch(HEX_32);
+
+      balance += change;
+      // A broadcast can reach the mining node late: 8 rounds can be too few.
+      await settle(
+        [receiver, page],
+        async () => (await settled(page, assetId)) === balance,
+        20
+      );
+    }
+    expect(await settled(receiver, assetId)).toBe(SENT);
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
+});

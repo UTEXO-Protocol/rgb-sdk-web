@@ -69,6 +69,11 @@ function operation<A extends unknown[], V, X extends unknown[], R>(op: {
   return op;
 }
 
+// The begins take `dryRun`. The one-step operations pass true, as rgb-lib's own
+// do: begin, sign and end are one queued task, so nothing can take the inputs
+// in between, and a failed signing or end leaves nothing reserved. The separate
+// begins pass false: their inputs stay reserved while the user decides.
+
 function fail(message: string): never {
   throw new RgbLibWebError('INVALID_PARAMS', message);
 }
@@ -285,7 +290,7 @@ export const createUtxos = operation({
    */
   async execute(s: WasmSession, v) {
     const online = s.connected();
-    const signed = s.sign(await beginCreateUtxos(s, v));
+    const signed = s.sign(await beginCreateUtxos(s, v, true));
     return codec.int(
       await s.wallet.createUtxosEnd(online, signed),
       'created UTXOs',
@@ -296,7 +301,8 @@ export const createUtxos = operation({
 
 function beginCreateUtxos(
   s: WasmSession,
-  v: ReturnType<typeof createUtxos.prepare>
+  v: ReturnType<typeof createUtxos.prepare>,
+  dryRun: boolean
 ): Promise<string> {
   return s.wallet.createUtxosBegin(
     s.connected(),
@@ -307,7 +313,7 @@ function beginCreateUtxos(
     v.size,
     v.feeRate,
     v.skipSync,
-    false,
+    dryRun,
     s.signal
   );
 }
@@ -321,14 +327,15 @@ export const sendBtc = operation({
   }),
   async execute(s: WasmSession, v) {
     const online = s.connected();
-    const signed = s.sign(await beginSendBtc(s, v));
+    const signed = s.sign(await beginSendBtc(s, v, true));
     return codec.str(await s.wallet.sendBtcEnd(online, signed), 'txid');
   },
 });
 
 function beginSendBtc(
   s: WasmSession,
-  v: ReturnType<typeof sendBtc.prepare>
+  v: ReturnType<typeof sendBtc.prepare>,
+  dryRun: boolean
 ): Promise<string> {
   return s.wallet.sendBtcBegin(
     s.connected(),
@@ -336,7 +343,7 @@ function beginSendBtc(
     v.amount,
     v.feeRate,
     v.skipSync,
-    false,
+    dryRun,
     s.signal
   );
 }
@@ -440,7 +447,7 @@ export const inflate = operation({
   }),
   async execute(s: WasmSession, v) {
     const online = s.connected();
-    const signed = s.sign(await beginInflate(s, v));
+    const signed = s.sign(await beginInflate(s, v, true));
     return codec.publicOperation(
       codec.decodeOperation(await s.wallet.inflateEnd(online, signed))
     );
@@ -450,7 +457,8 @@ export const inflate = operation({
 /** `inflateBegin` returns an `InflateBeginResult`; the PSBT is what is signed. */
 async function beginInflate(
   s: WasmSession,
-  v: ReturnType<typeof inflate.prepare>
+  v: ReturnType<typeof inflate.prepare>,
+  dryRun: boolean
 ): Promise<string> {
   const begun = codec.record(
     await s.wallet.inflateBegin(
@@ -459,7 +467,7 @@ async function beginInflate(
       v.amounts,
       v.feeRate,
       v.minConfirmations,
-      false,
+      dryRun,
       s.signal
     ),
     'inflate begin result'
@@ -493,7 +501,7 @@ export const burn = operation({
         v.burnReason,
         v.feeRate,
         v.minConfirmations,
-        false,
+        true,
         s.signal
       ),
       'burn begin result'
@@ -615,7 +623,8 @@ function prepareSend(p: OnchainSendRequestModel) {
 async function beginSend(
   s: WasmSession,
   v: ReturnType<typeof prepareSend>,
-  online: OnlineContext
+  online: OnlineContext,
+  dryRun: boolean
 ): Promise<string> {
   const handle = s.connected();
   const invoice = codec.decodeInvoice(s.invoiceData(v.invoice));
@@ -667,7 +676,7 @@ async function beginSend(
       expiry,
       online.proxyEndpoint,
       null,
-      false,
+      dryRun,
       s.signal
     ),
     'send begin result'
@@ -678,7 +687,7 @@ async function beginSend(
 export const onchainSend = operation({
   prepare: prepareSend,
   async execute(s: WasmSession, v, online: OnlineContext) {
-    const signed = s.sign(await beginSend(s, v, online));
+    const signed = s.sign(await beginSend(s, v, online, true));
     return codec.publicOperation(
       codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
     );
@@ -742,7 +751,7 @@ export const createUtxosBegin = operation({
   prepare: createUtxos.prepare as (
     p: CreateUtxosBeginRequestModel
   ) => ReturnType<typeof createUtxos.prepare>,
-  execute: beginCreateUtxos,
+  execute: (s: WasmSession, v) => beginCreateUtxos(s, v, false),
 });
 
 /**
@@ -765,7 +774,7 @@ export const createUtxosEnd = operation({
 
 export const sendBtcBegin = operation({
   prepare: sendBtc.prepare,
-  execute: beginSendBtc,
+  execute: (s: WasmSession, v) => beginSendBtc(s, v, false),
 });
 
 export const sendBtcEnd = operation({
@@ -811,7 +820,8 @@ export const abortPendingVanillaTx = {
 
 export const onchainSendBegin = operation({
   prepare: prepareSend,
-  execute: beginSend,
+  execute: (s: WasmSession, v, online: OnlineContext) =>
+    beginSend(s, v, online, false),
 });
 
 export const onchainSendEnd = operation({
@@ -827,7 +837,7 @@ export const onchainSendEnd = operation({
 
 export const inflateBegin = operation({
   prepare: inflate.prepare,
-  execute: beginInflate,
+  execute: (s: WasmSession, v) => beginInflate(s, v, false),
 });
 
 export const inflateEnd = operation({

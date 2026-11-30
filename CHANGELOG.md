@@ -40,6 +40,16 @@ Needs `@utexo/rgb-sdk-core` 1.0.0-beta.12.
   and issuances do not change, nor do `requestedAssignment` and `assignments`.
   Only the reported amount was wrong, not what was sent or burned: an app that
   stored amounts from the history should read them again.
+- **A failed `sendBtc`, `createUtxos`, `onchainSend`, `inflate` or `burn` no
+  longer leaves its inputs reserved**, as on React Native. If signing or the
+  end failed, the BTC operation stayed pending, or the RGB transfer stayed
+  `Initiated`, also after a reload, and a retry could fail with
+  `INSUFFICIENT_FUNDS`. The `beginEnd` begins still reserve theirs. Anything
+  already left behind stays: release it with
+  `beginEnd.abortPendingVanillaTx(txid)` or
+  `failTransfers({ batchTransferIdx })`, only if you are sure its transaction
+  was not sent. An error can still come after the transaction was accepted, so
+  check before you retry: a retry can send a second one.
 
 ## 1.0.0-beta.16
 

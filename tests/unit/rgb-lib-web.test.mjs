@@ -467,7 +467,7 @@ describe('RgbLibWeb operations', () => {
       null,
       3n,
       false,
-      false,
+      true,
     ]);
     assert.deepEqual(names().slice(-3), [
       'createUtxosBegin',
@@ -692,7 +692,7 @@ describe('RgbLibWeb IFA', () => {
     });
     assert.deepEqual(result, { txid: TXID, batchTransferIdx: 2 });
     const begin = runtime.calls.find((c) => c.name === 'inflateBegin').args;
-    assert.deepEqual(begin.slice(1, 6), [ASSET_ID, [5n, 6n], 3n, 2, false]);
+    assert.deepEqual(begin.slice(1, 6), [ASSET_ID, [5n, 6n], 3n, 2, true]);
     assert.deepEqual(names().slice(-3), [
       'inflateBegin',
       'signPsbt',
@@ -926,7 +926,7 @@ describe('RgbLibWeb burn', () => {
       REASON,
       3n,
       2,
-      false,
+      true,
     ]);
     assert.deepEqual(names().slice(-3), ['burnBegin', 'signPsbt', 'burnEnd']);
     assert.equal(runtime.calls.at(-1).args[1], 'signed:psbt-burn');

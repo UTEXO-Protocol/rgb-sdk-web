@@ -215,7 +215,7 @@ const { txid } = await wallet.beginEnd.burnEnd({ signedPsbt });
 ### Cancel a prepared BTC transaction
 
 `sendBtcBegin` and `createUtxosBegin` reserve their BTC inputs until their end,
-also after a page reload. `failTransfers` does not release them. If the user
+also after a page reload. One-step `sendBtc` and `createUtxos` do not. `failTransfers` does not release them. If the user
 declines, use `abortPendingVanillaTx`:
 
 ```ts

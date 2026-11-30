@@ -8,6 +8,11 @@
 import { test, expect } from '@playwright/test';
 import { report } from '@utexo/rgb-sdk-core/conformance';
 import {
+  RESTORE_UTXOS,
+  checkAfterRestore,
+  prepareRestoreCheck,
+} from './after-restore.mjs';
+import {
   bootWallet,
   fundAndCreateUtxos,
   wcall,
@@ -71,22 +76,24 @@ test('E: state survives destroy and a page reload; an empty profile starts empty
   }
 });
 
-test('E: a byte backup restores the wallet into an empty profile', async ({
+test('E: a byte backup restores the wallet into an empty profile, and it works', async ({
   browser,
 }) => {
+  test.setTimeout(600_000);
   const ctx = await browser.newContext();
   const fresh = await browser.newContext();
   try {
     const page = await ctx.newPage();
     wirePageLogging(page);
     const boot = await bootWallet(page);
-    await fundAndCreateUtxos(page, 3);
+    await fundAndCreateUtxos(page, RESTORE_UTXOS);
     const { assetId } = await wcall(page, 'issueAssetNia', {
       ticker: 'E2EB',
       name: 'E2E Backup',
       precision: 0,
       amounts: [77],
     });
+    const check = await prepareRestoreCheck(page, assetId);
     const before = {
       assets: (await wcall(page, 'listAssets')).nia.map((a) => a.assetId),
       balance: await wcall(page, 'getAssetBalance', assetId),
@@ -158,6 +165,9 @@ test('E: a byte backup restores the wallet into an empty profile', async ({
       overwrite: true,
     });
     expect(late.code).toBe('WALLET_INVALID_STATE');
+
+    const { mnemonic, dataDir } = boot;
+    await checkAfterRestore(browser, other, { mnemonic, dataDir }, check);
     await wcall(other, 'destroy');
   } finally {
     await ctx.close();

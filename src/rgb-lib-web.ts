@@ -18,6 +18,7 @@ import type {
   EngineCapabilities,
   FailTransfersRequest,
   IBeginEndFlows,
+  IPendingVanillaTxs,
   IndexerCheckApi,
   IndexerUrlInfo,
   IPsbtSigning,
@@ -58,10 +59,13 @@ type Abortable<P> = P & RgbLibWebCallOptions;
  *
  * If the end is interrupted, call it again with the same signed PSBT:
  * `onchainSendEnd`, `inflateEnd` and `burnEnd` resolve with the result when
- * the operation was already submitted. To abandon a begun operation, call
- * `failTransfers({ batchTransferIdx })`.
+ * the operation was already submitted. To abandon a begun RGB operation, call
+ * `failTransfers({ batchTransferIdx })`. To abandon `sendBtcBegin` or
+ * `createUtxosBegin`, call `abortPendingVanillaTx(txid)` (see core's
+ * `IPendingVanillaTxs` for when it is safe). If its save fails, call it again.
  */
-export interface RgbLibWebBeginEndFlows extends IBeginEndFlows {
+export interface RgbLibWebBeginEndFlows
+  extends IBeginEndFlows, IPendingVanillaTxs {
   // The begins take a `signal`: it stops the begin, which then reserves nothing.
   createUtxosBegin(
     params: Abortable<CreateUtxosBeginRequestModel>
@@ -188,6 +192,11 @@ export class RgbLibWeb
         backend.guarded('sendBtcBegin', () => backend.sendBtcBegin(p)),
       sendBtcEnd: (p) =>
         backend.guarded('sendBtcEnd', () => backend.sendBtcEnd(p)),
+      listPendingVanillaTxs: () => backend.listPendingVanillaTxs(),
+      abortPendingVanillaTx: (txid) =>
+        backend.guarded('abortPendingVanillaTx', () =>
+          backend.abortPendingVanillaTx(txid)
+        ),
       inflateBegin: (p) =>
         backend.guarded('inflateBegin', () => backend.inflateBegin(p)),
       inflateEnd: (p) =>

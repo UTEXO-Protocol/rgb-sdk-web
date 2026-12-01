@@ -36,6 +36,7 @@ void generateKeys('testnet').then(({ mnemonic }) =>
 
 // keys takes every key form: a reader, a provider, public keys.
 new RgbLibWeb({ network: 'testnet', keys: () => 'mnemonic' });
+new RgbLibWeb({ network: 'signet_custom', keys: () => 'mnemonic' });
 new RgbLibWeb({ network: 'testnet', keys: { getMnemonic: async () => null } });
 new RgbLibWeb({
   network: 'testnet',

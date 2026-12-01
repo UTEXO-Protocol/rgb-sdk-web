@@ -27,6 +27,7 @@ import type {
   AssetMetadata,
   AssetNIA,
   BitcoinNetwork,
+  PendingVanillaTx,
   ReceivedMint,
   RefreshTransfersResult,
   Transaction,
@@ -120,6 +121,10 @@ export const FIELDS = {
       pending: NOT_IN_CORE,
     },
     nested: { confirmationTime: 'BlockTime' },
+  },
+  PendingVanillaTx: {
+    rust: 'src/wallet/offline.rs PendingVanillaTx',
+    fields: { txid: 'mapped', type: 'mapped' },
   },
   Media: {
     rust: 'src/wallet/offline.rs Media',
@@ -343,6 +348,8 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   createUtxosEnd: null,
   sendBtcBegin: null,
   sendBtcEnd: null,
+  listPendingVanillaTxs: 'PendingVanillaTx',
+  abortPendingVanillaTx: null,
   sendBegin: 'SendBeginResult',
   sendEnd: 'OperationResult',
   inflateBegin: 'InflateBeginResult',
@@ -739,6 +746,24 @@ export function decodeTransactions(value: unknown): WalletTransaction[] {
     };
   });
 }
+const PENDING_VANILLA_TYPES: readonly PendingVanillaTx['type'][] = [
+  'CreateUtxos',
+  'Drain',
+  'SendBtc',
+];
+export function decodePendingVanillaTxs(value: unknown): PendingVanillaTx[] {
+  return list(value, 'pending transactions').map((item) => {
+    const v = record(item, 'pending transaction');
+    return {
+      txid: str(v.txid, 'txid'),
+      type: known(
+        str(v.type, 'pending transaction type'),
+        PENDING_VANILLA_TYPES,
+        'pending transaction type'
+      ),
+    };
+  });
+}
 export function publicTransaction(value: WalletTransaction): Transaction {
   return {
     txid: value.txid,
@@ -1072,15 +1097,26 @@ export function decodeTransfers(value: unknown): Transfer[] {
   });
 }
 
+/**
+ * The amount of one transfer. For an outgoing one it is only what was
+ * requested: its assignments are change, or all the amounts of an inflation,
+ * and rows of one batch share them. For an incoming one or an issuance it is
+ * what the wallet got, or the invoice amount while nothing has arrived.
+ */
+function transferAmount({
+  kind,
+  requestedAssignment: requested,
+  assignments,
+}: Transfer): bigint | undefined {
+  const incoming =
+    kind === 'Issuance' || kind === 'ReceiveBlind' || kind === 'ReceiveWitness';
+  const got = incoming ? assignments.filter((a) => a.type === 'Fungible') : [];
+  if (got.length) return got.reduce((sum, a) => sum + a.amount!, 0n);
+  return requested?.type === 'Fungible' ? requested.amount! : undefined;
+}
+
 export function publicTransfer(value: Transfer): WalletTransfer {
-  const fungible = value.assignments
-    .filter((a) => a.type === 'Fungible')
-    .map((a) => a.amount!);
-  const total = fungible.length
-    ? fungible.reduce((sum, n) => sum + n, 0n)
-    : value.requestedAssignment?.type === 'Fungible'
-      ? value.requestedAssignment.amount!
-      : undefined;
+  const total = transferAmount(value);
   const changeUtxos = value.changeUtxos.map((o) => ({ ...o }));
   return {
     idx: value.idx,
@@ -1144,6 +1180,7 @@ const INVOICE_NETWORKS: Readonly<Record<string, BitcoinNetwork>> = {
   Testnet: 'testnet',
   Testnet4: 'testnet4',
   Signet: 'signet',
+  SignetCustom: 'signet_custom',
   Regtest: 'regtest',
 };
 /** beta.7 `TransportType` (`src/database/enums.rs`): its only variant. */

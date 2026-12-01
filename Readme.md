@@ -1,8 +1,8 @@
 # @utexo/rgb-sdk-web
 
-> **Not released yet.** This branch turns `@utexo/rgb-sdk-web` into the RGB
-> on-chain wallet engine for browsers. The version on npm today is the RLN
-> (Lightning) wallet.
+> [!NOTE]
+> This is a beta. The API may change between beta releases; read
+> [CHANGELOG.md](CHANGELOG.md) before upgrading.
 
 `RgbLibWeb` is an RGB on-chain (`RGB_L1`) wallet that runs in the browser, over
 [`@utexo/rgb-lib-wasm`](https://www.npmjs.com/package/@utexo/rgb-lib-wasm). It
@@ -23,7 +23,7 @@ This package has no Lightning.
 ## Installation
 
 ```bash
-npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.11
+npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.12
 ```
 
 ## Bundler setup
@@ -212,6 +212,33 @@ const { txid } = await wallet.beginEnd.burnEnd({ signedPsbt });
 - RGB sends work the same way with `onchainSendBegin` and `onchainSendEnd`;
   fee details for any PSBT come from `wallet.psbt.estimateFee(psbt)`.
 
+### Cancel a prepared BTC transaction
+
+`sendBtcBegin` and `createUtxosBegin` reserve their BTC inputs until their end,
+also after a page reload. `failTransfers` does not release them. The one-step
+`sendBtc` and `createUtxos` leave nothing reserved if they fail. If the user
+declines a prepared transaction, use `abortPendingVanillaTx`:
+
+```ts
+import { getPsbtTxid } from '@utexo/rgb-sdk-core';
+
+const psbt = await wallet.beginEnd.sendBtcBegin({ address, amount, feeRate });
+const txid = getPsbtTxid(psbt); // keep it with this review
+// If declined before signing:
+await wallet.beginEnd.abortPendingVanillaTx(txid);
+```
+
+- `listPendingVanillaTxs()` returns the `txid` and `type` of every such
+  operation. Both methods work offline.
+- Abort resolves once the change is saved. If the save fails, call it again.
+- Aborting does not invalidate a signed PSBT: anyone who has it can still
+  broadcast it. Abort only if the PSBT was never signed, or every signed copy
+  is gone.
+- If an end fails with an unclear result, do not abort: the transaction may be
+  on the network. Call the end again with the same signed PSBT, or check the
+  transaction's status.
+- Do not abort everything on startup: another review may still be open.
+
 ## Check a received BFA mint
 
 Before a bridge user pays the EVM lock of a mint, the receiving wallet can
@@ -259,7 +286,7 @@ transfer history live only in its state. Keep a backup of that state.
   failed upload is logged and does not fail the change, so a completed
   transfer does not mean a completed backup: call `backupToVss()` to upload
   now and get an error if it fails. Pass `vssUrl: null` to turn VSS off. On
-  regtest it is off unless you set `vssUrl`.
+  regtest and signet_custom it is off unless you set `vssUrl` or `vss`.
 - **Restore before the first connection.** `restoreFromVss()` and
   `restoreBackup()` run only after `init()` and before the wallet connects.
 
@@ -300,7 +327,7 @@ One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 
 | Field                                              | Meaning                                                                                                                                                                                                                              |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `regtest` or `utexo`                                                                                                                                                                     |
+| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `signet_custom`, `regtest` or `utexo`                                                                                                                                                    |
 | `mnemonic`                                         | the wallet mnemonic; or use `keys`                                                                                                                                                                                                   |
 | `keys`                                             | a function or `{ getMnemonic }` that returns the mnemonic on `init()`, optionally with public keys that must match; or public keys alone for a watch-only wallet                                                                     |
 | `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                              |
@@ -312,7 +339,7 @@ One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 | `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                        |
 | `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                  |
 | `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                    |
-| `vssUrl`                                           | VSS backup server; default the UTEXO server (on regtest: off), `null` turns VSS off                                                                                                                                                  |
+| `vssUrl`                                           | VSS backup server; default the UTEXO server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                |
 | `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                          |
 
 Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and
@@ -325,6 +352,16 @@ Network defaults:
 | `testnet`, `testnet4`, `utexo` | Yes: UTEXO Esplora and proxy                                                  |
 | `mainnet`, `signet`            | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
 | `regtest`                      | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
+| `signet_custom`                | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
+
+`signet_custom` is a signet with its own challenge (rgb-lib's `SignetCustom`).
+Keys and addresses are the same as on `signet`, but its RGB invoices and assets
+are separate from those of `signet` and `utexo`. There is no challenge setting,
+and every signet has the same genesis block, so rgb-lib cannot tell one custom
+signet from another, and `checkIndexerUrl()` accepts any signet server: check
+the URL. Wallets with the same keys on two custom signets need separate
+`dataDir`s and, with VSS, separate stores: pass a different `vss.storeId` for
+each.
 
 `unlock(params)` connects with other settings than the config's.
 `checkIndexerUrl(url)` checks an indexer before you use it: it resolves with
@@ -359,17 +396,17 @@ await wallet.syncWallet({ signal: controller.signal });
 
 ## API
 
-| Group     | Methods                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| Lifecycle | `RgbLibWeb.create()`, `init()`, `unlock()` / `goOnline()`, `destroy()`, `isDisposed()`                       |
-| Network   | `getNetwork()`, `getNetworkInfo()`, `getWalletIdentity()`, `estimateFeeRate()`, `checkIndexerUrl()`          |
-| Bitcoin   | `getAddress()`, `getBtcBalance()`, `listUnspents()`, `createUtxos()`, `sendBtc()`                            |
-| Assets    | `listAssets()`, `getAssetBalance()`, `getAssetMetadata()`, `issueAssetNia()`, `issueAssetIfa()`, `inflate()` |
-| BFA       | `burn()`, `getBfaCapabilities()`, `getConsignment()`, `getReceivedMint()`                                    |
-| Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`), `psbt` (`signPsbt()`, `estimateFee()`)             |
-| Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`              |
-| Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`   |
-| Backup    | `exportBackup()`, `restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`               |
+| Group     | Methods                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lifecycle | `RgbLibWeb.create()`, `init()`, `unlock()` / `goOnline()`, `destroy()`, `isDisposed()`                                                                 |
+| Network   | `getNetwork()`, `getNetworkInfo()`, `getWalletIdentity()`, `estimateFeeRate()`, `checkIndexerUrl()`                                                    |
+| Bitcoin   | `getAddress()`, `getBtcBalance()`, `listUnspents()`, `createUtxos()`, `sendBtc()`                                                                      |
+| Assets    | `listAssets()`, `getAssetBalance()`, `getAssetMetadata()`, `issueAssetNia()`, `issueAssetIfa()`, `inflate()`                                           |
+| BFA       | `burn()`, `getBfaCapabilities()`, `getConsignment()`, `getReceivedMint()`                                                                              |
+| Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
+| Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`                                                        |
+| Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                             |
+| Backup    | `exportBackup()`, `restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                                         |
 
 ## Error handling
 

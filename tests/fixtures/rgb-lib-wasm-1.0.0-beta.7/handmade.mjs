@@ -1,6 +1,6 @@
 // Handmade positive samples: shapes the stand could not produce, built from
 // captured samples and the beta.7 Rust types at `meta.rustCommit`
-// (src/wallet/offline.rs `Media`, `AssetBFA`; src/wallet/online.rs
+// (src/wallet/offline.rs `Media`, `AssetBFA`, `PendingVanillaTx`; src/wallet/online.rs
 // `RefreshedTransfer`, `AssignmentsCollection`; src/error.rs `Error`). The
 // binding builds with `camel_case`, so structs with
 // `cfg_attr(feature = "camel_case", …)` have camelCase fields; `Error` and
@@ -18,6 +18,15 @@ export const meta = {
 const assets = sample(listAssets, 'sender: with NIA and IFA');
 
 export const cases = [
+  {
+    method: 'listPendingVanillaTxs',
+    label: 'every type',
+    basedOn: 'src/wallet/offline.rs PendingVanillaTx',
+    value: ['CreateUtxos', 'Drain', 'SendBtc'].map((type, i) => ({
+      txid: `0${i}`.repeat(32),
+      type,
+    })),
+  },
   {
     method: 'listAssets',
     label: 'NIA with media',

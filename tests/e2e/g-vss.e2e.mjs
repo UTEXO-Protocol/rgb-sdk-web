@@ -10,6 +10,11 @@
 import { test, expect } from '@playwright/test';
 import { report } from '@utexo/rgb-sdk-core/conformance';
 import {
+  RESTORE_UTXOS,
+  checkAfterRestore,
+  prepareRestoreCheck,
+} from './after-restore.mjs';
+import {
   bootWallet,
   fundAndCreateUtxos,
   wcall,
@@ -47,9 +52,9 @@ async function walletState(page, assetId) {
 }
 
 /** A funded wallet with one issued asset, backed up to the server. */
-async function backedUpWallet(page, ticker) {
+async function backedUpWallet(page, ticker, utxos = 3) {
   const boot = await bootWallet(page, { vssUrl: VSS_URL });
-  await fundAndCreateUtxos(page, 3);
+  await fundAndCreateUtxos(page, utxos);
   const { assetId } = await wcall(page, 'issueAssetNia', {
     ticker,
     name: `E2E ${ticker}`,
@@ -66,15 +71,18 @@ test.beforeEach(async () => {
   test.skip(!(await vssUp()), `no VSS server on 127.0.0.1:${VSS_PORT}`);
 });
 
-test('G: a wallet backed up to VSS restores into an empty profile', async ({
+test('G: a wallet backed up to VSS restores into an empty profile, and it works', async ({
   browser,
 }) => {
+  test.setTimeout(600_000);
   const ctx = await browser.newContext();
   const fresh = await browser.newContext();
   try {
     const page = await ctx.newPage();
     wirePageLogging(page);
-    const source = await backedUpWallet(page, 'E2EV');
+    const source = await backedUpWallet(page, 'E2EV', RESTORE_UTXOS);
+    const check = await prepareRestoreCheck(page, source.assetId);
+    await wcall(page, 'backupToVss');
     const before = await walletState(page, source.assetId);
     await wcall(page, 'destroy');
 
@@ -106,6 +114,14 @@ test('G: a wallet backed up to VSS restores into an empty profile', async ({
     ).toBe(55);
     const late = await wcallError(other, 'restoreFromVss');
     expect(late.code).toBe('WALLET_INVALID_STATE');
+
+    const { mnemonic, dataDir } = source;
+    await checkAfterRestore(
+      browser,
+      other,
+      { mnemonic, dataDir, vssUrl: VSS_URL },
+      check
+    );
     await wcall(other, 'destroy');
   } finally {
     await ctx.close();

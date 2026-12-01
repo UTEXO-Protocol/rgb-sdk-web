@@ -3,9 +3,11 @@
  * and `psbt` carriers over the real runtime: a declined burn gives its inputs
  * back, an approved burn reports the exact fee of the transaction on chain, and
  * repeating an end step with the same signed PSBT returns the same result,
- * and its consignment can be exported (`getConsignment`).
+ * and its consignment can be exported (`getConsignment`). A declined BTC send
+ * or UTXO creation gives its inputs back too, also after a reload.
  */
 import { test, expect } from '@playwright/test';
+import { getPsbtTxid } from '@utexo/rgb-sdk-core';
 import { report, HEX_32 } from '@utexo/rgb-sdk-core/conformance';
 import {
   bootWallet,
@@ -23,6 +25,15 @@ const BURNED = 1200;
 const SENT = 400;
 
 const sign = (page, psbt) => wcall(page, 'psbt.signPsbt', psbt);
+/** The outpoints a PSBT spends (fewer than 253 inputs), as hex. */
+function psbtInputs(psbt) {
+  const bytes = Buffer.from(psbt, 'base64');
+  // Magic, key 0x00, then the transaction length (CompactSize) and version.
+  const at = 7 + (bytes[7] === 0xfd ? 3 : 1) + 4;
+  return Array.from({ length: bytes[at] }, (_, i) =>
+    bytes.subarray(at + 1 + i * 41, at + 37 + i * 41).toString('hex')
+  ).sort();
+}
 const settled = async (page, assetId) =>
   (await wcall(page, 'getAssetBalance', assetId)).settled;
 
@@ -118,7 +129,12 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
   const transfer = (await wcall(page, 'listTransfers', assetId)).find(
     (t) => t.txid === begun.txid
   );
-  expect(transfer).toMatchObject({ kind: 'Burn', status: 'Settled' });
+  // The burned amount, not the change.
+  expect(transfer).toMatchObject({
+    kind: 'Burn',
+    status: 'Settled',
+    amountBaseUnits: String(BURNED),
+  });
 
   // The burn's consignment proves it (WebRGB's burn proof), as base64.
   const consignment = await wcall(page, 'getConsignment', assetId, begun.txid);
@@ -244,6 +260,232 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
       signedPsbt: await sign(sender, unsignedBtc),
     });
     expect(txid).toMatch(HEX_32);
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
+});
+
+test('H: a declined BTC operation gives its inputs back, also after a reload', async ({
+  page,
+}) => {
+  wirePageLogging(page);
+  const { mnemonic, dataDir } = await bootWallet(page);
+  const reopen = async () => {
+    await page.reload();
+    await bootWallet(page, { mnemonic, dataDir });
+  };
+  const pending = () => wcall(page, 'beginEnd.listPendingVanillaTxs');
+  const abort = (txid) => wcall(page, 'beginEnd.abortPendingVanillaTx', txid);
+  // The wallet's own address: an external one is not needed here.
+  const send = {
+    address: await wcall(page, 'getAddress'),
+    amount: 20_000,
+    feeRate: 2,
+  };
+
+  // One UTXO, so a begin reserves everything.
+  await fund(await wcall(page, 'getAddress'));
+  expect(await pending()).toEqual([]);
+
+  for (const [type, begin] of [
+    ['SendBtc', () => wcall(page, 'beginEnd.sendBtcBegin', send)],
+    [
+      'CreateUtxos',
+      () =>
+        wcall(page, 'beginEnd.createUtxosBegin', {
+          num: 2,
+          size: 2000,
+          feeRate: 2,
+        }),
+    ],
+  ]) {
+    const psbt = await begin();
+    const txid = getPsbtTxid(psbt);
+    expect(await pending()).toEqual([{ txid, type }]);
+    // Reserved, and failTransfers does not release it.
+    await wcall(page, 'failTransfers', {});
+    const refused = await wcallError(page, 'beginEnd.sendBtcBegin', send);
+    expect(refused.code).toBe('INSUFFICIENT_FUNDS');
+
+    await reopen();
+    expect(await pending()).toEqual([{ txid, type }]);
+    await abort(txid);
+    // Abort resolved, so the release is already stored.
+    await reopen();
+    expect(await pending()).toEqual([]);
+    expect(
+      (await wcallError(page, 'beginEnd.abortPendingVanillaTx', txid)).code
+    ).toBe('NATIVE_ERROR');
+
+    const again = await begin();
+    expect(psbtInputs(again)).toEqual(psbtInputs(psbt));
+    await abort(getPsbtTxid(again));
+  }
+
+  // Two reviews: declining one leaves the other, which can still be sent.
+  await fund(await wcall(page, 'getAddress'));
+  await wcall(page, 'syncWallet');
+  const first = await wcall(page, 'beginEnd.sendBtcBegin', send);
+  const second = await wcall(page, 'beginEnd.sendBtcBegin', send);
+  expect(psbtInputs(first)).not.toEqual(psbtInputs(second));
+  await abort(getPsbtTxid(first));
+  const kept = getPsbtTxid(second);
+  expect(await pending()).toEqual([{ txid: kept, type: 'SendBtc' }]);
+  const signedPsbt = await sign(page, second);
+  expect(getPsbtTxid(signedPsbt)).toBe(kept);
+  expect(await wcall(page, 'beginEnd.sendBtcEnd', { signedPsbt })).toBe(kept);
+  expect(await pending()).toEqual([]);
+  // Sent: there is nothing to abort.
+  expect(
+    (await wcallError(page, 'beginEnd.abortPendingVanillaTx', kept)).code
+  ).toBe('NATIVE_ERROR');
+});
+
+/** Aborts matching requests while `run` runs; they never leave the page. */
+async function cutOff(page, matches, run) {
+  let cut = 0;
+  const handler = (route) => {
+    if (!matches(route.request())) return route.fallback();
+    cut += 1;
+    return route.abort();
+  };
+  await page.route('**/*', handler);
+  try {
+    await run();
+  } finally {
+    await page.unroute('**/*', handler);
+  }
+  // The failure is the one this spec asked for.
+  expect(cut).toBeGreaterThan(0);
+}
+const isBroadcast = (request) =>
+  request.method() === 'POST' && request.url() === `${STAND.indexerUrl}/tx`;
+/** A send's end makes this proxy call; its begin makes other ones. */
+const isAckPrepare = (request) =>
+  request.method() === 'POST' &&
+  (request.postDataBuffer()?.includes('ack.prepare') ?? false);
+
+test('H: a failed sendBtc or createUtxos reserves nothing, also after a reload', async ({
+  page,
+}) => {
+  wirePageLogging(page);
+  const { mnemonic, dataDir } = await bootWallet(page);
+  const pending = () => wcall(page, 'beginEnd.listPendingVanillaTxs');
+
+  // One UTXO, so anything left reserved makes the retry fail.
+  await fund(await wcall(page, 'getAddress'));
+  for (const [method, params] of [
+    [
+      'sendBtc',
+      {
+        address: await wcall(page, 'getAddress'),
+        amount: 20_000,
+        feeRate: 2,
+      },
+    ],
+    ['createUtxos', { num: 2, size: 2000, feeRate: 2 }],
+  ]) {
+    await page.evaluate(() => window.harness.failNextSign());
+    const unsigned = await wcallError(page, method, params);
+    expect(unsigned.message).toContain('signing failed');
+    expect(await pending()).toEqual([]);
+
+    await cutOff(page, isBroadcast, () => wcallError(page, method, params));
+    expect(await pending()).toEqual([]);
+
+    await page.reload();
+    await bootWallet(page, { mnemonic, dataDir });
+    expect(await pending()).toEqual([]);
+    await wcall(page, method, params);
+    await mine(1);
+    await wcall(page, 'syncWallet');
+  }
+});
+
+test('H: a failed inflate, burn or send leaves no transfer, also after a reload', async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const contexts = [await browser.newContext(), await browser.newContext()];
+  const [page, receiver] = await Promise.all(contexts.map((c) => c.newPage()));
+  try {
+    wirePageLogging(page);
+    const { mnemonic, dataDir } = await bootWallet(page);
+    await bootWallet(receiver);
+    await fundAndCreateUtxos(page, 8);
+    await fundAndCreateUtxos(receiver, 3);
+    const { assetId } = await wcall(page, 'issueAssetIfa', {
+      ticker: 'E2EF',
+      name: 'E2E Failed Steps',
+      precision: 0,
+      amounts: [ISSUED],
+      inflationAmounts: [INFLATED],
+      rejectListUrl: null,
+    });
+    const history = async () =>
+      (await wcall(page, 'listTransfers', assetId)).map((t) => [
+        t.kind,
+        t.status,
+      ]);
+    const { invoice } = await wcall(receiver, 'onchainReceive', {
+      minConfirmations: 1,
+      durationSeconds: 3600,
+      witness: false,
+    });
+
+    // Each one needs the only allocation of its kind.
+    let balance = ISSUED;
+    for (const [method, params, cut, change] of [
+      [
+        'inflate',
+        { assetId, inflationAmounts: [INFLATED], feeRate: 2 },
+        isBroadcast,
+        INFLATED,
+      ],
+      [
+        'burn',
+        {
+          assetId,
+          amount: String(BURNED),
+          burnRecipient: 'ab'.repeat(32),
+          feeRate: 2,
+          minConfirmations: 1,
+        },
+        isBroadcast,
+        -BURNED,
+      ],
+      [
+        'onchainSend',
+        { invoice, assetId, amount: SENT, feeRate: 2 },
+        isAckPrepare,
+        -SENT,
+      ],
+    ]) {
+      const before = await history();
+
+      await page.evaluate(() => window.harness.failNextSign());
+      const unsigned = await wcallError(page, method, params);
+      expect(unsigned.message).toContain('signing failed');
+      expect(await history()).toEqual(before);
+
+      await cutOff(page, cut, () => wcallError(page, method, params));
+      expect(await history()).toEqual(before);
+
+      await page.reload();
+      await bootWallet(page, { mnemonic, dataDir });
+      expect(await history()).toEqual(before);
+      const { txid } = await wcall(page, method, params);
+      expect(txid).toMatch(HEX_32);
+
+      balance += change;
+      // A broadcast can reach the mining node late: 8 rounds can be too few.
+      await settle(
+        [receiver, page],
+        async () => (await settled(page, assetId)) === balance,
+        20
+      );
+    }
+    expect(await settled(receiver, assetId)).toBe(SENT);
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }

@@ -57,6 +57,9 @@ function plan(mods) {
     getReceivedMint: { call: (e) => e.getReceivedMint('bcrt:utxob:golden') },
     listAssets: { call: (e) => e.listAssets() },
     getAssetBalance: { call: (e) => e.getAssetBalance(ASSET) },
+    listPendingVanillaTxs: {
+      call: (e) => e.beginEnd.listPendingVanillaTxs(),
+    },
     getAssetMetadata: { call: (e) => e.getAssetMetadata(ASSET) },
     issueAssetNia: {
       call: (e) =>

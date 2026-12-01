@@ -192,11 +192,30 @@ test('C: issueAssetIfa issues a real IFA, listed, and inflate mints more', async
   const inflation = transfers.find((t) => t.kind === 'Inflation');
   expect(inflation?.status).toBe('Settled');
   expect(inflation?.txid).toBe(inflated.txid);
+  expect(inflation?.amountBaseUnits).toBe('200');
 
-  // Only 300 inflation rights remain.
+  // An inflation of several amounts has a transfer for each, with its amount.
+  const split = await wcall(page, 'inflate', {
+    assetId,
+    inflationAmounts: [70, 30],
+    feeRate: 2,
+  });
+  const splitTransfers = async () =>
+    (await wcall(page, 'listTransfers', assetId)).filter(
+      (t) => t.txid === split.txid
+    );
+  await settle([page], async () => {
+    const ts = await splitTransfers();
+    return ts.length === 2 && ts.every((t) => t.status === 'Settled');
+  });
+  expect((await splitTransfers()).map((t) => t.amountBaseUnits).sort()).toEqual(
+    ['30', '70']
+  );
+
+  // Only 200 inflation rights remain.
   const tooMuch = await wcallError(page, 'inflate', {
     assetId,
-    inflationAmounts: [301],
+    inflationAmounts: [201],
     feeRate: 2,
   });
   report('inflate beyond rights', tooMuch.detail);

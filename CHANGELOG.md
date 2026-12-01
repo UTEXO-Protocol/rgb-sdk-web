@@ -1,6 +1,57 @@
 # Changelog
 
-## 1.0.0-beta.16 (unreleased)
+## 1.0.0-beta.17 (unreleased)
+
+Needs `@utexo/rgb-sdk-core` 1.0.0-beta.12.
+
+### Breaking
+
+- `RgbLibWasmWallet` needs `listPendingVanillaTxs` and
+  `abortPendingVanillaTx`: a custom runtime passed as `runtime` must follow.
+  The pinned runtime already has both.
+
+### Added
+
+- **`beginEnd.listPendingVanillaTxs()` and
+  `beginEnd.abortPendingVanillaTx(txid)`** (core's `IPendingVanillaTxs`).
+  `sendBtcBegin` and `createUtxosBegin` reserve their BTC inputs until their
+  end, also after a reload. If the user declines, abort releases them, which
+  `failTransfers` does not do. Get the txid from the begin's PSBT with core's
+  `getPsbtTxid(psbt)`. Both work offline and on a watch-only wallet. Abort
+  resolves once the change is saved to IndexedDB; if the save fails, call it
+  again. It then queues the automatic VSS backup. It rejects with
+  `NATIVE_ERROR` when no such operation is pending. It does not invalidate a
+  signed PSBT.
+- **Network `signet_custom`**, as on React Native: a signet with its own
+  challenge (rgb-lib's `SignetCustom`). It has no default endpoints: set an
+  Esplora `indexerUrl` and the `proxyEndpoint`. VSS is off unless `vssUrl` or
+  `vss` is set. The other networks, `utexo` included, do not change.
+- `decodeRGBInvoice` decodes custom signet (`sbc`) invoices; they were
+  rejected.
+
+### Fixed
+
+- **Transfer history shows the right amount of outgoing transfers**, in
+  `listTransfers()` and everything built on it (WebRGB included). `amount` and
+  `amountBaseUnits` of a send, burn, inflation or mint are now always the
+  requested amount of that transfer. Before, a partial send or burn showed its
+  change, and each transfer of an inflation of several amounts showed their
+  total. A transfer that moves a right, not an amount, has no amount. Receives
+  and issuances do not change, nor do `requestedAssignment` and `assignments`.
+  Only the reported amount was wrong, not what was sent or burned: an app that
+  stored amounts from the history should read them again.
+- **A failed `sendBtc`, `createUtxos`, `onchainSend`, `inflate` or `burn` no
+  longer leaves its inputs reserved**, as on React Native. If signing or the
+  end failed, the BTC operation stayed pending, or the RGB transfer stayed
+  `Initiated`, also after a reload, and a retry could fail with
+  `INSUFFICIENT_FUNDS`. The `beginEnd` begins still reserve theirs. Anything
+  already left behind stays: release it with
+  `beginEnd.abortPendingVanillaTx(txid)` or
+  `failTransfers({ batchTransferIdx })`, only if you are sure its transaction
+  was not sent. An error can still come after the transaction was accepted, so
+  check before you retry: a retry can send a second one.
+
+## 1.0.0-beta.16
 
 Runs on `@utexo/rgb-lib-wasm` **1.0.0-beta.7** (was 1.0.0-beta.5). Wallets and
 backups made with beta.5 open and keep working, receives pending at the

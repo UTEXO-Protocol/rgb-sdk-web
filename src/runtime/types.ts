@@ -149,6 +149,10 @@ export interface RgbLibWasmWallet {
     signal?: Signal
   ): Promise<string>;
   sendBtcEnd(online: unknown, signedPsbt: string): Promise<string>;
+  /** A `PendingVanillaTx[]`: begun BTC operations, not ended or aborted. */
+  listPendingVanillaTxs(): unknown;
+  /** Deletes one and releases its inputs; only queues the save. */
+  abortPendingVanillaTx(txid: string): void;
   sendBegin(
     online: unknown,
     recipientMap: unknown,

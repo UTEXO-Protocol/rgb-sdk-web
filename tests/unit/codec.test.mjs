@@ -51,6 +51,7 @@ const PROJECT = {
   listAssets: (c, v) => c.publicAssets(c.decodeAssets(v)),
   listUnspents: (c, v) => c.decodeUnspents(v).map(c.publicUnspent),
   listTransactions: (c, v) => c.decodeTransactions(v).map(c.publicTransaction),
+  listPendingVanillaTxs: (c, v) => c.decodePendingVanillaTxs(v),
   listTransfers: (c, v) => c.decodeTransfers(v).map(c.publicTransfer),
   getReceivedMint: (c, v) => c.decodeReceivedMint(v),
   issueAssetNia: (c, v) => c.publicNia(c.decodeNia(v)),
@@ -82,6 +83,134 @@ function outcome(run) {
     return { ok: false, code: error.code, message: error.message };
   }
 }
+/** What rgb-lib returns per kind: [name, kind, requested, assignments, amount]. */
+const HISTORY_AMOUNTS = [
+  // Outgoing: the requested amount. The assignments are change or the batch.
+  ['a partial send', 'Send', { Fungible: 1000n }, [{ Fungible: 9000n }], 1000n],
+  ['a full send', 'Send', { Fungible: 1000n }, [], 1000n],
+  ...[100n, 50n].map((amount) => [
+    `the ${amount} of a batch of two recipients`,
+    'Send',
+    { Fungible: amount },
+    [{ Fungible: 850n }],
+    amount,
+  ]),
+  ['a partial burn', 'Burn', { Fungible: 150n }, [{ Fungible: 250n }], 150n],
+  ['a full burn', 'Burn', { Fungible: 5000n }, [], 5000n],
+  [
+    'an inflation of one amount',
+    'Inflation',
+    { Fungible: 200n },
+    [{ InflationRight: 300n }, { Fungible: 200n }],
+    200n,
+  ],
+  ...[199n, 42n].map((amount) => [
+    `the ${amount} of an inflation of two amounts`,
+    'Inflation',
+    { Fungible: amount },
+    [{ InflationRight: 59n }, { Fungible: 199n }, { Fungible: 42n }],
+    amount,
+  ]),
+  ['a mint', 'Mint', { Fungible: 77n }, [], 77n],
+  ['a link', 'Link', 'LinkRight', [], undefined],
+  ['a sent mint right', 'Send', 'MintRight', [], undefined],
+  [
+    'an inflation right sent along with an amount',
+    'Send',
+    { InflationRight: 30n },
+    [{ Fungible: 934n }, { InflationRight: 70n }],
+    undefined,
+  ],
+  [
+    'a send above the safe integers',
+    'Send',
+    { Fungible: 9007199254740993n },
+    [{ Fungible: 7n }],
+    9007199254740993n,
+  ],
+  ['a send without a request', 'Send', null, [{ Fungible: 7n }], undefined],
+  // Incoming: what arrived, or the invoice amount while nothing has.
+  ...['ReceiveBlind', 'ReceiveWitness'].flatMap((kind) => [
+    [`a pending ${kind} of any amount`, kind, 'Any', [], undefined],
+    [`a pending ${kind}`, kind, { Fungible: 100n }, [], 100n],
+    [
+      `a ${kind} of any amount`,
+      kind,
+      'Any',
+      [{ Fungible: 60n }, { Fungible: 40n }],
+      100n,
+    ],
+    [
+      `a ${kind} that differs from the invoice`,
+      kind,
+      { Fungible: 100n },
+      [{ Fungible: 90n }],
+      90n,
+    ],
+  ]),
+  [
+    'an issuance',
+    'Issuance',
+    null,
+    [{ Fungible: 500n }, { Fungible: 1000n }],
+    1500n,
+  ],
+];
+
+describe('transfer amounts', () => {
+  const captured = (label) =>
+    codec.decodeTransfers(
+      mods.listTransfers.samples.find((s) => s.label === label).value
+    );
+
+  for (const [name, kind, requested, assignments, amount] of HISTORY_AMOUNTS)
+    it(`of ${name}`, () => {
+      // A captured transfer, with only the fields the amount depends on changed.
+      const [base] = mods.listTransfers.samples[0].value;
+      const [decoded] = codec.decodeTransfers([
+        { ...base, kind, requestedAssignment: requested, assignments },
+      ]);
+      const transfer = codec.publicTransfer(decoded);
+      assert.equal(transfer.amountBaseUnits, amount?.toString());
+      assert.equal(
+        transfer.amount,
+        amount !== undefined && amount <= BigInt(Number.MAX_SAFE_INTEGER)
+          ? Number(amount)
+          : undefined
+      );
+      // The fields of rgb-lib stay as they are.
+      assert.equal(
+        transfer.requestedAssignment?.type,
+        decoded.requestedAssignment?.type
+      );
+      assert.deepEqual(
+        transfer.assignments.map((a) => [a.type, a.amountBaseUnits]),
+        decoded.assignments.map((a) => [a.type, a.amount?.toString()])
+      );
+    });
+
+  // Written by hand, so a regenerated golden file cannot change them.
+  it('of the captured transfers', () => {
+    const amounts = (label) =>
+      captured(label)
+        .map(codec.publicTransfer)
+        .map((t) => [t.kind, t.amountBaseUnits]);
+    assert.deepEqual(amounts('sender: pending sends'), [
+      ['Issuance', '1500'],
+      ['Send', '100'],
+      ['Send', '50'],
+    ]);
+    assert.deepEqual(amounts('sender: settled sends'), [
+      ['Issuance', '500'],
+      ['Inflation', '200'],
+    ]);
+    assert.deepEqual(amounts('receiver: settled receives'), [
+      ['ReceiveBlind', '100'],
+      ['ReceiveWitness', '50'],
+    ]);
+  });
+});
+
 describe('codec field tables', () => {
   it('decode every fixture method', () => {
     for (const c of cases)

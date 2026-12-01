@@ -190,7 +190,7 @@ describe('onchainSend invoice rules', () => {
       BigInt(NOW + 7200 - 600),
       ONLINE.proxyEndpoint,
       null,
-      false,
+      true,
     ]);
   });
 

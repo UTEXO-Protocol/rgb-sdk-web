@@ -29,6 +29,7 @@ const WASM_NETWORKS: Readonly<Record<Network, string>> = {
   testnet: 'Testnet',
   testnet4: 'Testnet4',
   signet: 'Signet',
+  signet_custom: 'SignetCustom',
   utexo: 'Signet',
   regtest: 'Regtest',
 };
@@ -39,9 +40,17 @@ const BRIDGE_NETWORKS: Readonly<Record<Network, string>> = {
   testnet: 'testnet',
   testnet4: 'testnet4',
   signet: 'signet',
+  signet_custom: 'signet_custom',
   utexo: 'signet',
   regtest: 'regtest',
 };
+
+/**
+ * The name the runtime functions that parse a network take. They take the
+ * bridge names, but SignetCustom only as `signetcustom`.
+ */
+const parsedNetwork = (bridgeNetwork: string): string =>
+  bridgeNetwork === 'signet_custom' ? 'signetcustom' : bridgeNetwork;
 
 /** rgb-lib's `WitnessVersion` serde names, by the React Native option values. */
 const WITNESS_VERSIONS: Readonly<Record<RgbLibWebWitnessVersion, string>> = {
@@ -93,6 +102,8 @@ export class WasmSession {
    * each queued task (tasks never overlap). The long runtime calls take it.
    */
   signal: AbortSignal | undefined;
+  /** Aborts done in memory whose save failed, by txid; a retry only saves. */
+  readonly unsavedAborts = new Set<string>();
 
   private constructor(
     private readonly runtime: RgbLibWasmRuntime,
@@ -125,7 +136,11 @@ export class WasmSession {
     let keys: RgbLibWebPublicKeys | undefined;
     if (mnemonic !== null) {
       const derived = record(
-        runtime.restoreKeys(bridgeNetwork, mnemonic, witnessVersion),
+        runtime.restoreKeys(
+          parsedNetwork(bridgeNetwork),
+          mnemonic,
+          witnessVersion
+        ),
         'keys'
       );
       keys = {
@@ -293,7 +308,10 @@ export class WasmSession {
 
   /** The raw `checkIndexerUrl()` result (`"Esplora"`) for this wallet's network. */
   checkIndexerUrl(url: string): Promise<unknown> {
-    return this.runtime.checkIndexerUrl(url, this.identity.network);
+    return this.runtime.checkIndexerUrl(
+      url,
+      parsedNetwork(this.identity.network)
+    );
   }
 
   /** The raw `inspectConsignment()` of consignment bytes (no wallet needed). */

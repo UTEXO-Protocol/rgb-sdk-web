@@ -108,10 +108,18 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
 
     const senderTransfers = await wcall(sender, 'listTransfers', assetId);
     expectEach(senderTransfers, TRANSFER_FIELDS);
-    expect(senderTransfers.filter((t) => t.kind === 'Send').length).toBe(3);
+    // Each send reports what it sent, not its change.
+    expect(
+      senderTransfers
+        .filter((t) => t.kind === 'Send')
+        .map((t) => t.amountBaseUnits)
+    ).toEqual(variations.map(() => String(SEND_AMOUNT)));
     const receiverTransfers = await wcall(receiver, 'listTransfers', assetId);
     report('receiver: listTransfers', receiverTransfers);
     expectEach(receiverTransfers, TRANSFER_FIELDS);
+    expect(receiverTransfers.map((t) => t.amountBaseUnits)).toEqual(
+      variations.map(() => String(SEND_AMOUNT))
+    );
     expect(
       receiverTransfers.filter((t) => t.kind === 'ReceiveBlind').length
     ).toBe(2);

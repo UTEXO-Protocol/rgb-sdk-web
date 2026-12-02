@@ -171,7 +171,11 @@ export interface ResolvedRgbLibWebConfig {
 export const DEFAULT_EVM_MINT_LOCK_BLOCKS: Readonly<RgbLibWebMintLockBlocks> =
   Object.freeze({ min: 1200, max: 28800 });
 
-/** The `@utexo/rgb-sdk-rn` defaults; only Esplora (HTTP) indexers apply here. */
+/**
+ * The `@utexo/rgb-sdk-rn` defaults; only Esplora (HTTP) indexers apply here.
+ * Signet has none: UTEXO serves it over Electrum only, and mempool.space's
+ * Esplora answers no CORS preflight, which rgb-lib-wasm's requests need.
+ */
 const SDK_INDEXER_URLS: Readonly<Record<DefaultEndpointNetwork, string>> =
   Object.freeze({
     ...CORE_DEFAULT_INDEXER_URLS,
@@ -184,7 +188,7 @@ const SDK_TRANSPORT_ENDPOINTS: Readonly<
   ...CORE_DEFAULT_TRANSPORT_ENDPOINTS,
   mainnet: 'rpcs://rgb-proxy.utexo.com/json-rpc',
   utexo: 'rpcs://dev.rgb-proxy.utexo.com/json-rpc',
-  signet: 'rpcs://staging.rgb-proxy.utexo.com/json-rpc',
+  signet: 'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc',
 });
 
 function networkDefaults(network: string) {

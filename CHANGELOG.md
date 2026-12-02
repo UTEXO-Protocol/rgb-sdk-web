@@ -13,14 +13,18 @@
   there too. A wallet moves to the new store only when the backup in the
   old one is its own: before its first automatic upload, online or offline,
   it uploads there once, over the version it saw last, then to its new
-  store. If another device
-  wrote a newer one, automatic uploads are held with a warning until a
-  restore or an explicit `backupToVss()`.
+  store. If another device wrote a newer one, automatic uploads are held
+  with a warning until a restore or an explicit `backupToVss()`.
   `getVssBackupInfo()` reports the new store. An explicit `vss` config does
   not change.
 
 ### Changed
 
+- **Default signet proxy**: `rpcs://sandbox.rgb-proxy.utexo.com/json-rpc`,
+  as on React Native. The previous one, `staging.rgb-proxy.utexo.com`,
+  answers 404. Signet still has no default indexer: set an Esplora
+  `indexerUrl` (UTEXO serves signet over Electrum only, and mempool.space's
+  Esplora answers no CORS preflight, which rgb-lib-wasm's requests need).
 - **Default VSS server**: UTEXO's dev server,
   `https://dev.vss-server.mint.utexo.com/vss`, on every network with a
   default, mainnet included, as on React Native. rgb-sdk-core's default

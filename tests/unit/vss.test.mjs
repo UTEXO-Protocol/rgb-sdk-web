@@ -705,10 +705,11 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    assert.equal(warn.mock.callCount(), 1);
     assert.match(warn.mock.calls[0].arguments[0], /could not check/);
     noSecret(warn.mock.calls[0].arguments);
-    assert.equal(args('ensureInitialBackup').length, 1);
+    // The move check before the upload fails too: that upload is skipped.
+    assert.match(warn.mock.calls[1].arguments[0], /skipped/);
+    assert.equal(args('ensureInitialBackup').length, 0);
   });
 
   it('an invalid info value is a failed check', async (t) => {
@@ -914,10 +915,11 @@ describe('moving a wallet with local data to its own VSS store', () => {
     // Next session: its own store has a backup, the old one is not touched.
     await engine.destroy();
     const next = await ready({ overrides: vss.overrides });
-    await next.engine.unlock();
+    await next.engine.issueAssetNia(NIA);
     await next.engine.getAddress();
     assert.equal(next.args('vssBackupInfo').length, 1);
     assert.equal(next.args('vssBackup').length, 0);
+    assert.equal(vss.versions[STORE], 2);
   });
 
   it('never saw that backup: held, as it may be newer', async () => {
@@ -944,7 +946,7 @@ describe('moving a wallet with local data to its own VSS store', () => {
     assert.deepEqual(Object.keys(vss.versions), [STORE]);
   });
 
-  it('a failed check holds uploads for the session', async (t) => {
+  it('a failed check skips the upload; the next one checks again', async (t) => {
     const warn = t.mock.method(logger, 'warn', () => undefined);
     const vss = versionedServer({
       versions: { [LEGACY_STORE]: 5 },
@@ -961,9 +963,12 @@ describe('moving a wallet with local data to its own VSS store', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await engine.getAddress();
-    assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
-    assert.match(warn.mock.calls[0].arguments[0], /held for this session/);
+    assert.equal(args('ensureInitialBackup').length, 0, 'upload skipped');
+    assert.match(warn.mock.calls[0].arguments[0], /skipped/);
     assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    assert.equal(args('vssBackup').length, 2, 'checked again');
   });
 
   it('an explicit vss identity: only its own store is looked at', async () => {
@@ -975,8 +980,54 @@ describe('moving a wallet with local data to its own VSS store', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await engine.getAddress();
-    assert.equal(args('vssBackupInfo').length, 1);
+    assert.equal(args('vssBackupInfo').length, 0);
     assert.equal(args('configureVssBackup').length, 1);
     assert.equal(args('ensureInitialBackup').length, 1);
+  });
+});
+
+describe('moving to the own VSS store without a connection', () => {
+  it('an offline mutation before unlock() checks first: newer backup, held', async (t) => {
+    const warn = t.mock.method(logger, 'warn', () => undefined);
+    const vss = versionedServer({
+      versions: { [LEGACY_STORE]: 7 },
+      seen: { [LEGACY_STORE]: 5 },
+    });
+    const { engine, args, names } = await ready({ overrides: vss.overrides });
+    await engine.issueAssetNia(NIA); // offline: no unlock()
+    await engine.getAddress();
+    assert.ok(!names().includes('goOnline'));
+    assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
+    assert.equal(vss.versions[STORE], undefined);
+    assert.match(warn.mock.calls[0].arguments[0], /newer backup/);
+    // Still held after a later connect.
+    await engine.unlock();
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    assert.equal(args('ensureInitialBackup').length, 0);
+  });
+
+  it('an offline mutation before unlock(): its own backup, moved', async () => {
+    const vss = versionedServer({
+      versions: { [LEGACY_STORE]: 5 },
+      seen: { [LEGACY_STORE]: 5 },
+    });
+    const { engine, args } = await ready({ overrides: vss.overrides });
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    assert.equal(vss.versions[LEGACY_STORE], 6);
+    assert.equal(vss.versions[STORE], 1);
+    assert.equal(args('ensureInitialBackup').length, 1);
+  });
+
+  it('checks once per session', async () => {
+    const vss = versionedServer({ versions: {} });
+    const { engine, args } = await ready({ overrides: vss.overrides });
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    assert.equal(args('vssBackupInfo').length, 2);
+    assert.equal(args('ensureInitialBackup').length, 2);
   });
 });

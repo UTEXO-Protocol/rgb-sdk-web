@@ -10,10 +10,11 @@
   Taproot and SegWit v0, wallets no longer share one backup. Existing
   backups stay readable: when the new store has none, `restoreFromVss()`
   restores from the old one, and the check for an unrestored backup looks
-  there too. A wallet with local data moves to the new store only when the
-  backup in the old one is its own (one upload there, over the version it
-  saw last); if another device wrote a newer one, automatic uploads are
-  held with a warning until a restore or an explicit `backupToVss()`.
+  there too. A wallet moves to the new store only when the backup in the
+  old one is its own: before its first automatic upload, online or offline,
+  it uploads there once, over the version it saw last. If another device
+  wrote a newer one, automatic uploads are held with a warning until a
+  restore or an explicit `backupToVss()`.
   `getVssBackupInfo()` reports the new store. An explicit `vss` config does
   not change.
 

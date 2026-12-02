@@ -21,15 +21,17 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
   network and witness version. When the wallet's own store has no backup,
   `restoreFromVss()` restores from that one, and the check for an
   unrestored backup after the first connection looks there too.
-- A wallet with local data moves to the new store only when the backup in
-  the old one is its own. After its first connection, while its new store is
-  empty and the old one has a backup, it uploads there once; that write
-  needs the version the wallet saw last. If another device wrote a newer
-  one, the write fails with a version conflict, the wallet logs a warning
-  and holds automatic uploads: restore (`restoreFromVss({ overwrite: true })`
-  before `unlock()`) or call `backupToVss()` to keep this wallet's state. A
-  failed check holds uploads for that session. Automatic uploads then go
-  only to the new store. An explicit `vss` config has no such fallback.
+- A wallet moves to the new store only when the backup in the old one is its
+  own. Before its first automatic upload in a session, connected or not,
+  while its new store is empty and the old one has a backup, it uploads
+  there once; that write needs the version the wallet saw last. If another
+  device wrote a newer one (or the wallet never saw it), the write fails
+  with a version conflict, the wallet logs a warning and holds automatic
+  uploads: restore (`restoreFromVss({ overwrite: true })` before `unlock()`)
+  or call `backupToVss()` to keep this wallet's state. If the check fails,
+  that upload is skipped and the next one checks again. `init()` does not
+  check: a restore may still run before any upload. Automatic uploads then
+  go only to the new store. An explicit `vss` config has no such fallback.
 - Each successful mutation (create UTXOs, send, issue, inflate, burn, receive, fail
   transfers, abort a prepared BTC transaction, refresh) queues one upload. It runs as its own task after the
   mutation, uploads only when the wallet changed, and a failure is logged

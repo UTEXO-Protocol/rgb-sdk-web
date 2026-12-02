@@ -19,6 +19,7 @@ import {
   checkAfterRestore,
   prepareRestoreCheck,
 } from './after-restore.mjs';
+import { STAND } from './stand.mjs';
 import {
   bootWallet,
   fundAndCreateUtxos,
@@ -226,5 +227,70 @@ test('G: a backup in the pre-beta.18 store restores, and new uploads go to the o
   } finally {
     await ctxA.close();
     await ctxB.close();
+  }
+});
+
+test('G: an older device does not move its state over a newer backup in the pre-beta.18 store', async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext()));
+  try {
+    const [a, b, c] = await Promise.all(contexts.map((x) => x.newPage()));
+    for (const p of [a, b, c]) wirePageLogging(p);
+    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
+    const legacy = {
+      serverUrl: VSS_URL,
+      storeId: getBackupStoreId(masterFingerprint),
+      signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
+    };
+
+    // A, before beta.18: its state in the old store.
+    const { dataDir } = await bootWallet(a, { mnemonic, vss: legacy });
+    await fundAndCreateUtxos(a, 3);
+    const first = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EO',
+      name: 'E2E Old',
+      precision: 0,
+      amounts: [5],
+    });
+    await wcall(a, 'backupToVss');
+    await wcall(a, 'destroy');
+
+    // B restores it, issues another asset and backs up: a newer version.
+    await bootWallet(b, { mnemonic, vss: legacy, unlock: false });
+    await wcall(b, 'restoreFromVss');
+    await wcall(b, 'unlock', {
+      indexerUrl: STAND.indexerUrl,
+      proxyEndpoint: STAND.proxyEndpoint,
+    });
+    const second = await wcall(b, 'issueAssetNia', {
+      ticker: 'E2EN',
+      name: 'E2E New',
+      precision: 0,
+      amounts: [6],
+    });
+    await wcall(b, 'backupToVss');
+    await wcall(b, 'destroy');
+
+    // A updates (derived identity, own store) and makes a change: held.
+    const warnings = [];
+    a.on('console', (m) => {
+      if (m.type() === 'warning') warnings.push(m.text());
+    });
+    await bootWallet(a, { mnemonic, dataDir, vssUrl: VSS_URL });
+    await wcall(a, 'refreshWallet');
+    expect((await wcall(a, 'getVssBackupInfo')).backupExists).toBe(false);
+    await wcall(a, 'destroy');
+    expect(warnings.some((w) => w.includes('newer backup'))).toBe(true);
+
+    // A new device restores B's state, both assets.
+    await bootWallet(c, { mnemonic, vssUrl: VSS_URL, unlock: false });
+    await wcall(c, 'restoreFromVss');
+    const assets = (await wcall(c, 'listAssets')).nia.map((x) => x.assetId);
+    expect(assets.sort()).toEqual([first.assetId, second.assetId].sort());
+    await wcall(c, 'destroy');
+  } finally {
+    await Promise.all(contexts.map((x) => x.close()));
   }
 });

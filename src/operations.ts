@@ -1169,7 +1169,9 @@ export function configureVss(
  * Runs `task` with VSS on the store derived identities used before
  * 1.0.0-beta.18 (`wallet_<masterFingerprint>`, one for every network and
  * witness version), then points VSS back at the wallet's own store, also when
- * `task` fails. Only reads go there: uploads always use the new store.
+ * `task` fails. Automatic uploads use the new store; the one write there is
+ * the move check after the first connection, which passes only over this
+ * wallet's own version.
  */
 export async function withLegacyVssStore<T>(
   s: WasmSession,
@@ -1193,6 +1195,17 @@ export async function withLegacyVssStore<T>(
       key
     );
   }
+}
+
+/** rgb-lib's `VssVersionConflict`: the server has a version this wallet did not see. */
+export function isVssVersionConflict(error: unknown): boolean {
+  const message =
+    typeof error === 'string'
+      ? error
+      : (error as { message?: unknown } | null)?.message;
+  return (
+    typeof message === 'string' && message.startsWith('VSS version conflict')
+  );
 }
 
 /** Runs a task on the legacy store; undefined when there is none to read. */

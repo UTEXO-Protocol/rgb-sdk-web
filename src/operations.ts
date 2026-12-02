@@ -1121,6 +1121,23 @@ export const refresh = {
 
 // ── VSS backup (ADR-0003) ───────────────────────────────────────────────────
 
+/** The network and witness version a derived VSS store is named after. */
+export interface VssProfile {
+  network: string;
+  witnessVersion: string;
+}
+
+/**
+ * Store of a derived VSS identity: one per network and witness version, as on
+ * React Native (`…_rn`), so wallets of one mnemonic never share a store.
+ */
+export function webVssStoreId(
+  masterFingerprint: string,
+  profile: VssProfile
+): string {
+  return `wallet_${masterFingerprint}_${profile.network}_${profile.witnessVersion}_web`;
+}
+
 /**
  * Configures VSS on the opened wallet, inside the open task. The derived
  * signing key goes straight to the runtime and is not kept here. Returns
@@ -1130,7 +1147,8 @@ export const refresh = {
 export function configureVss(
   s: WasmSession,
   setting: VssSetting,
-  mnemonic: string | null
+  mnemonic: string | null,
+  profile: VssProfile
 ): boolean {
   if (setting.kind === 'off') return false;
   if (setting.kind === 'explicit') {
@@ -1141,11 +1159,44 @@ export function configureVss(
   if (mnemonic === null) return false;
   s.wallet.configureVssBackup(
     setting.serverUrl,
-    getBackupStoreId(s.masterFingerprint),
+    webVssStoreId(s.masterFingerprint, profile),
     deriveVssSigningKeyFromMnemonic(mnemonic)
   );
   return true;
 }
+
+/**
+ * Runs `task` with VSS on the store derived identities used before
+ * 1.0.0-beta.18 (`wallet_<masterFingerprint>`, one for every network and
+ * witness version), then points VSS back at the wallet's own store, also when
+ * `task` fails. Only reads go there: uploads always use the new store.
+ */
+export async function withLegacyVssStore<T>(
+  s: WasmSession,
+  serverUrl: string,
+  mnemonic: string,
+  profile: VssProfile,
+  task: () => Promise<T>
+): Promise<T> {
+  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
+  s.wallet.configureVssBackup(
+    serverUrl,
+    getBackupStoreId(s.masterFingerprint),
+    key
+  );
+  try {
+    return await task();
+  } finally {
+    s.wallet.configureVssBackup(
+      serverUrl,
+      webVssStoreId(s.masterFingerprint, profile),
+      key
+    );
+  }
+}
+
+/** Runs a task on the legacy store; undefined when there is none to read. */
+export type LegacyVss = <T>(task: () => Promise<T>) => Promise<T>;
 
 export const backupToVss = {
   /** Uploads now; the new server version. */
@@ -1179,10 +1230,23 @@ export const restoreFromVss = {
    * Replaces the local state with the server copy. Unless `overwrite`, a
    * wallet with local data is refused, so a restore never wipes newer local
    * state by accident. The runtime flushes the restored state to IndexedDB
-   * before it resolves.
+   * before it resolves. With `legacy`, a wallet whose own store has no
+   * backup is restored from the pre-beta.18 store, if that has one.
    */
-  async execute(s: WasmSession, prepared: { overwrite: boolean }) {
+  async execute(
+    s: WasmSession,
+    prepared: { overwrite: boolean },
+    legacy?: LegacyVss
+  ) {
     await refuseLocalData(s, prepared.overwrite, 'restoreFromVss');
+    if (legacy && !(await vssBackupInfo.execute(s)).backupExists) {
+      const restored = await legacy(async () => {
+        if (!(await vssBackupInfo.execute(s)).backupExists) return false;
+        await s.wallet.vssRestoreBackup();
+        return true;
+      });
+      if (restored) return;
+    }
     await s.wallet.vssRestoreBackup();
   },
 };

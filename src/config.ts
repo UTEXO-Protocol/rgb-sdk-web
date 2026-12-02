@@ -59,10 +59,12 @@ export interface RgbLibWebOptions {
    * VSS (cloud) backup server. Default: UTEXO's dev server
    * (`DEFAULT_VSS_SERVER_URL`), mainnet included, until there is a production
    * one; do not keep your only backup there. On regtest and signet_custom VSS
-   * is off unless this or `vss` is set; `null` turns VSS off. The identity is derived
-   * from the mnemonic on `init()`, as on the RLN web wallet: store
-   * `wallet_<masterFingerprint>`, signing key from the mnemonic. A watch-only
-   * wallet has no mnemonic, so it gets VSS only with `vss`.
+   * is off unless this or `vss` is set; `null` turns VSS off. The identity is
+   * derived from the mnemonic on `init()`: store
+   * `wallet_<masterFingerprint>_<network>_<witnessVersion>_web`, signing key
+   * from the mnemonic. `restoreFromVss()` also reads the store used before
+   * 1.0.0-beta.18, `wallet_<masterFingerprint>`. A watch-only wallet has no
+   * mnemonic, so it gets VSS only with `vss`.
    */
   vssUrl?: string | null;
   /** An explicit VSS identity instead of the derived one; not with `vssUrl`. */

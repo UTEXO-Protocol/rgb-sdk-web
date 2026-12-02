@@ -619,7 +619,12 @@ export class RgbLibWebBackend {
         try {
           // No upload here: a restore (ADR-0003 B2) may still run before the
           // wallet connects, and an upload now would replace the cloud copy.
-          this.vssOn = ops.configureVss(session, this.vss, mnemonic);
+          this.vssOn = ops.configureVss(
+            session,
+            this.vss,
+            mnemonic,
+            this.vssProfile()
+          );
         } catch (error) {
           await session.close().catch(() => undefined);
           throw error;
@@ -1223,11 +1228,44 @@ export class RgbLibWebBackend {
       // In the task: a connect queued ahead of this one (unlock() called
       // first, without awaiting) has finished by now and counts too.
       if (this.online) throw this.restoreTooLate('restoreFromVss');
-      await ops.restoreFromVss.execute(s, prepared);
+      await ops.restoreFromVss.execute(
+        s,
+        prepared,
+        this.legacyVss(s, 'restoreFromVss')
+      );
       // The local state is now the server copy: nothing to protect.
       this.cloudChecked = true;
       this.backupHeld = false;
     });
+  }
+
+  private vssProfile(): ops.VssProfile {
+    return {
+      network: this.params.network,
+      witnessVersion: this.params.witnessVersion ?? 'taproot',
+    };
+  }
+
+  /**
+   * Reads on the pre-beta.18 store of a derived identity (`wallet_<fp>`), for
+   * the backups made before each network and witness version got its own.
+   * The mnemonic is read again for the key, which is not kept.
+   */
+  private legacyVss(
+    s: WasmSession,
+    operation: string
+  ): ops.LegacyVss | undefined {
+    const setting = this.vss;
+    const read = this.keys.readMnemonic;
+    if (setting.kind !== 'derived' || !read) return undefined;
+    return async (task) =>
+      ops.withLegacyVssStore(
+        s,
+        setting.serverUrl,
+        await readMnemonic(read, operation),
+        this.vssProfile(),
+        task
+      );
   }
 
   private restoreTooLate(operation: string): RgbLibWebError {
@@ -1303,7 +1341,13 @@ export class RgbLibWebBackend {
       .run(async () => {
         const s = this.session;
         if (!s) return;
-        if (!(await ops.vssBackupInfo.execute(s)).backupExists) return;
+        let exists = (await ops.vssBackupInfo.execute(s)).backupExists;
+        const legacy = exists ? undefined : this.legacyVss(s, 'vssBackupInfo');
+        if (legacy)
+          exists = await legacy(
+            async () => (await ops.vssBackupInfo.execute(s)).backupExists
+          );
+        if (!exists) return;
         this.backupHeld = true;
         logger.warn(
           'RgbLibWeb: a VSS backup exists for this wallet but was not restored; automatic backups are held. Restore it (destroy, create again, restoreFromVss() before unlock()) or call backupToVss() to replace it with this wallet'

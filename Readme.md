@@ -324,6 +324,9 @@ transfer history live only in its state. Keep a backup of that state.
   `https://dev.vss-server.mint.utexo.com/vss` (`DEFAULT_VSS_SERVER_URL`), on
   `mainnet` too, until there is a production one. Do not keep your only
   backup there; set `vssUrl` for another server.
+- Each network and witness version has its own store. A backup made before
+  1.0.0-beta.18 (one store for all) is still found by `restoreFromVss()`;
+  see [docs/backup.md](docs/backup.md#vss-backup).
 - **Restore before the first connection.** `restoreFromVss()` and
   `restoreBackup()` run only after `init()` and before the wallet connects.
 

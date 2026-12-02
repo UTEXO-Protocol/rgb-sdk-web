@@ -88,7 +88,7 @@ describe('VSS identity on init()', () => {
     });
     assert.deepEqual(args('configureVssBackup')[0].args, [
       DEFAULT_VSS_SERVER_URL,
-      getBackupStoreId(KEYS.masterFingerprint),
+      `wallet_${KEYS.masterFingerprint}_testnet_taproot_web`,
       KEY,
     ]);
     // Nothing is uploaded on init(): a restore may still run before connect.
@@ -447,6 +447,39 @@ const EMPTY = {
   listUnspents: () => [],
   listTransactions: () => [],
 };
+/** The store of the test wallet (regtest, taproot) and its pre-beta.18 one. */
+const STORE = `wallet_${KEYS.masterFingerprint}_regtest_taproot_web`;
+const LEGACY_STORE = getBackupStoreId(KEYS.masterFingerprint);
+
+/**
+ * A server where only `stores` hold a backup: `vssBackupInfo` and
+ * `vssRestoreBackup` answer for the store VSS points at now.
+ */
+function server(stores) {
+  let store = null;
+  const restoredFrom = [];
+  const info = (exists) => ({
+    backup_exists: exists,
+    server_version: exists ? 5n : null,
+    backup_required: true,
+    last_backup_error: null,
+  });
+  return {
+    restoredFrom,
+    overrides: {
+      configureVssBackup: (_url, storeId) => {
+        store = storeId;
+      },
+      vssBackupInfo: async () => info(stores.includes(store)),
+      vssRestoreBackup: async () => {
+        if (!stores.includes(store))
+          throw new Error('VSS error: backup not found');
+        restoredFrom.push(store);
+      },
+    },
+  };
+}
+
 const SERVER_HAS_BACKUP = {
   vssBackupInfo: async () => ({
     backup_exists: true,
@@ -485,6 +518,7 @@ describe('restoreFromVss()', () => {
   it('rejects after unlock(), with no wallet call', async () => {
     const { engine, names } = await ready({ overrides: EMPTY });
     await engine.unlock();
+    await engine.getAddress(); // the backup check after the connect is done
     const before = names().length;
     await rejects(engine.restoreFromVss(), 'WALLET_INVALID_STATE');
     assert.deepEqual(names().slice(before), []);
@@ -636,9 +670,11 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    assert.equal(args('vssBackupInfo').length, 1);
+    // The wallet's store, then the pre-beta.18 one; VSS points back after.
+    assert.equal(args('vssBackupInfo').length, 2);
     assert.equal(args('ensureInitialBackup').length, 1);
     assert.equal(warn.mock.callCount(), 0);
+    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
   });
 
   it('a restored wallet is not checked', async () => {
@@ -649,7 +685,8 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    assert.equal(args('vssBackupInfo').length, 0);
+    // Only the restore's own look at the store.
+    assert.equal(args('vssBackupInfo').length, 1);
     assert.equal(args('ensureInitialBackup').length, 1);
   });
 
@@ -693,5 +730,97 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await drained(engine);
     assert.ok(!names().includes('vssBackupInfo'));
+  });
+});
+
+describe('pre-beta.18 VSS store', () => {
+  it('one store per network and witness version', async () => {
+    const { args } = await ready({
+      params: { witnessVersion: 'segwit-v0' },
+    });
+    assert.equal(
+      args('configureVssBackup')[0].args[1],
+      `wallet_${KEYS.masterFingerprint}_regtest_segwit-v0_web`
+    );
+  });
+
+  it('restores from it when the own store has no backup, then points back', async () => {
+    const vss = server([LEGACY_STORE]);
+    const { engine, args } = await ready({
+      overrides: { ...EMPTY, ...vss.overrides },
+    });
+    await engine.restoreFromVss();
+    assert.deepEqual(vss.restoredFrom, [LEGACY_STORE]);
+    const stores = args('configureVssBackup').map((c) => c.args[1]);
+    assert.deepEqual(stores, [STORE, LEGACY_STORE, STORE]);
+    for (const c of args('configureVssBackup')) assert.equal(c.args[2], KEY);
+    // The next upload goes to the own store.
+    await engine.unlock();
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    assert.equal(args('ensureInitialBackup').length, 1);
+    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
+  });
+
+  it('prefers the own store when both have a backup', async () => {
+    const vss = server([STORE, LEGACY_STORE]);
+    const { engine, args } = await ready({
+      overrides: { ...EMPTY, ...vss.overrides },
+    });
+    await engine.restoreFromVss();
+    assert.deepEqual(vss.restoredFrom, [STORE]);
+    assert.equal(args('configureVssBackup').length, 1);
+  });
+
+  it('no backup in either: the runtime error, VSS back on the own store', async () => {
+    const vss = server([]);
+    const { engine, args } = await ready({
+      overrides: { ...EMPTY, ...vss.overrides },
+    });
+    await assert.rejects(engine.restoreFromVss(), /backup not found/);
+    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
+  });
+
+  it('a failed legacy read still points VSS back', async () => {
+    const vss = server([]);
+    let calls = 0;
+    const { engine, args } = await ready({
+      overrides: {
+        ...EMPTY,
+        ...vss.overrides,
+        vssBackupInfo: async () => {
+          if (++calls === 2) throw new Error('Network error: unreachable');
+          return vss.overrides.vssBackupInfo();
+        },
+      },
+    });
+    await assert.rejects(engine.restoreFromVss(), /unreachable/);
+    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
+  });
+
+  it('an explicit vss identity has no fallback', async () => {
+    const vss = server([LEGACY_STORE]);
+    const { engine, args } = await ready({
+      params: { vss: EXPLICIT },
+      overrides: { ...EMPTY, ...vss.overrides },
+    });
+    await assert.rejects(engine.restoreFromVss(), /backup not found/);
+    assert.equal(args('configureVssBackup').length, 1);
+    assert.equal(args('vssBackupInfo').length, 0);
+  });
+
+  it('an unrestored backup there holds uploads too', async (t) => {
+    const warn = t.mock.method(logger, 'warn', () => undefined);
+    const vss = server([LEGACY_STORE]);
+    const { engine, args } = await ready({
+      overrides: { ...EMPTY, ...vss.overrides },
+    });
+    await engine.unlock();
+    await engine.issueAssetNia(NIA);
+    await engine.getAddress();
+    assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(warn.mock.calls[0].arguments[0], /was not restored/);
+    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
   });
 });

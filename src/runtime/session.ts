@@ -112,7 +112,7 @@ export class WasmSession {
     /** The wallet's network as the runtime names it (`Regtest`, …). */
     readonly wasmNetwork: string,
     readonly identity: { id: string; network: string },
-    /** Names the VSS store (`wallet_<masterFingerprint>`). */
+    /** Names the VSS store (`wallet_<masterFingerprint>_…`). */
     readonly masterFingerprint: string,
     /** The Web Lock on this wallet's snapshot; released on close. */
     private readonly release: WalletLease

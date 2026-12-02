@@ -95,7 +95,7 @@ window.harness = {
 
   /**
    * cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir?, unlock?, vssUrl?,
-   * evmRpcUrls?, evmMintLockBlocks? }.
+   * vss?, evmRpcUrls?, evmMintLockBlocks? }.
    * A fresh dataDir per boot unless the spec passes one (persistence specs).
    */
   boot: (cfgJson) =>
@@ -122,7 +122,7 @@ window.harness = {
         dataDir,
         mnemonic,
         // The stand has no VSS server: off unless the spec sets one.
-        vssUrl: cfg.vssUrl ?? null,
+        ...(cfg.vss ? { vss: cfg.vss } : { vssUrl: cfg.vssUrl ?? null }),
         ...(runtime ? { runtime } : {}),
       });
       await wallet.init();

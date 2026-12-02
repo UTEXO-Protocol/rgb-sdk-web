@@ -2,6 +2,17 @@
 
 ## 1.0.0-beta.18 (unreleased)
 
+### Breaking
+
+- **VSS store per network and witness version.** A derived identity now uses
+  `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` instead of
+  `wallet_<masterFingerprint>`, so a mnemonic's `utexo` and `signet`, or
+  Taproot and SegWit v0, wallets no longer share one backup. Existing
+  backups stay readable: when the new store has none, `restoreFromVss()`
+  restores from the old one, and the check for an unrestored backup looks
+  there too. Uploads go only to the new store. `getVssBackupInfo()` reports
+  the new store. An explicit `vss` config does not change.
+
 ### Changed
 
 - **Default VSS server**: UTEXO's dev server,
@@ -9,8 +20,7 @@
   default, mainnet included, as on React Native. rgb-sdk-core's default
   (`vss-server.utexo.com`) does not resolve, so automatic VSS backups failed
   unless `vssUrl` was set. Exported as `DEFAULT_VSS_SERVER_URL`. Regtest and
-  signet_custom are still off without `vssUrl` or `vss`. The store does not
-  change, so a wallet that set `vssUrl` to this server keeps its backup.
+  signet_custom are still off without `vssUrl` or `vss`.
 
 ### Added
 

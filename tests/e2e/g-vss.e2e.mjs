@@ -8,6 +8,11 @@
  *                rgb-lightning-node-8777d71-vss-server-1
  */
 import { test, expect } from '@playwright/test';
+import {
+  deriveVssSigningKeyFromMnemonic,
+  generateKeys,
+  getBackupStoreId,
+} from '@utexo/rgb-sdk-core';
 import { report } from '@utexo/rgb-sdk-core/conformance';
 import {
   RESTORE_UTXOS,
@@ -172,5 +177,54 @@ test('G: a new device that skips the restore does not overwrite the server copy'
     await ctxA.close();
     await ctxB.close();
     await ctxC.close();
+  }
+});
+
+test('G: a backup in the pre-beta.18 store restores, and new uploads go to the own store', async ({
+  browser,
+}) => {
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  try {
+    // Device A writes where derived identities wrote before beta.18.
+    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
+    const a = await ctxA.newPage();
+    wirePageLogging(a);
+    await bootWallet(a, {
+      mnemonic,
+      vss: {
+        serverUrl: VSS_URL,
+        storeId: getBackupStoreId(masterFingerprint),
+        signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
+      },
+    });
+    await fundAndCreateUtxos(a, 2);
+    const { assetId } = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EL',
+      name: 'E2E Legacy',
+      precision: 0,
+      amounts: [21],
+    });
+    await wcall(a, 'backupToVss');
+    await wcall(a, 'destroy');
+
+    // Device B: derived identity; its own store is empty.
+    const b = await ctxB.newPage();
+    wirePageLogging(b);
+    await bootWallet(b, { mnemonic, vssUrl: VSS_URL, unlock: false });
+    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(false);
+    await wcall(b, 'restoreFromVss');
+    const restored = await wcall(b, 'listAssets');
+    expect(restored.nia.map((x) => x.assetId)).toEqual([assetId]);
+    // Still pointed at its own store: it is empty until the first upload.
+    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(false);
+    const version = await wcall(b, 'backupToVss');
+    expect(version).toBeGreaterThan(0);
+    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(true);
+    report('legacy VSS store', { restored: assetId, newStoreVersion: version });
+    await wcall(b, 'destroy');
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
   }
 });

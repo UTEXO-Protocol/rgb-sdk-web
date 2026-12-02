@@ -1399,7 +1399,9 @@ export class RgbLibWebBackend {
    * derived identity whose own store is still empty, while the pre-beta.18
    * store has a backup, uploads there first. That write needs the version
    * this wallet saw last, so it passes only when the backup there is its
-   * own; then the move to the new store is safe. A version conflict means
+   * own; then the move to the new store is safe, and the wallet uploads
+   * there at once (the automatic upload would see nothing changed since the
+   * write to the old store). A version conflict means
    * another device wrote a newer one (or this wallet never saw it): warn and
    * hold. On a failure the caller skips the upload and checks again next time.
    */
@@ -1407,17 +1409,23 @@ export class RgbLibWebBackend {
     const legacy = this.legacyVss(s, 'vssBackup');
     if (!legacy) return;
     if ((await ops.vssBackupInfo.execute(s)).backupExists) return;
-    const newer = await legacy(async () => {
-      if (!(await ops.vssBackupInfo.execute(s)).backupExists) return false;
+    const outcome = await legacy(async () => {
+      if (!(await ops.vssBackupInfo.execute(s)).backupExists) return 'none';
       try {
         await ops.backupToVss.execute(s);
-        return false;
+        return 'own';
       } catch (error) {
-        if (ops.isVssVersionConflict(error)) return true;
+        if (ops.isVssVersionConflict(error)) return 'newer';
         throw error;
       }
     });
-    if (!newer) return;
+    if (outcome === 'none') return;
+    if (outcome === 'own') {
+      // That write cleared the wallet's changed flag, so the automatic
+      // upload would skip the new store: upload there now.
+      await ops.backupToVss.execute(s);
+      return;
+    }
     this.backupHeld = true;
     logger.warn(
       'RgbLibWeb: the VSS store used before 1.0.0-beta.18 has a newer backup of this wallet from another device; automatic backups are held. Restore it (destroy, create again, restoreFromVss({ overwrite: true }) before unlock()) or call backupToVss() to replace it with this wallet'

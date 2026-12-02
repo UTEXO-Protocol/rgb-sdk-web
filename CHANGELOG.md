@@ -12,7 +12,8 @@
   restores from the old one, and the check for an unrestored backup looks
   there too. A wallet moves to the new store only when the backup in the
   old one is its own: before its first automatic upload, online or offline,
-  it uploads there once, over the version it saw last. If another device
+  it uploads there once, over the version it saw last, then to its new
+  store. If another device
   wrote a newer one, automatic uploads are held with a warning until a
   restore or an explicit `backupToVss()`.
   `getVssBackupInfo()` reports the new store. An explicit `vss` config does

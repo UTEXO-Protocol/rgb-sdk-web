@@ -294,3 +294,60 @@ test('G: an older device does not move its state over a newer backup in the pre-
     await Promise.all(contexts.map((x) => x.close()));
   }
 });
+
+test('G: a wallet whose pre-beta.18 backup is its own moves to its own store, also offline', async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const contexts = await Promise.all([0, 1].map(() => browser.newContext()));
+  try {
+    const [a, c] = await Promise.all(contexts.map((x) => x.newPage()));
+    for (const p of [a, c]) wirePageLogging(p);
+    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
+
+    // Before beta.18: A backs up to the old store.
+    const { dataDir } = await bootWallet(a, {
+      mnemonic,
+      vss: {
+        serverUrl: VSS_URL,
+        storeId: getBackupStoreId(masterFingerprint),
+        signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
+      },
+    });
+    await fundAndCreateUtxos(a, 3);
+    const first = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EM',
+      name: 'E2E Move 1',
+      precision: 0,
+      amounts: [3],
+    });
+    await wcall(a, 'backupToVss');
+    await wcall(a, 'destroy');
+
+    // A updates and issues offline, without unlock(): the move check and
+    // the upload to its own store run before destroy() resolves.
+    await bootWallet(a, { mnemonic, dataDir, vssUrl: VSS_URL, unlock: false });
+    expect((await wcall(a, 'getVssBackupInfo')).backupExists).toBe(false);
+    const second = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EN',
+      name: 'E2E Move 2',
+      precision: 0,
+      amounts: [4],
+    });
+    await wcall(a, 'destroy');
+    await bootWallet(a, { mnemonic, dataDir, vssUrl: VSS_URL, unlock: false });
+    const info = await wcall(a, 'getVssBackupInfo');
+    report('moved VSS store', info);
+    expect(info.backupExists).toBe(true);
+    await wcall(a, 'destroy');
+
+    // A new device restores from the own store: both assets.
+    await bootWallet(c, { mnemonic, vssUrl: VSS_URL, unlock: false });
+    await wcall(c, 'restoreFromVss');
+    const assets = (await wcall(c, 'listAssets')).nia.map((x) => x.assetId);
+    expect(assets.sort()).toEqual([first.assetId, second.assetId].sort());
+    await wcall(c, 'destroy');
+  } finally {
+    await Promise.all(contexts.map((x) => x.close()));
+  }
+});

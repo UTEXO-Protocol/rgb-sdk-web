@@ -24,7 +24,8 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
 - A wallet moves to the new store only when the backup in the old one is its
   own. Before its first automatic upload in a session, connected or not,
   while its new store is empty and the old one has a backup, it uploads
-  there once; that write needs the version the wallet saw last. If another
+  there once; that write needs the version the wallet saw last. When it
+  passes, the wallet uploads to its new store right away. If another
   device wrote a newer one (or the wallet never saw it), the write fails
   with a version conflict, the wallet logs a warning and holds automatic
   uploads: restore (`restoreFromVss({ overwrite: true })` before `unlock()`)

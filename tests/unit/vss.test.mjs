@@ -831,39 +831,62 @@ describe('pre-beta.18 VSS store', () => {
 /**
  * A VSS server with versions, and what one wallet saw last per store, as
  * rgb-lib-wasm keeps it: a write over a version the wallet did not see is a
- * conflict, as on the real server.
+ * conflict, as on the real server. As in rgb-lib-wasm, any upload clears the
+ * wallet's one "changed since the last backup" flag, a mutation sets it, and
+ * `ensureInitialBackup` uploads only when it is set.
  */
 function versionedServer({ versions, seen = {} }) {
   let store = null;
+  let changed = true;
   const restoredFrom = [];
+  const uploads = [];
   const write = () => {
     const current = versions[store];
     if (current !== undefined && seen[store] !== current)
       throw new Error(`VSS version conflict: ${store}`);
     versions[store] = (current ?? 0) + 1;
     seen[store] = versions[store];
+    changed = false;
+    uploads.push(store);
     return versions[store];
   };
   return {
     versions,
     restoredFrom,
+    uploads,
     overrides: {
       configureVssBackup: (_url, storeId) => {
         store = storeId;
+      },
+      issueAssetNia: (ticker, name, precision, amounts) => {
+        changed = true;
+        return {
+          assetId: 'rgb:fake-asset',
+          ticker,
+          name,
+          details: null,
+          precision,
+          issuedSupply: amounts.reduce((a, b) => a + b, 0n),
+          timestamp: 1n,
+          addedAt: 1n,
+          balance: { settled: 10n, future: 10n, spendable: 10n },
+          media: null,
+        };
       },
       vssBackupInfo: async () => ({
         backup_exists: versions[store] !== undefined,
         server_version:
           versions[store] === undefined ? null : BigInt(versions[store]),
-        backup_required: true,
+        backup_required: changed,
         last_backup_error: null,
       }),
       vssBackup: async () => write(),
-      ensureInitialBackup: async () => write(),
+      ensureInitialBackup: async () => (changed ? write() : null),
       vssRestoreBackup: async () => {
         if (versions[store] === undefined)
           throw new Error('VSS error: backup not found');
         seen[store] = versions[store];
+        changed = false;
         restoredFrom.push(store);
       },
     },
@@ -907,9 +930,12 @@ describe('moving a wallet with local data to its own VSS store', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await engine.getAddress();
-    // Its newer state went over its own version there, then to its store.
+    // Its newer state went over its own version there, then to its store:
+    // the new store really has the backup, though the automatic upload
+    // found nothing changed after those writes.
     assert.equal(vss.versions[LEGACY_STORE], 6);
     assert.equal(vss.versions[STORE], 1);
+    assert.deepEqual(vss.uploads, [LEGACY_STORE, STORE]);
     assert.equal(args('ensureInitialBackup').length, 1);
     assert.equal(warn.mock.callCount(), 0);
     // Next session: its own store has a backup, the old one is not touched.
@@ -1012,12 +1038,16 @@ describe('moving to the own VSS store without a connection', () => {
       versions: { [LEGACY_STORE]: 5 },
       seen: { [LEGACY_STORE]: 5 },
     });
-    const { engine, args } = await ready({ overrides: vss.overrides });
+    const { engine } = await ready({ overrides: vss.overrides });
     await engine.issueAssetNia(NIA);
     await engine.getAddress();
-    assert.equal(vss.versions[LEGACY_STORE], 6);
-    assert.equal(vss.versions[STORE], 1);
-    assert.equal(args('ensureInitialBackup').length, 1);
+    assert.deepEqual(vss.uploads, [LEGACY_STORE, STORE]);
+    // Restarted: its own store has the backup, so the old one is left alone.
+    await engine.destroy();
+    const next = await ready({ overrides: vss.overrides });
+    await next.engine.issueAssetNia(NIA);
+    await next.engine.getAddress();
+    assert.deepEqual(vss.uploads, [LEGACY_STORE, STORE, STORE]);
   });
 
   it('checks once per session', async () => {

@@ -40,6 +40,18 @@ import type {
   WalletUnspent,
   VssBackupInfo,
 } from '@utexo/rgb-sdk-core';
+import type {
+  ConsignmentBridgeLocation,
+  ConsignmentEvmContract,
+  ConsignmentGenesis,
+  ConsignmentInput,
+  ConsignmentInspection,
+  ConsignmentOutput,
+  ConsignmentRejectList,
+  ConsignmentTransition,
+  ConsignmentValidation,
+  ConsignmentWitness,
+} from '../consignment.js';
 import { RgbLibWebError } from '../errors.js';
 import { RGB_LIB_ERROR_VARIANTS } from './rgb-lib-messages.generated.js';
 
@@ -314,6 +326,109 @@ export const FIELDS = {
       bridgeContract: 'mapped',
     },
   },
+  // `inspectConsignment` (src/no_wallet/inspection.rs). Externally tagged
+  // enums (`bridgeLocation`, `rejectList`, `globals`, `metadata`) are decoded
+  // in place, not as struct tables.
+  ConsignmentInspection: {
+    rust: 'src/no_wallet/inspection.rs ConsignmentInspection',
+    fields: {
+      consignmentId: 'mapped',
+      version: 'mapped',
+      isTransfer: 'mapped',
+      assetId: 'mapped',
+      assetSchema: 'mapped',
+      genesis: 'mapped',
+      witnesses: 'mapped',
+    },
+    nested: { genesis: 'RgbGenesisInfo', witnesses: 'RgbInspection' },
+  },
+  RgbGenesisInfo: {
+    rust: 'src/no_wallet/inspection.rs RgbGenesisInfo',
+    fields: {
+      chainNet: 'mapped',
+      timestamp: 'mapped',
+      issuer: 'mapped',
+      name: 'mapped',
+      ticker: 'mapped',
+      details: 'mapped',
+      precision: 'mapped',
+      issuedSupply: 'mapped',
+      maxSupply: 'mapped',
+      linkedFromContract: 'mapped',
+      bridgeLocation: 'mapped',
+      rejectList: 'mapped',
+      media: 'mapped',
+      outputs: 'mapped',
+    },
+    nested: { media: 'RgbMediaInfo', outputs: 'RgbOutputInfo' },
+  },
+  RgbMediaInfo: {
+    rust: 'src/no_wallet/inspection.rs RgbMediaInfo',
+    fields: { digest: 'mapped', mime: 'mapped' },
+  },
+  RgbInspection: {
+    rust: 'src/no_wallet/inspection.rs RgbInspection',
+    fields: {
+      txid: 'mapped',
+      closeMethod: 'mapped',
+      commitmentHex: 'mapped',
+      operations: 'mapped',
+    },
+    nested: { operations: 'RgbOperationInfo' },
+  },
+  RgbOperationInfo: {
+    rust: 'src/no_wallet/inspection.rs RgbOperationInfo',
+    fields: {
+      assetId: 'mapped',
+      committedTransitionCount: 'mapped',
+      committedInputCount: 'mapped',
+      transitions: 'mapped',
+    },
+    nested: { transitions: 'RgbTransitionInfo' },
+  },
+  RgbTransitionInfo: {
+    rust: 'src/no_wallet/inspection.rs RgbTransitionInfo',
+    fields: {
+      type: 'mapped',
+      opid: 'mapped',
+      inputs: 'mapped',
+      outputs: 'mapped',
+      globals: 'mapped',
+      metadata: 'mapped',
+    },
+    nested: { inputs: 'RgbInputInfo', outputs: 'RgbOutputInfo' },
+  },
+  RgbInputInfo: {
+    rust: 'src/no_wallet/inspection.rs RgbInputInfo',
+    fields: { opout: 'mapped', vin: 'mapped', assignment: 'mapped' },
+    nested: { opout: 'Opout' },
+  },
+  Opout: {
+    rust: 'src/no_wallet/inspection.rs Opout',
+    fields: { opid: 'mapped', assignmentType: 'mapped', index: 'mapped' },
+  },
+  RgbOutputInfo: {
+    rust: 'src/no_wallet/inspection.rs RgbOutputInfo',
+    fields: {
+      txid: 'mapped',
+      vout: 'mapped',
+      blinding: 'mapped',
+      assignment: 'mapped',
+      isConcealed: 'mapped',
+      recipientId: 'mapped',
+      isOurs: 'always null: the inspection has no wallet',
+      isTerminal: 'mapped',
+    },
+  },
+  ValidateConsignmentResult: {
+    rust: 'src/wallet/rust_only.rs ValidateConsignmentResult',
+    fields: {
+      valid: 'mapped',
+      warnings: 'mapped',
+      error: 'mapped',
+      details: 'mapped',
+    },
+  },
   AssignmentsCollection: {
     // No rename_all: snake_case. Only inside the InsufficientAssignments error.
     rust: 'src/wallet/online.rs AssignmentsCollection',
@@ -362,6 +477,8 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   getConsignment: null,
   getAssetMetadata: 'Metadata',
   checkIndexerUrl: null,
+  inspectConsignment: 'ConsignmentInspection',
+  validateConsignmentOffchain: 'ValidateConsignmentResult',
 };
 
 /**
@@ -1392,6 +1509,277 @@ export function inspectedMintAsset(
     })
   );
   return carries ? assetId : undefined;
+}
+
+// ── consignment inspection and validation ──────────────────────────────────
+
+const ASSIGNMENT_KINDS = [
+  'Asset',
+  'InflationRight',
+  'LinkRight',
+  'MintRight',
+] as const;
+const TRANSITION_TYPES = [
+  'Inflate',
+  'Transfer',
+  'Burn',
+  'Link',
+  'Mint',
+  'TransferInflation',
+  'TransferLink',
+  'Propagate',
+] as const;
+/** bp `CloseMethod`: serde writes it in camelCase; public in rgb-lib's spelling. */
+const CLOSE_METHODS = {
+  opretFirst: 'OpretFirst',
+  tapretFirst: 'TapretFirst',
+} as const;
+const GLOBALS = [
+  'IssuedSupply',
+  'BurnedAsset',
+  'BurnedInflation',
+  'BurnReason',
+  'LinkedToContract',
+] as const;
+const TRANSITION_METADATA = ['AllowedInflation', 'BeforeBlock'] as const;
+const VALIDATION_ERRORS = [
+  'invalid',
+  'resolver',
+  'external_anchors',
+  'unexpected',
+] as const;
+
+/** One variant of an externally tagged enum: `{ Variant: inner }`. */
+function tagged(value: unknown, field: string): [string, unknown] {
+  const entries = Object.entries(record(value, field));
+  if (entries.length !== 1) invalid(field);
+  return entries[0]!;
+}
+
+/** `Option<T>` fields: present, or left out of the public object. */
+function some<K extends string, T>(key: K, value: T | null) {
+  return (value === null ? {} : { [key]: value }) as Partial<Record<K, T>>;
+}
+
+function decodeEvmContract(value: unknown): ConsignmentEvmContract {
+  const v = record(value, 'EVM contract');
+  return {
+    chainId: big(v.chainId, 'EVM chain ID').toString(),
+    address: str(v.address, 'EVM contract address'),
+  };
+}
+
+function decodeBridgeLocation(value: unknown): ConsignmentBridgeLocation {
+  const [variant, inner] = tagged(value, 'bridge location');
+  if (variant !== 'Evm') rejected('Unknown rgb-lib-wasm bridge location');
+  return { type: 'Evm', contract: decodeEvmContract(inner) };
+}
+
+function decodeRejectList(value: unknown): ConsignmentRejectList {
+  const [variant, inner] = tagged(value, 'reject list');
+  if (variant === 'Url')
+    return { type: 'Url', url: str(inner, 'reject list URL') };
+  if (variant === 'Evm')
+    return { type: 'Evm', contract: decodeEvmContract(inner) };
+  return rejected('Unknown rgb-lib-wasm reject list');
+}
+
+function decodeOutput(value: unknown): ConsignmentOutput {
+  const v = record(value, 'inspected output');
+  const txid = optStr(v.txid, 'output txid');
+  const vout = absent(v.vout) ? null : int(v.vout, 'output vout', 'u32');
+  const blinding = optBig(v.blinding, 'output blinding');
+  const recipientId = optStr(v.recipientId, 'output recipient ID');
+  const isTerminal = absent(v.isTerminal)
+    ? null
+    : bool(v.isTerminal, 'output isTerminal');
+  return {
+    ...some('txid', txid),
+    ...some('vout', vout),
+    ...some('blinding', blinding === null ? null : blinding.toString()),
+    assignment: publicAssignment(decodeAssignment(v.assignment)),
+    isConcealed: bool(v.isConcealed, 'output isConcealed'),
+    ...some('recipientId', recipientId),
+    ...some('isTerminal', isTerminal),
+  };
+}
+
+function decodeInput(value: unknown): ConsignmentInput {
+  const v = record(value, 'inspected input');
+  const o = record(v.opout, 'opout');
+  const vin = absent(v.vin) ? null : int(v.vin, 'input vin', 'u32');
+  const assignment = optAssignment(v.assignment);
+  return {
+    opout: {
+      opid: str(o.opid, 'opout opid'),
+      assignmentType: known(
+        str(o.assignmentType, 'opout assignment type'),
+        ASSIGNMENT_KINDS,
+        'opout assignment type'
+      ),
+      index: int(o.index, 'opout index', 'u16'),
+    },
+    ...some('vin', vin),
+    ...some(
+      'assignment',
+      assignment === null ? null : publicAssignment(assignment)
+    ),
+  };
+}
+
+/** The variants that hold a `String`; the others hold a `u64`. */
+const TEXT_VALUES: readonly string[] = ['BurnReason', 'LinkedToContract'];
+
+/** `TransitionGlobal` and `TransitionMetadata`: `{ Variant: value }`. */
+function decodeTaggedValue<T extends string>(
+  value: unknown,
+  variants: readonly T[],
+  field: string
+): { type: T; value: string } {
+  const [variant, inner] = tagged(value, field);
+  const type = known(variant, variants, field);
+  return {
+    type,
+    value: TEXT_VALUES.includes(type)
+      ? str(inner, `${field} value`)
+      : big(inner, `${field} value`).toString(),
+  };
+}
+
+function decodeTransition(value: unknown): ConsignmentTransition {
+  const v = record(value, 'inspected transition');
+  return {
+    type: known(
+      str(v.type, 'transition type'),
+      TRANSITION_TYPES,
+      'transition type'
+    ),
+    opid: str(v.opid, 'inspected opid'),
+    inputs: list(v.inputs, 'transition inputs').map(decodeInput),
+    outputs: list(v.outputs, 'transition outputs').map(decodeOutput),
+    globals: list(v.globals, 'transition globals').map((g) =>
+      decodeTaggedValue(g, GLOBALS, 'transition global')
+    ),
+    metadata: list(v.metadata, 'transition metadata').map((m) =>
+      decodeTaggedValue(m, TRANSITION_METADATA, 'transition metadata')
+    ),
+  };
+}
+
+function closeMethod(value: unknown): ConsignmentWitness['closeMethod'] {
+  const wire = str(value, 'close method');
+  if (!Object.hasOwn(CLOSE_METHODS, wire))
+    rejected('Unknown rgb-lib-wasm close method');
+  return CLOSE_METHODS[wire as keyof typeof CLOSE_METHODS];
+}
+
+function decodeWitness(value: unknown): ConsignmentWitness {
+  const v = record(value, 'inspected witness');
+  return {
+    txid: str(v.txid, 'witness txid'),
+    closeMethod: closeMethod(v.closeMethod),
+    commitmentHex: str(v.commitmentHex, 'commitment'),
+    operations: list(v.operations, 'inspected operations').map((o) => {
+      const op = record(o, 'inspected operation');
+      return {
+        assetId: str(op.assetId, 'inspected operation asset id'),
+        committedTransitionCount: int(
+          op.committedTransitionCount,
+          'committed transition count',
+          'u32'
+        ),
+        committedInputCount: int(
+          op.committedInputCount,
+          'committed input count',
+          'u32'
+        ),
+        transitions: list(op.transitions, 'inspected transitions').map(
+          decodeTransition
+        ),
+      };
+    }),
+  };
+}
+
+function decodeGenesis(value: unknown): ConsignmentGenesis {
+  const v = record(value, 'genesis');
+  const ticker = optStr(v.ticker, 'ticker');
+  const details = optStr(v.details, 'details');
+  const issued = optBig(v.issuedSupply, 'issued supply');
+  const max = optBig(v.maxSupply, 'max supply');
+  const from = optStr(v.linkedFromContract, 'linked from contract');
+  return {
+    chainNet: str(v.chainNet, 'chain net'),
+    timestamp: toNumber(big(v.timestamp, 'timestamp', true), 'timestamp'),
+    issuer: str(v.issuer, 'issuer'),
+    name: str(v.name, 'asset name'),
+    ...some('ticker', ticker),
+    ...some('details', details),
+    precision: int(v.precision, 'precision', 'u8'),
+    ...some('issuedSupply', issued === null ? null : issued.toString()),
+    ...some('maxSupply', max === null ? null : max.toString()),
+    ...some('linkedFromContract', from),
+    ...some(
+      'bridgeLocation',
+      absent(v.bridgeLocation) ? null : decodeBridgeLocation(v.bridgeLocation)
+    ),
+    ...some(
+      'rejectList',
+      absent(v.rejectList) ? null : decodeRejectList(v.rejectList)
+    ),
+    media: list(v.media, 'genesis media').map((m) => {
+      const x = record(m, 'genesis media');
+      return {
+        digest: str(x.digest, 'media digest'),
+        mime: str(x.mime, 'media mime'),
+      };
+    }),
+    outputs: list(v.outputs, 'genesis outputs').map(decodeOutput),
+  };
+}
+
+/** `inspectConsignment`: the public inspection. u64 values are decimal strings. */
+export function decodeConsignmentInspection(
+  value: unknown
+): ConsignmentInspection {
+  const v = record(value, 'consignment inspection');
+  return {
+    consignmentId: str(v.consignmentId, 'consignment ID'),
+    version: int(v.version, 'consignment version', 'u8'),
+    isTransfer: bool(v.isTransfer, 'isTransfer'),
+    assetId: str(v.assetId, 'inspected asset id'),
+    assetSchema: known(
+      str(v.assetSchema, 'asset schema'),
+      ASSET_SCHEMAS,
+      'asset schema'
+    ),
+    genesis: decodeGenesis(v.genesis),
+    witnesses: list(v.witnesses, 'inspected witnesses').map(decodeWitness),
+  };
+}
+
+/** `validateConsignmentOffchain`: valid with its warnings, or why not. */
+export function decodeConsignmentValidation(
+  value: unknown
+): ConsignmentValidation {
+  const v = record(value, 'consignment validation');
+  if (bool(v.valid, 'valid')) {
+    return {
+      valid: true,
+      warnings: absent(v.warnings)
+        ? []
+        : list(v.warnings, 'warnings').map((w) => str(w, 'warning')),
+    };
+  }
+  return {
+    valid: false,
+    error: known(
+      str(v.error, 'validation error'),
+      VALIDATION_ERRORS,
+      'validation error'
+    ),
+    details: str(v.details, 'validation details'),
+  };
 }
 
 /** Standard base64 with padding, as the React Native bridge returns bytes. */

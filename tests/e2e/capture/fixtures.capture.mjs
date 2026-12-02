@@ -10,6 +10,8 @@ import { STAND, mine } from '../stand.mjs';
 import {
   bootWallet,
   fundAndCreateUtxos,
+  scall,
+  scallError,
   settle,
   wcall,
   wcallError,
@@ -139,6 +141,23 @@ test('capture raw rgb-lib-wasm values', async ({ browser }) => {
     await wcall(r, 'listAssets');
     await wcall(r, 'getAssetBalance', nia.assetId);
     await wcall(r, 'listUnspents');
+
+    await label(r, 'received NIA consignment');
+    const received = await wcall(r, 'getConsignment', nia.assetId, sent1.txid);
+    await scall(r, 'inspectConsignment', received, {});
+    await scall(r, 'inspectConsignment', received, { bundleFilter: 'all' });
+    await scall(r, 'inspectConsignment', received, {
+      bundleFilter: { witness: sent1.txid },
+    });
+    await scall(r, 'validateConsignmentOffchain', received, {
+      txid: sent1.txid,
+      network: 'regtest',
+    });
+    await scall(r, 'validateConsignmentOffchain', received, {
+      txid: sent2.txid,
+      network: 'regtest',
+    });
+    await scallError(r, 'inspectConsignment', 'AAAA', {});
 
     await label(r, 'named witness invoice');
     const named = await wcall(r, 'witnessReceive', {

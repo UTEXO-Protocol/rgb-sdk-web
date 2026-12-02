@@ -24,7 +24,7 @@ import type { WalletLease } from './lock.js';
 import type { RgbLibWasmRuntime, RgbLibWasmWallet } from './types.js';
 
 /** rgb-lib-wasm's `BitcoinNetwork` serde names. `utexo` is a signet. */
-const WASM_NETWORKS: Readonly<Record<Network, string>> = {
+export const WASM_NETWORKS: Readonly<Record<Network, string>> = {
   mainnet: 'Mainnet',
   testnet: 'Testnet',
   testnet4: 'Testnet4',
@@ -112,7 +112,7 @@ export class WasmSession {
     /** The wallet's network as the runtime names it (`Regtest`, …). */
     readonly wasmNetwork: string,
     readonly identity: { id: string; network: string },
-    /** Names the VSS store (`wallet_<masterFingerprint>`). */
+    /** Names the VSS store (`wallet_<masterFingerprint>_…`). */
     readonly masterFingerprint: string,
     /** The Web Lock on this wallet's snapshot; released on close. */
     private readonly release: WalletLease

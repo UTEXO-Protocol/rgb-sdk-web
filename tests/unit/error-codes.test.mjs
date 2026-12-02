@@ -120,6 +120,7 @@ describe('rgb-lib-wasm beta.7 error texts', () => {
     const expected = {
       'Asset with id rgb:unknown-asset not found': 'ASSET_NOT_FOUND',
       'Address error: base58 error': 'INVALID_PARAMS',
+      'Invalid consignment': 'INVALID_PARAMS',
     };
     for (const s of captured) {
       assert.ok(s.error in expected, `classify the captured "${s.error}"`);

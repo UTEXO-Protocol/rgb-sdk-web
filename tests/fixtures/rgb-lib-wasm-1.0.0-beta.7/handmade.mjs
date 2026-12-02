@@ -5,8 +5,12 @@
 // binding builds with `camel_case`, so structs with
 // `cfg_attr(feature = "camel_case", …)` have camelCase fields; `Error` and
 // `AssignmentsCollection` have no `rename_all` and stay snake_case.
+// The inspection cases follow src/inspect.rs: its enums (`TransitionGlobal`,
+// `TransitionMetadata`, `RgbBridgeLocationInfo`, `RgbRejectListInfo`) have
+// no `rename_all`, so they are `{ Variant: value }`.
+import * as inspectConsignment from './inspectConsignment.mjs';
 import * as listAssets from './listAssets.mjs';
-import { sample, variant } from '../lib.mjs';
+import { sample, U64_MAX, variant } from '../lib.mjs';
 
 export const meta = {
   runtime: '@utexo/rgb-lib-wasm',
@@ -16,6 +20,22 @@ export const meta = {
 };
 
 const assets = sample(listAssets, 'sender: with NIA and IFA');
+const inspection = sample(
+  inspectConsignment,
+  'receiver: received NIA consignment'
+);
+const evm = { chainId: 42161n, address: `0x${'c'.repeat(40)}` };
+const output = (assignment, extra = {}) => ({
+  txid: undefined,
+  vout: undefined,
+  blinding: undefined,
+  assignment,
+  isConcealed: true,
+  recipientId: undefined,
+  isOurs: undefined,
+  isTerminal: true,
+  ...extra,
+});
 
 export const cases = [
   {
@@ -133,6 +153,117 @@ export const cases = [
       beforeBlock: 2n ** 53n + 1n,
       evmChainId: 42161n,
       bridgeContract: `0x${'c'.repeat(40)}`,
+    },
+  },
+  {
+    method: 'inspectConsignment',
+    label: 'BFA mint: bridge, EVM reject list, media, mint metadata',
+    basedOn:
+      'inspectConsignment: receiver: received NIA consignment; src/inspect.rs RgbGenesisInfo, RgbTransitionInfo',
+    value: variant(inspection, (v) => {
+      v.assetSchema = 'Bfa';
+      Object.assign(v.genesis, {
+        details: 'bridged',
+        issuedSupply: undefined,
+        bridgeLocation: { Evm: evm },
+        rejectList: { Evm: { ...evm, chainId: U64_MAX } },
+        media: [{ digest: 'ab'.repeat(32), mime: 'image/png' }],
+        outputs: [output('MintRight', { isTerminal: false })],
+      });
+      const t = v.witnesses[0].operations[0].transitions[0];
+      v.witnesses[0].closeMethod = 'tapretFirst';
+      Object.assign(t, {
+        type: 'Mint',
+        inputs: [
+          {
+            opout: {
+              opid: 'd'.repeat(64),
+              assignmentType: 'MintRight',
+              index: 0,
+            },
+            vin: undefined,
+            assignment: undefined,
+          },
+        ],
+        outputs: [
+          output({ Fungible: U64_MAX }, { recipientId: 'bcrt:utxob:handmade' }),
+          output('MintRight'),
+        ],
+        globals: [],
+        metadata: [{ BeforeBlock: 2n ** 53n + 1n }],
+      });
+    }),
+  },
+  {
+    method: 'inspectConsignment',
+    label: 'IFA: URL reject list, link, every global',
+    basedOn:
+      'inspectConsignment: receiver: received NIA consignment; src/inspect.rs TransitionGlobal, TransitionMetadata',
+    value: variant(inspection, (v) => {
+      v.assetSchema = 'Ifa';
+      v.isTransfer = false;
+      Object.assign(v.genesis, {
+        maxSupply: U64_MAX,
+        linkedFromContract: 'rgb:handmade-linked',
+        rejectList: { Url: 'https://reject.example/list' },
+      });
+      const t = v.witnesses[0].operations[0].transitions[0];
+      Object.assign(t, {
+        type: 'Inflate',
+        inputs: [
+          {
+            opout: {
+              opid: 'e'.repeat(64),
+              assignmentType: 'InflationRight',
+              index: 2,
+            },
+            vin: 1,
+            assignment: { InflationRight: 300n },
+          },
+        ],
+        outputs: [output({ InflationRight: 100n }), output('LinkRight')],
+        globals: [
+          { IssuedSupply: 200n },
+          { BurnedAsset: U64_MAX },
+          { BurnedInflation: 7n },
+          { BurnReason: 'ef'.repeat(32) },
+          { LinkedToContract: 'rgb:handmade-linked' },
+        ],
+        metadata: [{ AllowedInflation: 100n }],
+      });
+    }),
+  },
+  {
+    method: 'validateConsignmentOffchain',
+    label: 'invalid',
+    basedOn: 'src/wallet/rust_only.rs validate_consignment_offchain',
+    value: {
+      valid: false,
+      warnings: undefined,
+      error: 'invalid',
+      details: 'the consignment breaks a rule',
+    },
+  },
+  {
+    method: 'validateConsignmentOffchain',
+    label: 'BFA mint: checked only online',
+    basedOn: 'src/wallet/rust_only.rs validate_consignment_offchain',
+    value: {
+      valid: false,
+      warnings: undefined,
+      error: 'external_anchors',
+      details: '1 mint claim(s) to check online',
+    },
+  },
+  {
+    method: 'validateConsignmentOffchain',
+    label: 'valid with a warning',
+    basedOn: 'src/wallet/rust_only.rs validate_consignment_offchain',
+    value: {
+      valid: true,
+      warnings: ['a warning'],
+      error: undefined,
+      details: undefined,
     },
   },
 ];

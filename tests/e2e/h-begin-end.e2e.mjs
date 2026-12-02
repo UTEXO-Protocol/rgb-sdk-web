@@ -12,6 +12,7 @@ import { report, HEX_32 } from '@utexo/rgb-sdk-core/conformance';
 import {
   bootWallet,
   fundAndCreateUtxos,
+  scall,
   settle,
   wcall,
   wcallError,
@@ -249,6 +250,32 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
     for (const c of [sentConsignment, receivedConsignment]) {
       expect(c).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
       expect(c.length).toBeGreaterThan(100);
+    }
+
+    // Without a wallet: each side inspects the consignment and validates it
+    // from the witnesses it bundles. The terminal outputs hold the amount sent.
+    for (const [page, c] of [
+      [sender, sentConsignment],
+      [receiver, receivedConsignment],
+    ]) {
+      const inspection = await scall(page, 'inspectConsignment', c);
+      expect(inspection).toMatchObject({
+        isTransfer: true,
+        assetId,
+        assetSchema: 'Ifa',
+      });
+      expect(inspection.witnesses.map((w) => w.txid)).toEqual([sent.txid]);
+      const terminal = inspection.witnesses[0].operations
+        .flatMap((o) => o.transitions)
+        .flatMap((t) => t.outputs)
+        .filter((o) => o.isTerminal && o.assignment.type === 'Fungible');
+      expect(terminal.map((o) => o.assignment.amount)).toContain(SENT);
+      expect(
+        await scall(page, 'validateConsignmentOffchain', c, {
+          txid: sent.txid,
+          network: 'regtest',
+        })
+      ).toEqual({ valid: true, warnings: [] });
     }
 
     const unsignedBtc = await wcall(sender, 'beginEnd.sendBtcBegin', {

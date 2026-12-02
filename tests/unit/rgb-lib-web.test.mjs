@@ -313,6 +313,18 @@ describe('RgbLibWeb lifecycle', () => {
     assert.deepEqual(balance.vanilla, { settled: 5, future: 5, spendable: 5 });
   });
 
+  it('signet: the UTEXO sandbox proxy by default, no default indexer', async () => {
+    const { engine, runtime } = create({ params: { network: 'signet' } });
+    await engine.init();
+    await rejects(engine.getBtcBalance(), 'WALLET_OFFLINE', 'getBtcBalance');
+    await engine.unlock({ indexerUrl: 'https://esplora.example/signet/api' });
+    await engine.blindReceive({ assetId: 'rgb:fake-asset', amount: 1 });
+    const receive = runtime.calls.find((c) => c.name === 'blindReceive');
+    assert.deepEqual(receive.args[4], [
+      'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc',
+    ]);
+  });
+
   it('connects lazily once, with Esplora options', async () => {
     const { engine, runtime, names } = await ready();
     await Promise.all([engine.getBtcBalance(), engine.listUnspents()]);

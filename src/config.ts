@@ -8,7 +8,6 @@
 import {
   DEFAULT_INDEXER_URLS as CORE_DEFAULT_INDEXER_URLS,
   DEFAULT_TRANSPORT_ENDPOINTS as CORE_DEFAULT_TRANSPORT_ENDPOINTS,
-  DEFAULT_VSS_SERVER_URL,
 } from '@utexo/rgb-sdk-core';
 import type {
   DefaultEndpointNetwork,
@@ -57,12 +56,15 @@ export interface RgbLibWebOptions {
    */
   wasmUrl?: string | URL;
   /**
-   * VSS (cloud) backup server. Default: the UTEXO server
-   * (`DEFAULT_VSS_SERVER_URL`), except on regtest and
-   * signet_custom, where VSS is off unless this or `vss` is set; `null` turns VSS off. The identity is derived
-   * from the mnemonic on `init()`, as on the RLN web wallet: store
-   * `wallet_<masterFingerprint>`, signing key from the mnemonic. A watch-only
-   * wallet has no mnemonic, so it gets VSS only with `vss`.
+   * VSS (cloud) backup server. Default: UTEXO's dev server
+   * (`DEFAULT_VSS_SERVER_URL`), mainnet included, until there is a production
+   * one; do not keep your only backup there. On regtest and signet_custom VSS
+   * is off unless this or `vss` is set; `null` turns VSS off. The identity is
+   * derived from the mnemonic on `init()`: store
+   * `wallet_<masterFingerprint>_<network>_<witnessVersion>_web`, signing key
+   * from the mnemonic. `restoreFromVss()` also reads the store used before
+   * 1.0.0-beta.18, `wallet_<masterFingerprint>`. A watch-only wallet has no
+   * mnemonic, so it gets VSS only with `vss`.
    */
   vssUrl?: string | null;
   /** An explicit VSS identity instead of the derived one; not with `vssUrl`. */
@@ -169,7 +171,11 @@ export interface ResolvedRgbLibWebConfig {
 export const DEFAULT_EVM_MINT_LOCK_BLOCKS: Readonly<RgbLibWebMintLockBlocks> =
   Object.freeze({ min: 1200, max: 28800 });
 
-/** The `@utexo/rgb-sdk-rn` defaults; only Esplora (HTTP) indexers apply here. */
+/**
+ * The `@utexo/rgb-sdk-rn` defaults; only Esplora (HTTP) indexers apply here.
+ * Signet has none: UTEXO serves it over Electrum only, and mempool.space's
+ * Esplora answers no CORS preflight, which rgb-lib-wasm's requests need.
+ */
 const SDK_INDEXER_URLS: Readonly<Record<DefaultEndpointNetwork, string>> =
   Object.freeze({
     ...CORE_DEFAULT_INDEXER_URLS,
@@ -182,7 +188,7 @@ const SDK_TRANSPORT_ENDPOINTS: Readonly<
   ...CORE_DEFAULT_TRANSPORT_ENDPOINTS,
   mainnet: 'rpcs://rgb-proxy.utexo.com/json-rpc',
   utexo: 'rpcs://dev.rgb-proxy.utexo.com/json-rpc',
-  signet: 'rpcs://staging.rgb-proxy.utexo.com/json-rpc',
+  signet: 'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc',
 });
 
 function networkDefaults(network: string) {
@@ -224,7 +230,7 @@ export function splitWalletParams(params: RgbLibWebParams): {
   };
 }
 
-const NETWORKS: readonly string[] = [
+export const NETWORKS: readonly string[] = [
   'mainnet',
   'testnet',
   'testnet4',
@@ -299,6 +305,14 @@ export function validateWalletParams(params: RgbLibWebParams) {
   resolveVss(params);
 }
 
+/**
+ * Default VSS server, instead of rgb-sdk-core's, which does not resolve. It is
+ * UTEXO's dev server on every network with a default, mainnet included, until
+ * there is a production one (as on React Native).
+ */
+export const DEFAULT_VSS_SERVER_URL =
+  'https://dev.vss-server.mint.utexo.com/vss';
+
 /** How the wallet gets its VSS identity; resolved once, before init(). */
 export type VssSetting =
   /** `reason` goes into the error of a VSS call on a wallet with VSS off. */
@@ -342,7 +356,7 @@ export function resolveVss(params: RgbLibWebOptions): VssSetting {
   }
   if (vssUrl === null) return { kind: 'off', reason: 'vssUrl: null' };
   if (vssUrl === undefined)
-    // A regtest or custom signet wallet would upload to the production
+    // A regtest or custom signet wallet would upload to the shared default
     // server: off unless the app names a server.
     return params.network === 'regtest' || params.network === 'signet_custom'
       ? { kind: 'off', reason: `${params.network} without vssUrl` }

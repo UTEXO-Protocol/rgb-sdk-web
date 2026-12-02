@@ -262,6 +262,118 @@ export const golden = {
       "inflateEnd",
     ],
   },
+  "inspectConsignment[0] receiver: received NIA consignment": {
+    result: {
+      ok: true,
+      value: {
+        consignmentId: "rgb:csg:b5yqcD0b-d0gVpv1-1D8k7zY-L5u45pJ-tzLLp74-1UFVE58#karate-level-monarch",
+        version: 1,
+        isTransfer: true,
+        assetId: "rgb:~e~BpBMU-3cYigKd-cq2kYbl-E2gFSPQ-Jp33TA1-TLX~mDM",
+        assetSchema: "Nia",
+        genesis: {
+          chainNet: "bcrt",
+          timestamp: 1796204849,
+          issuer: "ssi:anonymous",
+          name: "Capture NIA",
+          ticker: "CAPN",
+          precision: 2,
+          issuedSupply: "1500",
+          media: [],
+          outputs: [
+            {
+              txid: "b258b447cd4f63ecc1c69b450dc36990a965454a93029ebd0ca5bebccbf6044c",
+              vout: 6,
+              blinding: "11647964415408723102",
+              assignment: {
+                type: "Fungible",
+                amountBaseUnits: "1000",
+                amount: 1000,
+              },
+              isConcealed: false,
+              isTerminal: false,
+            },
+            {
+              txid: "b258b447cd4f63ecc1c69b450dc36990a965454a93029ebd0ca5bebccbf6044c",
+              vout: 8,
+              blinding: "18107162205328433126",
+              assignment: {
+                type: "Fungible",
+                amountBaseUnits: "500",
+                amount: 500,
+              },
+              isConcealed: false,
+              isTerminal: false,
+            },
+          ],
+        },
+        witnesses: [
+          {
+            txid: "ac8e6201ec214ddaac27dfe79b91f72e041e58bc151c8482103ad6237a65acf6",
+            closeMethod: "OpretFirst",
+            commitmentHex: "012cd0bb3efa81ec3c324eb6a2f72cd38438e53b63fef45dfe1b1ee1c0f28c92",
+            operations: [
+              {
+                assetId: "rgb:~e~BpBMU-3cYigKd-cq2kYbl-E2gFSPQ-Jp33TA1-TLX~mDM",
+                committedTransitionCount: 1,
+                committedInputCount: 1,
+                transitions: [
+                  {
+                    type: "Transfer",
+                    opid: "1d27c9d53f7c842c71d3fbaff3b0211d95a3c9634ab5cb8e5b3445a12e5160ac",
+                    inputs: [
+                      {
+                        opout: {
+                          opid: "fdefc1a41314ddc62280a75cab69186e513680548f409a77dd30354cb5ff9833",
+                          assignmentType: "Asset",
+                          index: 1,
+                        },
+                        vin: 0,
+                        assignment: {
+                          type: "Fungible",
+                          amountBaseUnits: "500",
+                          amount: 500,
+                        },
+                      },
+                    ],
+                    outputs: [
+                      {
+                        txid: "ac8e6201ec214ddaac27dfe79b91f72e041e58bc151c8482103ad6237a65acf6",
+                        vout: 1,
+                        blinding: "12601753065975988816",
+                        assignment: {
+                          type: "Fungible",
+                          amountBaseUnits: "400",
+                          amount: 400,
+                        },
+                        isConcealed: false,
+                        isTerminal: true,
+                      },
+                      {
+                        assignment: {
+                          type: "Fungible",
+                          amountBaseUnits: "100",
+                          amount: 100,
+                        },
+                        isConcealed: true,
+                        recipientId: "bcrt:utxob:hyduqN3i-8SWmkkU-huNkqWa-t_K2L8g-6ebxSBC-uhYTEew-ZoKDw",
+                        isTerminal: true,
+                      },
+                    ],
+                    globals: [],
+                    metadata: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    calls: [
+      "inspectConsignment",
+    ],
+  },
   "invoiceData[0] sender: send to blinded": {
     result: {
       ok: true,
@@ -1800,6 +1912,18 @@ export const golden = {
       "sendEnd",
     ],
   },
+  "validateConsignmentOffchain[0] receiver: received NIA consignment": {
+    result: {
+      ok: true,
+      value: {
+        valid: true,
+        warnings: [],
+      },
+    },
+    calls: [
+      "validateConsignmentOffchain",
+    ],
+  },
   "witnessReceive[0] receiver: blank witness invoice": {
     result: {
       ok: true,
@@ -2092,6 +2216,291 @@ export const golden = {
     calls: [
       "getReceivedMint",
       "listTransfers",
+    ],
+  },
+  "handmade: inspectConsignment — BFA mint: bridge, EVM reject list, media, mint metadata": {
+    result: {
+      ok: true,
+      value: {
+        consignmentId: "rgb:csg:b5yqcD0b-d0gVpv1-1D8k7zY-L5u45pJ-tzLLp74-1UFVE58#karate-level-monarch",
+        version: 1,
+        isTransfer: true,
+        assetId: "rgb:~e~BpBMU-3cYigKd-cq2kYbl-E2gFSPQ-Jp33TA1-TLX~mDM",
+        assetSchema: "Bfa",
+        genesis: {
+          chainNet: "bcrt",
+          timestamp: 1796204849,
+          issuer: "ssi:anonymous",
+          name: "Capture NIA",
+          ticker: "CAPN",
+          details: "bridged",
+          precision: 2,
+          bridgeLocation: {
+            type: "Evm",
+            contract: {
+              chainId: "42161",
+              address: "0xcccccccccccccccccccccccccccccccccccccccc",
+            },
+          },
+          rejectList: {
+            type: "Evm",
+            contract: {
+              chainId: "18446744073709551615",
+              address: "0xcccccccccccccccccccccccccccccccccccccccc",
+            },
+          },
+          media: [
+            {
+              digest: "abababababababababababababababababababababababababababababababab",
+              mime: "image/png",
+            },
+          ],
+          outputs: [
+            {
+              assignment: {
+                type: "MintRight",
+              },
+              isConcealed: true,
+              isTerminal: false,
+            },
+          ],
+        },
+        witnesses: [
+          {
+            txid: "ac8e6201ec214ddaac27dfe79b91f72e041e58bc151c8482103ad6237a65acf6",
+            closeMethod: "TapretFirst",
+            commitmentHex: "012cd0bb3efa81ec3c324eb6a2f72cd38438e53b63fef45dfe1b1ee1c0f28c92",
+            operations: [
+              {
+                assetId: "rgb:~e~BpBMU-3cYigKd-cq2kYbl-E2gFSPQ-Jp33TA1-TLX~mDM",
+                committedTransitionCount: 1,
+                committedInputCount: 1,
+                transitions: [
+                  {
+                    type: "Mint",
+                    opid: "1d27c9d53f7c842c71d3fbaff3b0211d95a3c9634ab5cb8e5b3445a12e5160ac",
+                    inputs: [
+                      {
+                        opout: {
+                          opid: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                          assignmentType: "MintRight",
+                          index: 0,
+                        },
+                      },
+                    ],
+                    outputs: [
+                      {
+                        assignment: {
+                          type: "Fungible",
+                          amountBaseUnits: "18446744073709551615",
+                        },
+                        isConcealed: true,
+                        recipientId: "bcrt:utxob:handmade",
+                        isTerminal: true,
+                      },
+                      {
+                        assignment: {
+                          type: "MintRight",
+                        },
+                        isConcealed: true,
+                        isTerminal: true,
+                      },
+                    ],
+                    globals: [],
+                    metadata: [
+                      {
+                        type: "BeforeBlock",
+                        value: "9007199254740993",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    calls: [
+      "inspectConsignment",
+    ],
+  },
+  "handmade: inspectConsignment — IFA: URL reject list, link, every global": {
+    result: {
+      ok: true,
+      value: {
+        consignmentId: "rgb:csg:b5yqcD0b-d0gVpv1-1D8k7zY-L5u45pJ-tzLLp74-1UFVE58#karate-level-monarch",
+        version: 1,
+        isTransfer: false,
+        assetId: "rgb:~e~BpBMU-3cYigKd-cq2kYbl-E2gFSPQ-Jp33TA1-TLX~mDM",
+        assetSchema: "Ifa",
+        genesis: {
+          chainNet: "bcrt",
+          timestamp: 1796204849,
+          issuer: "ssi:anonymous",
+          name: "Capture NIA",
+          ticker: "CAPN",
+          precision: 2,
+          issuedSupply: "1500",
+          maxSupply: "18446744073709551615",
+          linkedFromContract: "rgb:handmade-linked",
+          rejectList: {
+            type: "Url",
+            url: "https://reject.example/list",
+          },
+          media: [],
+          outputs: [
+            {
+              txid: "b258b447cd4f63ecc1c69b450dc36990a965454a93029ebd0ca5bebccbf6044c",
+              vout: 6,
+              blinding: "11647964415408723102",
+              assignment: {
+                type: "Fungible",
+                amountBaseUnits: "1000",
+                amount: 1000,
+              },
+              isConcealed: false,
+              isTerminal: false,
+            },
+            {
+              txid: "b258b447cd4f63ecc1c69b450dc36990a965454a93029ebd0ca5bebccbf6044c",
+              vout: 8,
+              blinding: "18107162205328433126",
+              assignment: {
+                type: "Fungible",
+                amountBaseUnits: "500",
+                amount: 500,
+              },
+              isConcealed: false,
+              isTerminal: false,
+            },
+          ],
+        },
+        witnesses: [
+          {
+            txid: "ac8e6201ec214ddaac27dfe79b91f72e041e58bc151c8482103ad6237a65acf6",
+            closeMethod: "OpretFirst",
+            commitmentHex: "012cd0bb3efa81ec3c324eb6a2f72cd38438e53b63fef45dfe1b1ee1c0f28c92",
+            operations: [
+              {
+                assetId: "rgb:~e~BpBMU-3cYigKd-cq2kYbl-E2gFSPQ-Jp33TA1-TLX~mDM",
+                committedTransitionCount: 1,
+                committedInputCount: 1,
+                transitions: [
+                  {
+                    type: "Inflate",
+                    opid: "1d27c9d53f7c842c71d3fbaff3b0211d95a3c9634ab5cb8e5b3445a12e5160ac",
+                    inputs: [
+                      {
+                        opout: {
+                          opid: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                          assignmentType: "InflationRight",
+                          index: 2,
+                        },
+                        vin: 1,
+                        assignment: {
+                          type: "InflationRight",
+                          amountBaseUnits: "300",
+                          amount: 300,
+                        },
+                      },
+                    ],
+                    outputs: [
+                      {
+                        assignment: {
+                          type: "InflationRight",
+                          amountBaseUnits: "100",
+                          amount: 100,
+                        },
+                        isConcealed: true,
+                        isTerminal: true,
+                      },
+                      {
+                        assignment: {
+                          type: "LinkRight",
+                        },
+                        isConcealed: true,
+                        isTerminal: true,
+                      },
+                    ],
+                    globals: [
+                      {
+                        type: "IssuedSupply",
+                        value: "200",
+                      },
+                      {
+                        type: "BurnedAsset",
+                        value: "18446744073709551615",
+                      },
+                      {
+                        type: "BurnedInflation",
+                        value: "7",
+                      },
+                      {
+                        type: "BurnReason",
+                        value: "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+                      },
+                      {
+                        type: "LinkedToContract",
+                        value: "rgb:handmade-linked",
+                      },
+                    ],
+                    metadata: [
+                      {
+                        type: "AllowedInflation",
+                        value: "100",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    calls: [
+      "inspectConsignment",
+    ],
+  },
+  "handmade: validateConsignmentOffchain — invalid": {
+    result: {
+      ok: true,
+      value: {
+        valid: false,
+        error: "invalid",
+        details: "the consignment breaks a rule",
+      },
+    },
+    calls: [
+      "validateConsignmentOffchain",
+    ],
+  },
+  "handmade: validateConsignmentOffchain — BFA mint: checked only online": {
+    result: {
+      ok: true,
+      value: {
+        valid: false,
+        error: "external_anchors",
+        details: "1 mint claim(s) to check online",
+      },
+    },
+    calls: [
+      "validateConsignmentOffchain",
+    ],
+  },
+  "handmade: validateConsignmentOffchain — valid with a warning": {
+    result: {
+      ok: true,
+      value: {
+        valid: true,
+        warnings: [
+          "a warning",
+        ],
+      },
+    },
+    calls: [
+      "validateConsignmentOffchain",
     ],
   },
   "negative: listAssets — NIA without assetId": {

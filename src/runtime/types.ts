@@ -31,6 +31,15 @@ export interface RgbLibWasmRuntime {
   checkIndexerUrl(indexerUrl: string, network: string): Promise<unknown>;
   /** A `ConsignmentInspection`; `bundleFilter` is `"All"`, `"Terminals"` or `{ Witness }`. */
   inspectConsignment(consignment: Uint8Array, bundleFilter: unknown): unknown;
+  /**
+   * A `ValidateConsignmentResult`, from the witnesses bundled in the
+   * consignment (no indexer). `network` is a `BitcoinNetwork` name.
+   */
+  validateConsignmentOffchain(
+    consignment: Uint8Array,
+    txid: string,
+    network: string
+  ): unknown;
 }
 
 export interface RgbLibWasmInvoice {

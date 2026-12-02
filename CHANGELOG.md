@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.0.0-beta.18 (unreleased)
+
+### Breaking
+
+- **VSS store per network and witness version.** A derived identity now uses
+  `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` instead of
+  `wallet_<masterFingerprint>`, so a mnemonic's `utexo` and `signet`, or
+  Taproot and SegWit v0, wallets no longer share one backup. Existing
+  backups stay readable: when the new store has none, `restoreFromVss()`
+  restores from the old one, and the check for an unrestored backup looks
+  there too. A wallet moves to the new store only when the backup in the
+  old one is its own: before its first automatic upload, online or offline,
+  it uploads there once, over the version it saw last, then to its new
+  store. If another device wrote a newer one, automatic uploads are held
+  with a warning until a restore or an explicit `backupToVss()`.
+  `getVssBackupInfo()` reports the new store. An explicit `vss` config does
+  not change.
+
+### Changed
+
+- **Default signet proxy**: `rpcs://sandbox.rgb-proxy.utexo.com/json-rpc`,
+  as on React Native. The previous one, `staging.rgb-proxy.utexo.com`,
+  answers 404. Signet still has no default indexer: set an Esplora
+  `indexerUrl` (UTEXO serves signet over Electrum only, and mempool.space's
+  Esplora answers no CORS preflight, which rgb-lib-wasm's requests need).
+- **Default VSS server**: UTEXO's dev server,
+  `https://dev.vss-server.mint.utexo.com/vss`, on every network with a
+  default, mainnet included, as on React Native. rgb-sdk-core's default
+  (`vss-server.utexo.com`) does not resolve, so automatic VSS backups failed
+  unless `vssUrl` was set. Exported as `DEFAULT_VSS_SERVER_URL`. Regtest and
+  signet_custom are still off without `vssUrl` or `vss`.
+
+### Added
+
+- **`RgbLibWeb.inspectConsignment(consignment, options?)`** and
+  **`RgbLibWeb.validateConsignmentOffchain(consignment, { txid, network })`**,
+  static, over the rgb-lib-wasm functions of the same names. They need no
+  wallet, keys or network and take the bytes or the base64 string
+  `getConsignment()` returns. Inspection reads the asset, the genesis and the
+  selected bundles (`'terminals'` by default, `'all'` or `{ witness }`); it
+  does not validate. Offchain validation uses the bundled witnesses: it does
+  not show that the transaction is confirmed, does not check that the
+  consignment proves `txid`, and gives `external_anchors` for a BFA history
+  with a mint. An invalid consignment resolves with `valid: false`. 64-bit
+  integers are decimal strings.
+
 ## 1.0.0-beta.17 (unreleased)
 
 Needs `@utexo/rgb-sdk-core` 1.0.0-beta.12.

@@ -28,5 +28,11 @@ export const samples = [
     "label": "sender: invalid input rejected by the runtime",
     "error": "Address error: base58 error",
     "errorKind": "string"
+  },
+  {
+    "method": "inspectConsignment",
+    "label": "receiver: received NIA consignment",
+    "error": "Invalid consignment",
+    "errorKind": "string"
   }
 ];

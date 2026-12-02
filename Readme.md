@@ -261,6 +261,39 @@ const mint = await wallet.getReceivedMint(recipientId, {
   in that consignment; otherwise, or when the receive has no single
   consignment, the call rejects with `CONSIGNMENT_NOT_FOUND`.
 
+## Inspect or validate a consignment
+
+Both are static: they need no wallet, keys or network, only the runtime
+(loaded once per page, as `init()` does). Pass the consignment bytes or the
+base64 string `getConsignment()` returns.
+
+```ts
+const consignment = await wallet.getConsignment(assetId, txid);
+
+const inspection = await RgbLibWeb.inspectConsignment(consignment);
+// { consignmentId, assetId, assetSchema, isTransfer, genesis, witnesses }
+
+const result = await RgbLibWeb.validateConsignmentOffchain(consignment, {
+  txid,
+  network: 'regtest',
+});
+// { valid: true, warnings } or { valid: false, error, details }
+```
+
+- `inspectConsignment` reads what the consignment holds; it does not validate
+  it. `bundleFilter` picks the bundles: `'terminals'` (default), `'all'` or
+  `{ witness: txid }`.
+- `validateConsignmentOffchain` uses the witnesses the consignment bundles,
+  so it works before the transaction is broadcast and does not show that it
+  is confirmed. `valid: true` does not show that the consignment proves
+  `txid`: compare it with the inspected witnesses.
+- `error` is `invalid`, `resolver`, `external_anchors` (a BFA history with a
+  mint, checked only online) or `unexpected`. Bad arguments reject with
+  `INVALID_PARAMS`; bytes that are not a consignment reject too.
+- Amounts and other 64-bit integers are decimal strings, as elsewhere.
+- Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
+  in the wallet config.
+
 ## Read balances and history
 
 ```ts
@@ -287,6 +320,13 @@ transfer history live only in its state. Keep a backup of that state.
   transfer does not mean a completed backup: call `backupToVss()` to upload
   now and get an error if it fails. Pass `vssUrl: null` to turn VSS off. On
   regtest and signet_custom it is off unless you set `vssUrl` or `vss`.
+- The default server is UTEXO's dev server,
+  `https://dev.vss-server.mint.utexo.com/vss` (`DEFAULT_VSS_SERVER_URL`), on
+  `mainnet` too, until there is a production one. Do not keep your only
+  backup there; set `vssUrl` for another server.
+- Each network and witness version has its own store. A backup made before
+  1.0.0-beta.18 (one store for all) is still found by `restoreFromVss()`;
+  see [docs/backup.md](docs/backup.md#vss-backup).
 - **Restore before the first connection.** `restoreFromVss()` and
   `restoreBackup()` run only after `init()` and before the wallet connects.
 
@@ -339,7 +379,7 @@ One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 | `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                        |
 | `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                  |
 | `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                    |
-| `vssUrl`                                           | VSS backup server; default the UTEXO server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                |
+| `vssUrl`                                           | VSS backup server; default UTEXO's dev server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                              |
 | `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                          |
 
 Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and

@@ -1,7 +1,8 @@
 /**
  * Golden cases (ADR-0002 step 0): every fixture sample goes into the fake
  * runtime as the result of its WasmWallet method; the matching public method
- * runs on the built engine. A case records the public result (or the error's
+ * runs on the built engine (a static one, such as `inspectConsignment`, runs
+ * without a wallet). A case records the public result (or the error's
  * code, operation and message) and the runtime calls the method made, flush
  * included. Date.now is fixed to the capture time, so expiry checks are
  * stable.
@@ -24,6 +25,8 @@ const ONLINE = {
   proxyEndpoint: 'rpc://127.0.0.1:3000/json-rpc',
 };
 const ASSET = 'rgb:golden';
+/** Consignment bytes for the static calls; the fake runtime ignores them. */
+const CONSIGNMENT = 'AQID';
 
 /** Loads every fixture module of the directory, by file name. */
 export async function loadFixtures(dir = FIXTURES) {
@@ -97,6 +100,18 @@ function plan(mods) {
       call: (e) => e.checkIndexerUrl('http://127.0.0.1:3002'),
     },
     failTransfers: { call: (e) => e.failTransfers({ batchTransferIdx: 1 }) },
+    inspectConsignment: {
+      static: (runtime) =>
+        RgbLibWeb.inspectConsignment(CONSIGNMENT, { runtime }),
+    },
+    validateConsignmentOffchain: {
+      static: (runtime) =>
+        RgbLibWeb.validateConsignmentOffchain(CONSIGNMENT, {
+          txid: 'ab'.repeat(32),
+          network: 'regtest',
+          runtime,
+        }),
+    },
     createUtxosEnd: {
       with: { createUtxosBegin: first(mods, 'createUtxosBegin') },
       call: (e) => e.createUtxos({ num: 1, feeRate: 1 }),
@@ -193,6 +208,15 @@ export async function runCase(mods, c) {
       overrides,
       invoice: p.invoice ? copy(c.value) : copy(p.invoiceValue ?? null),
     });
+    if (p.static) {
+      let result;
+      try {
+        result = { ok: true, value: await p.static(runtime) };
+      } catch (error) {
+        result = outcome(error);
+      }
+      return { result, calls: runtime.calls.map((x) => x.name) };
+    }
     const engine = new RgbLibWeb({
       network: 'regtest',
       mnemonic: KEYS.mnemonic,

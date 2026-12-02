@@ -11,6 +11,8 @@
  *   boot({ raw: true }) allows raw(operation, params) — the operations of
  *   raw.mjs, which the public API does not have
  *   call(method, args)   — call a wallet method, or `carrier.method`
+ *   callStatic(method, args) — call a static RgbLibWeb method; after
+ *   boot({ capture: true }) its last argument gets the recording runtime
  *   failNextSign()       — the next signing throws, once
  *   get(property)        — read a wallet property ('capabilities')
  *
@@ -31,6 +33,8 @@ logger.setLevel(LogLevel.WARN);
 
 let wallet = null;
 let rawOperations = null;
+/** The recording runtime of a capture boot, for callStatic. */
+let staticRuntime = null;
 let captureLabel = 'unlabeled';
 const captured = [];
 const statusEl = document.getElementById('status');
@@ -106,6 +110,7 @@ window.harness = {
         runtime = recordingRuntime(rgbLibWasm, (r) =>
           captured.push({ label: captureLabel, ...r })
         );
+        staticRuntime = runtime;
       } else if (cfg.raw) {
         await initRgbLibWasm();
         const raw = rawAccess(rgbLibWasm);
@@ -175,6 +180,19 @@ window.harness = {
         throw new Error(`harness.call: ${method} is not a wallet method`);
       }
       return await fn.apply(target, dec(argsJson));
+    }),
+
+  callStatic: (method, argsJson) =>
+    run(async () => {
+      const fn = RgbLibWeb[method];
+      if (typeof fn !== 'function')
+        throw new Error(`harness.callStatic: ${method} is not a static method`);
+      const args = dec(argsJson);
+      if (staticRuntime) {
+        const last = args.length - 1;
+        args[last] = { ...(args[last] ?? {}), runtime: staticRuntime };
+      }
+      return await fn.apply(RgbLibWeb, args);
     }),
 
   raw: (operation, paramsJson) =>

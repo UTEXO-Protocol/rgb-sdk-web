@@ -30,10 +30,13 @@ export const FIXTURE_DIR = path.resolve(
 const PER_METHOD = 4;
 
 /**
- * Methods whose results may fail to encode, method → reason. Empty: every
+ * Methods whose results may fail to encode, method → reason. Any other
  * recorded value must be kept, or the capture fails.
  */
-const ALLOWED_SKIPS = {};
+const ALLOWED_SKIPS = {
+  getConsignment:
+    'raw consignment bytes; read only to feed inspectConsignment and validateConsignmentOffchain, whose results are kept',
+};
 
 /**
  * The shape of one value: every path with its kind, array and Map positions

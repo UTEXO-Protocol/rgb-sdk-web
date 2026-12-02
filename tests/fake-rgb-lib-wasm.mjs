@@ -17,7 +17,8 @@ const balance = (n = 10n) => ({ settled: n, future: n, spendable: n });
 
 /**
  * `overrides` replaces wallet methods by name, and the module's
- * `checkIndexerUrl` and `inspectConsignment`; `invoice` sets what
+ * `checkIndexerUrl`, `inspectConsignment` and `validateConsignmentOffchain`;
+ * `invoice` sets what
  * `WasmInvoice#invoiceData()` returns.
  */
 export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
@@ -25,6 +26,9 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     checkIndexerUrl = async () => 'Esplora',
     inspectConsignment = () => {
       throw new Error('inspectConsignment is not faked');
+    },
+    validateConsignmentOffchain = () => {
+      throw new Error('validateConsignmentOffchain is not faked');
     },
     ...overrides
   } = all;
@@ -291,6 +295,10 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     inspectConsignment: (bytes, bundleFilter) => {
       record('inspectConsignment', [bytes, bundleFilter]);
       return inspectConsignment(bytes, bundleFilter);
+    },
+    validateConsignmentOffchain: (bytes, txid, network) => {
+      record('validateConsignmentOffchain', [bytes, txid, network]);
+      return validateConsignmentOffchain(bytes, txid, network);
     },
   };
   return runtime;

@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.0-beta.18 (unreleased)
+
+### Changed
+
+- **Default VSS server**: UTEXO's dev server,
+  `https://dev.vss-server.mint.utexo.com/vss`, on every network with a
+  default, mainnet included, as on React Native. rgb-sdk-core's default
+  (`vss-server.utexo.com`) does not resolve, so automatic VSS backups failed
+  unless `vssUrl` was set. Exported as `DEFAULT_VSS_SERVER_URL`. Regtest and
+  signet_custom are still off without `vssUrl` or `vss`. The store does not
+  change, so a wallet that set `vssUrl` to this server keeps its backup.
+
+### Added
+
+- **`RgbLibWeb.inspectConsignment(consignment, options?)`** and
+  **`RgbLibWeb.validateConsignmentOffchain(consignment, { txid, network })`**,
+  static, over the rgb-lib-wasm functions of the same names. They need no
+  wallet, keys or network and take the bytes or the base64 string
+  `getConsignment()` returns. Inspection reads the asset, the genesis and the
+  selected bundles (`'terminals'` by default, `'all'` or `{ witness }`); it
+  does not validate. Offchain validation uses the bundled witnesses: it does
+  not show that the transaction is confirmed, does not check that the
+  consignment proves `txid`, and gives `external_anchors` for a BFA history
+  with a mint. An invalid consignment resolves with `valid: false`. 64-bit
+  integers are decimal strings.
+
 ## 1.0.0-beta.17 (unreleased)
 
 Needs `@utexo/rgb-sdk-core` 1.0.0-beta.12.

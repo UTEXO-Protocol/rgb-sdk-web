@@ -8,7 +8,6 @@
 import {
   DEFAULT_INDEXER_URLS as CORE_DEFAULT_INDEXER_URLS,
   DEFAULT_TRANSPORT_ENDPOINTS as CORE_DEFAULT_TRANSPORT_ENDPOINTS,
-  DEFAULT_VSS_SERVER_URL,
 } from '@utexo/rgb-sdk-core';
 import type {
   DefaultEndpointNetwork,
@@ -57,9 +56,10 @@ export interface RgbLibWebOptions {
    */
   wasmUrl?: string | URL;
   /**
-   * VSS (cloud) backup server. Default: the UTEXO server
-   * (`DEFAULT_VSS_SERVER_URL`), except on regtest and
-   * signet_custom, where VSS is off unless this or `vss` is set; `null` turns VSS off. The identity is derived
+   * VSS (cloud) backup server. Default: UTEXO's dev server
+   * (`DEFAULT_VSS_SERVER_URL`), mainnet included, until there is a production
+   * one; do not keep your only backup there. On regtest and signet_custom VSS
+   * is off unless this or `vss` is set; `null` turns VSS off. The identity is derived
    * from the mnemonic on `init()`, as on the RLN web wallet: store
    * `wallet_<masterFingerprint>`, signing key from the mnemonic. A watch-only
    * wallet has no mnemonic, so it gets VSS only with `vss`.
@@ -224,7 +224,7 @@ export function splitWalletParams(params: RgbLibWebParams): {
   };
 }
 
-const NETWORKS: readonly string[] = [
+export const NETWORKS: readonly string[] = [
   'mainnet',
   'testnet',
   'testnet4',
@@ -299,6 +299,14 @@ export function validateWalletParams(params: RgbLibWebParams) {
   resolveVss(params);
 }
 
+/**
+ * Default VSS server, instead of rgb-sdk-core's, which does not resolve. It is
+ * UTEXO's dev server on every network with a default, mainnet included, until
+ * there is a production one (as on React Native).
+ */
+export const DEFAULT_VSS_SERVER_URL =
+  'https://dev.vss-server.mint.utexo.com/vss';
+
 /** How the wallet gets its VSS identity; resolved once, before init(). */
 export type VssSetting =
   /** `reason` goes into the error of a VSS call on a wallet with VSS off. */
@@ -342,7 +350,7 @@ export function resolveVss(params: RgbLibWebOptions): VssSetting {
   }
   if (vssUrl === null) return { kind: 'off', reason: 'vssUrl: null' };
   if (vssUrl === undefined)
-    // A regtest or custom signet wallet would upload to the production
+    // A regtest or custom signet wallet would upload to the shared default
     // server: off unless the app names a server.
     return params.network === 'regtest' || params.network === 'signet_custom'
       ? { kind: 'off', reason: `${params.network} without vssUrl` }

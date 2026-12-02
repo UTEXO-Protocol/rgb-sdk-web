@@ -19,9 +19,32 @@ export type {
 } from './rgb-lib-web.js';
 export { generateKeys } from '@utexo/rgb-sdk-core';
 export type { GeneratedKeys } from '@utexo/rgb-sdk-core';
+export type {
+  ConsignmentBridgeLocation,
+  ConsignmentBundleFilter,
+  ConsignmentData,
+  ConsignmentEvmContract,
+  ConsignmentGenesis,
+  ConsignmentInput,
+  ConsignmentInspection,
+  ConsignmentOpout,
+  ConsignmentOperation,
+  ConsignmentOutput,
+  ConsignmentRejectList,
+  ConsignmentTaggedValue,
+  ConsignmentTransition,
+  ConsignmentValidation,
+  ConsignmentWitness,
+  InspectConsignmentOptions,
+  RgbLibWebRuntimeOptions,
+  ValidateConsignmentOffchainParams,
+} from './consignment.js';
 export { RgbLibWebError } from './errors.js';
 export type { RgbLibWebErrorCode } from './errors.js';
-export { DEFAULT_EVM_MINT_LOCK_BLOCKS } from './config.js';
+export {
+  DEFAULT_EVM_MINT_LOCK_BLOCKS,
+  DEFAULT_VSS_SERVER_URL,
+} from './config.js';
 export type {
   RgbLibWebConfig,
   RgbLibWebIndexer,

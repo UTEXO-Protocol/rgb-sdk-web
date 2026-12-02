@@ -73,6 +73,28 @@ export async function wcall(page, method, ...args) {
   return unwrap(res, method);
 }
 
+/** Calls a static RgbLibWeb method in the page; arguments as for wcall. */
+export async function scall(page, method, ...args) {
+  const res = await page.evaluate(
+    ([m, a]) => window.harness.callStatic(m, a),
+    [method, JSON.stringify(args)]
+  );
+  return unwrap(res, method);
+}
+
+/** The same, expecting a rejection; returns the PageError. */
+export async function scallError(page, method, ...args) {
+  try {
+    const value = await scall(page, method, ...args);
+    throw new Error(
+      `${method} resolved, expected a rejection: ${JSON.stringify(value)}`
+    );
+  } catch (e) {
+    if (e instanceof PageError) return e;
+    throw e;
+  }
+}
+
 /** Runs an operation of harness/raw.mjs; needs `bootWallet(page, { raw: true })`. */
 export async function rawCall(page, operation, params) {
   const res = await page.evaluate(

@@ -5,13 +5,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_VSS_SERVER_URL,
+  DEFAULT_VSS_SERVER_URL as CORE_DEFAULT_VSS_SERVER_URL,
   deriveVssSigningKeyFromMnemonic,
   getBackupStoreId,
   isEngineError,
   logger,
 } from '@utexo/rgb-sdk-core';
-import { RgbLibWeb } from '../../dist/index.mjs';
+import { DEFAULT_VSS_SERVER_URL, RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
 
 const ONLINE = {
@@ -74,6 +74,14 @@ async function rejects(promise, code) {
 }
 
 describe('VSS identity on init()', () => {
+  it("defaults to UTEXO's dev server, not core's", () => {
+    assert.equal(
+      DEFAULT_VSS_SERVER_URL,
+      'https://dev.vss-server.mint.utexo.com/vss'
+    );
+    assert.notEqual(DEFAULT_VSS_SERVER_URL, CORE_DEFAULT_VSS_SERVER_URL);
+  });
+
   it('derives it from the mnemonic, with the default server off regtest', async () => {
     const { args, names } = await ready({
       params: { network: 'testnet', vssUrl: undefined },

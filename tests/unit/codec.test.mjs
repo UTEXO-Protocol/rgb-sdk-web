@@ -66,6 +66,8 @@ const PROJECT = {
   getFeeEstimation: (c, v) => c.publicFeeEstimate(c.decodeFeeEstimate(v)),
   checkIndexerUrl: (c, v) => c.decodeIndexerProtocol(v),
   getAssetMetadata: (c, v) => c.decodeAssetMetadata(v),
+  inspectConsignment: (c, v) => c.decodeConsignmentInspection(v),
+  validateConsignmentOffchain: (c, v) => c.decodeConsignmentValidation(v),
 };
 /** Scalar results the codec does not decode: a string, a count, a flag. */
 const SCALARS = new Set([

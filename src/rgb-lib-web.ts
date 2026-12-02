@@ -4,8 +4,10 @@
 // (IndexerCheckApi) and the backup extensions (BackupExportApi,
 // BackupRestoreApi, VssBackupApi, VssRestoreApi, VssBackupInfoApi). Each method passes through `backend.guarded()`
 // (synchronous argument errors become rejected Promises) to RgbLibWebBackend;
-// no wallet logic here.
-// Called by: apps and the UTEXOWallet facade. Depends on: `backend.ts`, `config.ts`.
+// no wallet logic here. The static `inspectConsignment()` and
+// `validateConsignmentOffchain()` need no wallet (`consignment.ts`).
+// Called by: apps and the UTEXOWallet facade. Depends on: `backend.ts`,
+// `config.ts`, `consignment.ts`.
 
 import type {
   AssetMetadata,
@@ -42,6 +44,15 @@ import type {
   VssRestoreApi,
 } from '@utexo/rgb-sdk-core';
 import { RgbLibWebBackend } from './backend.js';
+import * as consignments from './consignment.js';
+import type {
+  ConsignmentData,
+  ConsignmentInspection,
+  ConsignmentValidation,
+  InspectConsignmentOptions,
+  RgbLibWebRuntimeOptions,
+  ValidateConsignmentOffchainParams,
+} from './consignment.js';
 import type { RgbLibWebCallOptions } from './backend.js';
 import { splitConfig } from './config.js';
 import type { RgbLibWebConfig, RgbLibWebUnlockParams } from './config.js';
@@ -85,7 +96,9 @@ export interface RgbLibWebBeginEndFlows
  * (`ConsignmentApi`), `checkIndexerUrl()` and the backup
  * extensions (ADR-0003):
  * `exportBackup()`, `restoreBackup()` (bytes) and `backupToVss()`,
- * `restoreFromVss()`, `getVssBackupInfo()` (VSS).
+ * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Two static methods need
+ * no wallet: `RgbLibWeb.inspectConsignment()` and
+ * `RgbLibWeb.validateConsignmentOffchain()`.
  *
  * ```ts
  * import { RgbLibWeb, generateKeys } from '@utexo/rgb-sdk-web';
@@ -149,6 +162,37 @@ export class RgbLibWeb
   /** Prepare, approve and submit as separate steps. */
   readonly beginEnd: RgbLibWebBeginEndFlows;
   private readonly backend: RgbLibWebBackend;
+
+  /**
+   * What a consignment holds: the asset, its genesis, and the transitions of
+   * the selected bundles (default: the terminal ones). Takes the bytes or the
+   * base64 string `getConsignment()` returns. Needs no wallet and no network.
+   * It does not validate the consignment, and it does not mean the witness
+   * transactions are broadcast.
+   */
+  static inspectConsignment(
+    consignment: ConsignmentData,
+    options?: InspectConsignmentOptions & RgbLibWebRuntimeOptions
+  ): Promise<ConsignmentInspection> {
+    return consignments.inspectConsignment(consignment, options);
+  }
+
+  /**
+   * Validates a consignment with the witnesses it bundles, before or after
+   * the witness transaction `txid` is broadcast. Needs no wallet, indexer or
+   * network, so it does not show that the transaction is (or will be)
+   * confirmed, and a BFA history with a mint is `external_anchors` (mints are
+   * checked only online). `valid: true` does not show that the consignment
+   * proves `txid`: compare `txid` with the witnesses of
+   * `inspectConsignment()`. An invalid consignment resolves with
+   * `valid: false`; bad arguments reject.
+   */
+  static validateConsignmentOffchain(
+    consignment: ConsignmentData,
+    params: ValidateConsignmentOffchainParams & RgbLibWebRuntimeOptions
+  ): Promise<ConsignmentValidation> {
+    return consignments.validateConsignmentOffchain(consignment, params);
+  }
 
   /**
    * Constructs and opens the wallet: `new RgbLibWeb(config)`, then `init()`.

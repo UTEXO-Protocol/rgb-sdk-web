@@ -415,7 +415,7 @@ describe('RgbLibWeb.restoreBackup(): VSS state', () => {
 
   it('is written with VSS off too, so a later VSS config starts from it', async () => {
     const { config } = setup();
-    await restore(config());
+    await restore(config({ dataDir: ':memory:/' }));
     assert.equal(JSON.parse(idb.store(VSS_STATE).get(stateKey)).pending, true);
   });
 
@@ -526,6 +526,30 @@ describe(
   'RgbLibWeb.restoreBackup(): Web Lock',
   { skip: !realLocks && 'no Web Locks API' },
   () => {
+    it('locks the same snapshot across directory aliases and networks', async () => {
+      navigator.locks = realLocks;
+      try {
+        const { config, snapshots } = setup();
+        const open = await RgbLibWeb.create(config({ dataDir: 'app' }));
+        try {
+          for (const extra of [
+            { dataDir: 'app/' },
+            { dataDir: 'app', network: 'testnet' },
+          ]) {
+            await rejects(
+              restore(config(extra), { overwrite: true }),
+              'WALLET_STORAGE_IN_USE'
+            );
+          }
+          assert.equal(snapshots().size, 0);
+        } finally {
+          await open.destroy();
+        }
+      } finally {
+        navigator.locks = undefined;
+      }
+    });
+
     it('an open wallet is WALLET_STORAGE_IN_USE and nothing is written; after destroy() it restores', async () => {
       navigator.locks = realLocks;
       try {

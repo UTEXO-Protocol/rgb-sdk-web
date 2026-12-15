@@ -28,8 +28,8 @@ export type RgbLibWebWitnessVersion = 'taproot' | 'segwit-v0';
 export interface RgbLibWebOptions {
   network: Network;
   /**
-   * Prefix of the IndexedDB key; the wallet stores its state under
-   * `<dataDir>/<masterFingerprint>/<network>`. Default `':memory:'`, which is
+   * The IndexedDB snapshot key is `<dataDir>/<masterFingerprint>`.
+   * Use separate directories for different networks. Default `':memory:'`, which is
    * only a prefix here: the state is still saved to IndexedDB and restored
    * on the next `init()` with the same keys.
    */

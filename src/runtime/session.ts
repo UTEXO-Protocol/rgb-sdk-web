@@ -19,6 +19,7 @@ import type {
 import { record, str } from './codec.js';
 import { RgbLibWebError } from '../errors.js';
 import type { RgbLibWebPublicKeys } from '../keys.js';
+import { snapshotKey } from './snapshots.js';
 import { acquireWalletLock, walletLockName } from './lock.js';
 import type { WalletLease } from './lock.js';
 import type { RgbLibWasmRuntime, RgbLibWasmWallet } from './types.js';
@@ -98,8 +99,7 @@ export interface SessionOptions {
  *   or the given public keys of a watch-only wallet;
  * - `dataDir` and `keys.masterFingerprint`: rgb-lib-wasm keeps the snapshot
  *   under `<dataDir>/<masterFingerprint>`;
- * - `lockName`, `stateKey`: the Web Lock and the SDK's own per-wallet state
- *   (`vss-state.ts`), keyed `<dataDir>/<fingerprint>/<network>`.
+ * - The Web Lock protects the snapshot. Only the SDK state adds the network.
  */
 export interface WalletProfile {
   readonly keys: RgbLibWebPublicKeys;
@@ -151,15 +151,18 @@ export function walletProfile(
       'INVALID_CONFIG',
       'A mnemonic or public keys are required'
     );
-  const fingerprint = keys.masterFingerprint.toLowerCase();
+  const snapshot = snapshotKey(
+    options.dataDir,
+    keys.masterFingerprint.toLowerCase()
+  );
   return {
     keys,
     dataDir: options.dataDir,
     wasmNetwork,
     bridgeNetwork,
     witnessVersion,
-    lockName: walletLockName(options.dataDir, fingerprint, bridgeNetwork),
-    stateKey: `${options.dataDir}/${fingerprint}/${bridgeNetwork}`,
+    lockName: walletLockName(snapshot),
+    stateKey: `${snapshot}/${bridgeNetwork}`,
   };
 }
 

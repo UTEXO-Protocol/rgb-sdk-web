@@ -472,7 +472,7 @@ each.
 
 `init()` takes a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API)
 on the wallet's IndexedDB state and keeps it until `destroy()`. Opening the
-same wallet (same keys, network and `dataDir`) again, in another tab or in the
+same snapshot (same fingerprint and `dataDir`, even across networks) in another tab or in the
 same page, rejects at once with `WALLET_STORAGE_IN_USE`, the code React Native
 gives for a wallet that is already open. Destroy it there first, or use another
 `dataDir`. Where the Web Locks API is missing, the wallet opens without the

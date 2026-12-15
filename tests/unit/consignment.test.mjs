@@ -8,7 +8,7 @@ import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { TXID, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
 import { sample } from '../fixtures/lib.mjs';
-import * as inspected from '../fixtures/rgb-lib-wasm-1.0.0-beta.7/inspectConsignment.mjs';
+import * as inspected from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/inspectConsignment.mjs';
 
 const INSPECTION = sample(inspected, 'receiver: received NIA consignment');
 const BYTES = new Uint8Array([1, 2, 3]);
@@ -118,7 +118,8 @@ describe('RgbLibWeb.inspectConsignment', () => {
 
   it('rejects an unknown close method as INVALID_NATIVE_RESPONSE', async () => {
     const value = structuredClone(INSPECTION);
-    value.witnesses[0].closeMethod = 'OpretFirst';
+    // The beta.7 spelling: beta.8 writes `OpretFirst`.
+    value.witnesses[0].closeMethod = 'opretFirst';
     const runtime = fake({ inspectConsignment: () => value });
     await rejects(inspect(BYTES, {}, runtime), 'INVALID_NATIVE_RESPONSE');
   });

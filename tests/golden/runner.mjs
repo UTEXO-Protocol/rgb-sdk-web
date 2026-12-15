@@ -13,12 +13,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
 import { copy } from '../fixtures/lib.mjs';
-import { adaptFixtures } from '../fixtures/beta8.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = path.resolve(
   here,
-  '../fixtures/rgb-lib-wasm-1.0.0-beta.7'
+  '../fixtures/rgb-lib-wasm-1.0.0-beta.8'
 );
 
 const ONLINE = {
@@ -29,12 +28,8 @@ const ASSET = 'rgb:golden';
 /** Consignment bytes for the static calls; the fake runtime ignores them. */
 const CONSIGNMENT = 'AQID';
 
-/**
- * Loads every fixture module of the directory, by file name. The beta.7
- * captures come in their beta.8 shapes (`tests/fixtures/beta8.mjs`) unless
- * `adapt` is false.
- */
-export async function loadFixtures(dir = FIXTURES, { adapt = true } = {}) {
+/** Loads every fixture module of the directory, by file name. */
+export async function loadFixtures(dir = FIXTURES) {
   const mods = {};
   for (const f of fs.readdirSync(dir).sort()) {
     if (f.endsWith('.mjs')) {
@@ -43,7 +38,7 @@ export async function loadFixtures(dir = FIXTURES, { adapt = true } = {}) {
       );
     }
   }
-  return adapt ? adaptFixtures(mods) : mods;
+  return mods;
 }
 
 const first = (mods, method) => mods[method]?.samples?.[0]?.value;
@@ -54,7 +49,7 @@ const first = (mods, method) => mods[method]?.samples?.[0]?.value;
  */
 function plan(mods) {
   const blankInvoice = mods.invoiceData.samples.find(
-    (s) => s.value.assetId === undefined && s.value.assignment === 'Any'
+    (s) => s.value.assetId == null && s.value.assignment === 'Any'
   )?.value;
   return {
     getAddress: { call: (e) => e.getAddress() },
@@ -137,8 +132,13 @@ function plan(mods) {
   };
 }
 
-/** Methods whose results only feed another method's case. */
+/**
+ * Methods without a case of their own: their results only feed another
+ * method's case, or are raw consignment bytes (`getConsignment`, read only
+ * to feed `inspectConsignment`).
+ */
 export const INPUT_ONLY = new Set([
+  'getConsignment',
   'createUtxosBegin',
   'sendBtcBegin',
   'inflateBegin',

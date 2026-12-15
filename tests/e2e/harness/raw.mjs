@@ -9,7 +9,7 @@ export function rawAccess(mod) {
 
   /** A `Recipient` from an invoice, as the engine's onchainSend builds it. */
   const recipient = (invoice) => {
-    const parsed = new mod.WasmInvoice(invoice);
+    const parsed = new mod.Invoice(invoice);
     const data = parsed.invoiceData();
     parsed.free();
     return {
@@ -25,16 +25,16 @@ export function rawAccess(mod) {
 
   return {
     runtime: {
-      WasmWallet: {
+      Wallet: {
         create: async (...args) => {
-          wallet = await mod.WasmWallet.create(...args);
+          wallet = await mod.Wallet.create(...args);
           const goOnline = wallet.goOnline.bind(wallet);
           wallet.goOnline = async (...params) =>
             (online = await goOnline(...params));
           return wallet;
         },
       },
-      WasmInvoice: mod.WasmInvoice,
+      Invoice: mod.Invoice,
       restoreKeys: mod.restoreKeys,
       checkIndexerUrl: mod.checkIndexerUrl,
     },

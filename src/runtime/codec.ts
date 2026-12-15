@@ -1555,10 +1555,10 @@ const TRANSITION_TYPES = [
   'TransferLink',
   'Propagate',
 ] as const;
-/** bp `CloseMethod`: serde writes it in camelCase; public in rgb-lib's spelling. */
+/** `CloseMethod`: rgb-lib-wasm 1.0.0-beta.8 writes rgb-lib's spelling. */
 const CLOSE_METHODS = {
-  opretFirst: 'OpretFirst',
-  tapretFirst: 'TapretFirst',
+  OpretFirst: 'OpretFirst',
+  TapretFirst: 'TapretFirst',
 } as const;
 const GLOBALS = [
   'IssuedSupply',

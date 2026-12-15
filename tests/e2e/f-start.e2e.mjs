@@ -109,7 +109,7 @@ test('F: the real runtime takes the derived VSS identity; an unreachable server 
   expect(error.operation).toBe('backupToVss');
   // The runtime reached the network: it took the derived identity.
   expect(error.code).toBe('NATIVE_ERROR');
-  expect(error.detail.message).toMatch(/^VSS error/);
+  expect(error.detail.message).toMatch(/^Backup store error/);
   const key = vssKeyOf(mnemonic);
   expect(JSON.stringify(error)).not.toContain(key);
   expect(error.message).not.toContain(key);
@@ -130,7 +130,7 @@ test('F: restoreFromVss runs only before the first connection; an unreachable se
   const failed = await wcallError(page, 'restoreFromVss');
   expect(failed.operation).toBe('restoreFromVss');
   expect(failed.code).toBe('NATIVE_ERROR');
-  expect(failed.detail.message).toMatch(/^VSS error/);
+  expect(failed.detail.message).toMatch(/^Backup store error/);
   expect(JSON.stringify(failed)).not.toContain(key);
   // The failed restore changed nothing: the wallet still opens and connects.
   expect((await wcall(page, 'getAddress')).startsWith('bcrt1p')).toBe(true);

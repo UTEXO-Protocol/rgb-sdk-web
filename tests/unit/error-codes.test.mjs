@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
-import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.7/errors.mjs';
+import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/errors.mjs';
 import {
   meta,
   texts,
@@ -122,6 +122,7 @@ describe('rgb-lib-wasm beta.8 error texts', () => {
       'Asset with id rgb:unknown-asset not found': 'ASSET_NOT_FOUND',
       'Address error: base58 error': 'INVALID_PARAMS',
       'Invalid consignment': 'INVALID_PARAMS',
+      'Cannot estimate fees': 'NATIVE_ERROR',
     };
     for (const s of captured) {
       assert.ok(s.error in expected, `classify the captured "${s.error}"`);

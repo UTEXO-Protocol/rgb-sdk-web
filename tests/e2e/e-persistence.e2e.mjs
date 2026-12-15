@@ -2,16 +2,11 @@
  * Scenario E — persistence in the browser: the wallet state lives in
  * IndexedDB under (dataDir, fingerprint, network). Reopening the same wallet
  * in the same browser profile sees its assets and UTXOs; the same mnemonic in
- * an empty profile does not, until it restores a byte backup
- * (`exportBackup()` / `restoreBackup()`, ADR-0003 B3).
+ * an empty profile does not. `exportBackup()` works; `restoreBackup()` from
+ * bytes is UNSUPPORTED_CAPABILITY on rgb-lib-wasm 1.0.0-beta.8 (ADR-0003 B3).
  */
 import { test, expect } from '@playwright/test';
 import { report } from '@utexo/rgb-sdk-core/conformance';
-import {
-  RESTORE_UTXOS,
-  checkAfterRestore,
-  prepareRestoreCheck,
-} from './after-restore.mjs';
 import {
   bootWallet,
   fundAndCreateUtxos,
@@ -19,7 +14,6 @@ import {
   wcallError,
   wirePageLogging,
 } from './client.mjs';
-import { STAND } from './stand.mjs';
 
 test('E: state survives destroy and a page reload; an empty profile starts empty', async ({
   browser,
@@ -76,36 +70,34 @@ test('E: state survives destroy and a page reload; an empty profile starts empty
   }
 });
 
-test('E: a byte backup restores the wallet into an empty profile, and it works', async ({
+test('E: a byte backup is exported; restoreBackup() is UNSUPPORTED_CAPABILITY on rgb-lib-wasm 1.0.0-beta.8', async ({
   browser,
 }) => {
-  test.setTimeout(600_000);
   const ctx = await browser.newContext();
   const fresh = await browser.newContext();
   try {
     const page = await ctx.newPage();
     wirePageLogging(page);
     const boot = await bootWallet(page);
-    await fundAndCreateUtxos(page, RESTORE_UTXOS);
+    await fundAndCreateUtxos(page, 1);
     const { assetId } = await wcall(page, 'issueAssetNia', {
       ticker: 'E2EB',
       name: 'E2E Backup',
       precision: 0,
       amounts: [77],
     });
-    const check = await prepareRestoreCheck(page, assetId);
-    const before = {
-      assets: (await wcall(page, 'listAssets')).nia.map((a) => a.assetId),
-      balance: await wcall(page, 'getAssetBalance', assetId),
-      btc: await wcall(page, 'getBtcBalance', { skipSync: true }),
-      unspents: (await wcall(page, 'listUnspents', { skipSync: true })).length,
-      transfers: (await wcall(page, 'listTransfers', assetId)).length,
-    };
     const backup = await wcall(page, 'exportBackup', { password: 'e2e-pw' });
     expect(backup.$bytes.length).toBeGreaterThan(0);
+    // With local data the restore is refused before anything else.
+    const local = await wcallError(page, 'restoreBackup', {
+      bytes: backup,
+      password: 'e2e-pw',
+    });
+    expect(local.code).toBe('WALLET_INVALID_STATE');
     await wcall(page, 'destroy');
 
-    // Empty profile, same mnemonic: restore before the first connection.
+    // Empty profile, same mnemonic: the engine cannot restore bytes, since
+    // rgb-lib-wasm 1.0.0-beta.8 removed the restore into an open wallet.
     const other = await fresh.newPage();
     wirePageLogging(other);
     await bootWallet(other, {
@@ -113,61 +105,23 @@ test('E: a byte backup restores the wallet into an empty profile, and it works',
       dataDir: boot.dataDir,
       unlock: false,
     });
-    const wrong = await wcallError(other, 'restoreBackup', {
-      bytes: backup,
-      password: 'not-it',
-    });
-    expect(wrong.code).toBe('NATIVE_ERROR');
-    expect(JSON.stringify(wrong)).not.toContain('not-it');
-    const broken = await wcallError(other, 'restoreBackup', {
-      bytes: { $bytes: [1, 2, 3] },
-      password: 'e2e-pw',
-    });
-    expect(broken.code).toBe('INVALID_PARAMS');
-    // The failed attempts changed nothing: the wallet is still empty.
-    expect((await wcall(other, 'listAssets')).nia.length).toBe(0);
-
-    await wcall(other, 'restoreBackup', { bytes: backup, password: 'e2e-pw' });
-    const after = {
-      assets: (await wcall(other, 'listAssets')).nia.map((a) => a.assetId),
-      balance: await wcall(other, 'getAssetBalance', assetId),
-      btc: await wcall(other, 'getBtcBalance', { skipSync: true }),
-      unspents: (await wcall(other, 'listUnspents', { skipSync: true })).length,
-      transfers: (await wcall(other, 'listTransfers', assetId)).length,
-    };
-    report('restored from bytes', after);
-    expect(after).toEqual(before);
-    // Now it has local data: a second restore needs overwrite.
-    const again = await wcallError(other, 'restoreBackup', {
+    const refused = await wcallError(other, 'restoreBackup', {
       bytes: backup,
       password: 'e2e-pw',
     });
-    expect(again.code).toBe('WALLET_INVALID_STATE');
-    await wcall(other, 'destroy');
-
-    // The restore was saved: a reload of the new profile still has it.
-    await other.reload();
-    await bootWallet(other, {
-      mnemonic: boot.mnemonic,
-      dataDir: boot.dataDir,
-      unlock: false,
-    });
-    expect((await wcall(other, 'getAssetBalance', assetId)).settled).toBe(77);
-    // After the connection the restore window is closed.
-    await wcall(other, 'unlock', {
-      indexerUrl: STAND.indexerUrl,
-      proxyEndpoint: STAND.proxyEndpoint,
-    });
-    expect((await wcall(other, 'getAssetBalance', assetId)).settled).toBe(77);
-    const late = await wcallError(other, 'restoreBackup', {
-      bytes: backup,
+    report('restoreBackup from bytes', refused);
+    expect(refused.code).toBe('UNSUPPORTED_CAPABILITY');
+    expect(JSON.stringify(refused)).not.toContain('e2e-pw');
+    // Argument checks still run first.
+    const empty = await wcallError(other, 'restoreBackup', {
+      bytes: { $bytes: [] },
       password: 'e2e-pw',
-      overwrite: true,
     });
-    expect(late.code).toBe('WALLET_INVALID_STATE');
-
-    const { mnemonic, dataDir } = boot;
-    await checkAfterRestore(browser, other, { mnemonic, dataDir }, check);
+    expect(empty.code).toBe('INVALID_CONFIG');
+    // Nothing changed: the wallet is still empty.
+    expect(
+      (await wcall(other, 'listAssets')).nia.map((x) => x.assetId)
+    ).not.toContain(assetId);
     await wcall(other, 'destroy');
   } finally {
     await ctx.close();

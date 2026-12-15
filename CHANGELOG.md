@@ -11,6 +11,9 @@
   wallet, and removed the offchain validator. `listTransfers()` no longer
   has `consignmentPath`. A custom `runtime` must have `Wallet` and `Invoice`
   (was `WasmWallet` and `WasmInvoice`).
+  `inspectConsignment()` reads beta.8's close method spelling
+  (`OpretFirst`, `TapretFirst`); without it every real consignment was
+  rejected with `INVALID_NATIVE_RESPONSE`.
 
 - **Earlier wallets and backups are not read.** rgb-lib-wasm 1.0.0-beta.8
   cannot read a wallet or backup written by beta.7, and VSS backups made

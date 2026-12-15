@@ -1379,7 +1379,7 @@ export const restoreBackup = {
     await refuseLocalData(s, prepared.overwrite, 'restoreBackup');
     throw unsupported(
       'restoreBackup',
-      'rgb-lib-wasm 1.0.0-beta.8 restores a backup file only into a data directory without this wallet; use restoreFromVss()'
+      'rgb-lib-wasm 1.0.0-beta.8 restores a backup file only before the wallet is opened; use RgbLibWeb.restoreBackup({ bytes, password }, config) before RgbLibWeb.create(config), or restoreFromVss()'
     );
   },
 };

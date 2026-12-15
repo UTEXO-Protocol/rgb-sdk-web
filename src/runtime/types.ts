@@ -23,7 +23,28 @@ export interface RgbLibWasmRuntime {
      * `SinglesigKeys`.
      */
     create(walletData: unknown, keys: unknown): Promise<RgbLibWasmWallet>;
+    /**
+     * Opens the saved wallet under `<dataDir>/<masterFingerprint>` with its
+     * saved settings; a null `mnemonic` opens it watch-only. Rejects with
+     * `InexistentWalletManifest` when there is none. Used by
+     * `RgbLibWeb.restoreBackup()` only.
+     */
+    load?(
+      dataDir: string,
+      masterFingerprint: string,
+      mnemonic: string | null
+    ): Promise<RgbLibWasmWallet>;
   };
+  /**
+   * Restores an `exportBackup()` file into `<dataDir>/<its fingerprint>`;
+   * rejects with `WalletDirAlreadyExists` when that key holds a snapshot.
+   * Used by `RgbLibWeb.restoreBackup()` only.
+   */
+  restoreBackup?(
+    backupBytes: Uint8Array,
+    password: string,
+    dataDir: string
+  ): Promise<void>;
   readonly Invoice: new (invoice: string) => RgbLibWasmInvoice;
   /** `witnessVersion` is `Taproot` or `SegWitV0`. */
   restoreKeys(
@@ -61,6 +82,10 @@ type Signal = AbortSignal | null | undefined;
 export interface RgbLibWasmWallet {
   free(): void;
   flush(): Promise<void>;
+  /** The saved `WalletData` (`bitcoinNetwork`, …). */
+  getWalletData(): unknown;
+  /** The `SinglesigKeys` (xpubs, fingerprint, `witnessVersion`). */
+  getKeys(): unknown;
   goOnline(onlineOptions: unknown, signal?: Signal): Promise<unknown>;
   /** One keychain: `{ keychain: "Colored" | { Vanilla: { lookback } }, strategy }`. */
   sync(online: unknown, options: unknown, signal?: Signal): Promise<void>;

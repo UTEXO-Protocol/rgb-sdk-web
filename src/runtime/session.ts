@@ -89,6 +89,80 @@ export interface SessionOptions {
   allowRecklessSchemas: boolean;
 }
 
+/**
+ * Where and as what a wallet lives, shared by `WasmSession.open()` and the
+ * file restore (`RgbLibWeb.restoreBackup()`), so a restore writes exactly
+ * where `create()` looks:
+ *
+ * - `keys`: derived from the mnemonic (given public keys must match them),
+ *   or the given public keys of a watch-only wallet;
+ * - `dataDir` and `keys.masterFingerprint`: rgb-lib-wasm keeps the snapshot
+ *   under `<dataDir>/<masterFingerprint>`;
+ * - `lockName`, `stateKey`: the Web Lock and the SDK's own per-wallet state
+ *   (`vss-state.ts`), keyed `<dataDir>/<fingerprint>/<network>`.
+ */
+export interface WalletProfile {
+  readonly keys: RgbLibWebPublicKeys;
+  readonly dataDir: string;
+  readonly wasmNetwork: string;
+  readonly bridgeNetwork: string;
+  /** rgb-lib's name: `Taproot` or `SegWitV0`. */
+  readonly witnessVersion: string;
+  readonly lockName: string;
+  readonly stateKey: string;
+}
+
+export function walletProfile(
+  runtime: RgbLibWasmRuntime,
+  options: SessionOptions,
+  mnemonic: string | null,
+  given: Readonly<RgbLibWebPublicKeys> | undefined
+): WalletProfile {
+  const bridgeNetwork = BRIDGE_NETWORKS[options.network];
+  const wasmNetwork = WASM_NETWORKS[options.network];
+  const witnessVersion = WITNESS_VERSIONS[options.witnessVersion];
+  let keys: RgbLibWebPublicKeys | undefined;
+  if (mnemonic !== null) {
+    const derived = record(
+      runtime.restoreKeys(wasmNetwork, mnemonic, witnessVersion),
+      'keys'
+    );
+    keys = {
+      accountXpubVanilla: str(derived.accountXpubVanilla, 'vanilla xpub'),
+      accountXpubColored: str(derived.accountXpubColored, 'colored xpub'),
+      masterFingerprint: str(derived.masterFingerprint, 'fingerprint'),
+    };
+    if (
+      given &&
+      (given.accountXpubVanilla !== keys.accountXpubVanilla ||
+        given.accountXpubColored !== keys.accountXpubColored ||
+        given.masterFingerprint.toLowerCase() !==
+          keys.masterFingerprint.toLowerCase())
+    )
+      throw new RgbLibWebError(
+        'INVALID_CONFIG',
+        'The public keys do not match the mnemonic'
+      );
+  } else {
+    keys = given ? { ...given } : undefined;
+  }
+  if (!keys)
+    throw new RgbLibWebError(
+      'INVALID_CONFIG',
+      'A mnemonic or public keys are required'
+    );
+  const fingerprint = keys.masterFingerprint.toLowerCase();
+  return {
+    keys,
+    dataDir: options.dataDir,
+    wasmNetwork,
+    bridgeNetwork,
+    witnessVersion,
+    lockName: walletLockName(options.dataDir, fingerprint, bridgeNetwork),
+    stateKey: `${options.dataDir}/${fingerprint}/${bridgeNetwork}`,
+  };
+}
+
 // ── session ─────────────────────────────────────────────────────────────────
 
 export class WasmSession {
@@ -111,7 +185,9 @@ export class WasmSession {
     /** Names the VSS store (`wallet_<masterFingerprint>_…`). */
     readonly masterFingerprint: string,
     /** The Web Lock on this wallet's snapshot; released on close. */
-    private readonly release: WalletLease
+    private readonly release: WalletLease,
+    /** Key of the SDK's own state of this wallet (`WalletProfile.stateKey`). */
+    readonly stateKey: string
   ) {}
 
   /**
@@ -126,39 +202,8 @@ export class WasmSession {
     mnemonic: string | null,
     given: Readonly<RgbLibWebPublicKeys> | undefined
   ): Promise<WasmSession> {
-    const bridgeNetwork = BRIDGE_NETWORKS[options.network];
-    const wasmNetwork = WASM_NETWORKS[options.network];
-    const witnessVersion = WITNESS_VERSIONS[options.witnessVersion];
-    let keys: RgbLibWebPublicKeys | undefined;
-    if (mnemonic !== null) {
-      const derived = record(
-        runtime.restoreKeys(wasmNetwork, mnemonic, witnessVersion),
-        'keys'
-      );
-      keys = {
-        accountXpubVanilla: str(derived.accountXpubVanilla, 'vanilla xpub'),
-        accountXpubColored: str(derived.accountXpubColored, 'colored xpub'),
-        masterFingerprint: str(derived.masterFingerprint, 'fingerprint'),
-      };
-      if (
-        given &&
-        (given.accountXpubVanilla !== keys.accountXpubVanilla ||
-          given.accountXpubColored !== keys.accountXpubColored ||
-          given.masterFingerprint.toLowerCase() !==
-            keys.masterFingerprint.toLowerCase())
-      )
-        throw new RgbLibWebError(
-          'INVALID_CONFIG',
-          'The public keys do not match the mnemonic'
-        );
-    } else {
-      keys = given ? { ...given } : undefined;
-    }
-    if (!keys)
-      throw new RgbLibWebError(
-        'INVALID_CONFIG',
-        'A mnemonic or public keys are required'
-      );
+    const profile = walletProfile(runtime, options, mnemonic, given);
+    const { keys, wasmNetwork, witnessVersion, bridgeNetwork } = profile;
     // The same ID as the React Native engine for the same keys and network.
     const id = bytesToHex(
       sha256(
@@ -167,9 +212,7 @@ export class WasmSession {
         )
       )
     );
-    const release = await acquireWalletLock(
-      walletLockName(options.dataDir, keys.masterFingerprint, bridgeNetwork)
-    );
+    const release = await acquireWalletLock(profile.lockName);
     let wallet: RgbLibWasmWallet;
     try {
       // No address reuse: its flags stay at their default, off.
@@ -203,7 +246,8 @@ export class WasmSession {
       wasmNetwork,
       { id, network: bridgeNetwork },
       keys.masterFingerprint,
-      release
+      release,
+      profile.stateKey
     );
   }
 

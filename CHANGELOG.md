@@ -5,10 +5,12 @@
 ### Breaking
 
 - **Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.8** (was 1.0.0-beta.7).
-  `restoreBackup()` (file bytes) and `RgbLibWeb.validateConsignmentOffchain()`
-  now reject with `UNSUPPORTED_CAPABILITY` after their argument checks:
-  beta.8 restores a backup file only into a data directory without the
-  wallet, and removed the offchain validator. `listTransfers()` no longer
+  The instance `restoreBackup()` (file bytes) and
+  `RgbLibWeb.validateConsignmentOffchain()` now reject with
+  `UNSUPPORTED_CAPABILITY` after their argument checks: beta.8 restores a
+  backup file only into a data directory without the wallet (use the new
+  static `RgbLibWeb.restoreBackup()` before `create()`), and removed the
+  offchain validator. `listTransfers()` no longer
   has `consignmentPath`. A custom `runtime` must have `Wallet` and `Invoice`
   (was `WasmWallet` and `WasmInvoice`).
   `inspectConsignment()` reads beta.8's close method spelling
@@ -52,6 +54,21 @@
 
 ### Added
 
+- **`RgbLibWeb.restoreBackup({ bytes, password, overwrite? }, config)`**:
+  restores an `exportBackup()` file before the wallet is opened, where
+  `RgbLibWeb.create(config)` then opens it (the same data directory,
+  fingerprint and network). The backup must belong to the config (master
+  fingerprint, network, witness version and account keys), else
+  `INVALID_PARAMS` and nothing is written. A wallet already saved there is
+  `WALLET_INVALID_STATE` unless `overwrite: true`, which replaces it in one
+  IndexedDB write; a wallet open in a tab is `WALLET_STORAGE_IN_USE`. A
+  wrong password and a damaged file, or one made with rgb-lib-wasm
+  1.0.0-beta.7 or older, are `INVALID_PARAMS`. The restored wallet knows no
+  VSS version: an upload is due and conflicts with a server copy until
+  `restoreFromVss()`, so a file never replaces a newer cloud backup. Without
+  IndexedDB it is `UNSUPPORTED_CAPABILITY`. New type:
+  `RgbLibWebRestoreBackupParams`. The instance `restoreBackup()` still
+  rejects with `UNSUPPORTED_CAPABILITY`; its message points to it.
 - **`RgbLibWeb.validateConsignment(consignment, params)`**: rgb-lib-wasm
   1.0.0-beta.8's validation, without a wallet. It checks the RGB rules,
   resolves the witnesses through an Esplora indexer (`indexerUrl`, default

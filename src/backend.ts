@@ -86,11 +86,14 @@ import {
 } from './errors.js';
 import { readMnemonic, resolveKeys } from './keys.js';
 import type { ResolvedKeys, RgbLibWebKeys } from './keys.js';
+import { restoreFromFile } from './file-restore.js';
+import type { PreparedFileRestore } from './file-restore.js';
 import * as ops from './operations.js';
 import { skipSyncOf, syncs } from './operations.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
-import { WasmSession } from './runtime/session.js';
+import { WasmSession, walletProfile } from './runtime/session.js';
+import type { SessionOptions } from './runtime/session.js';
 
 /**
  * Options of the calls the runtime can stop. Only this engine has them: on
@@ -604,6 +607,17 @@ export class RgbLibWebBackend {
     return this.publicly('init', this.track(this.open()));
   }
 
+  /** The wallet's settings with their defaults: what `init()` opens. */
+  private sessionOptions(): SessionOptions {
+    return {
+      network: this.params.network,
+      dataDir: this.params.dataDir ?? ':memory:',
+      witnessVersion: this.params.witnessVersion ?? 'taproot',
+      maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
+      allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
+    };
+  }
+
   private open(): Promise<void> {
     if (this.opening) return this.opening;
     if (this.session) return Promise.resolve();
@@ -618,13 +632,7 @@ export class RgbLibWebBackend {
         }
         const session = await WasmSession.open(
           runtime,
-          {
-            network: this.params.network,
-            dataDir: this.params.dataDir ?? ':memory:',
-            witnessVersion: this.params.witnessVersion ?? 'taproot',
-            maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
-            allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
-          },
+          this.sessionOptions(),
           mnemonic,
           this.keys.publicKeys
         );
@@ -1221,11 +1229,8 @@ export class RgbLibWebBackend {
 
   /** Inside the open task. A state that cannot be read counts as due. */
   private async loadVssState(s: WasmSession): Promise<void> {
-    const dataDir = this.params.dataDir ?? ':memory:';
-    // The wallet snapshot's key: data directory, fingerprint, network.
-    this.vssStore = openVssStateStore(
-      `${dataDir}/${s.masterFingerprint.toLowerCase()}/${s.identity.network}`
-    );
+    // Next to the wallet snapshot: data directory, fingerprint, network.
+    this.vssStore = openVssStateStore(s.stateKey);
     try {
       this.vssState = await this.vssStore.load();
     } catch (error) {
@@ -1410,6 +1415,36 @@ export class RgbLibWebBackend {
       if (this.online) throw this.restoreTooLate('restoreBackup');
       await ops.restoreBackup.execute(s, prepared);
     });
+  }
+
+  /**
+   * `RgbLibWeb.restoreBackup()`, on an engine that is never opened: restores
+   * the file where `init()` would open this config (`file-restore.ts`).
+   */
+  async restoreFile(prepared: PreparedFileRestore): Promise<void> {
+    let mnemonic: string | null = null;
+    try {
+      const runtime =
+        this.runtime ??
+        (await loadRgbLibWasm(this.params.wasmUrl, 'restoreBackup'));
+      if (this.keys.readMnemonic)
+        mnemonic = await readMnemonic(this.keys.readMnemonic, 'restoreBackup');
+      const profile = walletProfile(
+        runtime,
+        this.sessionOptions(),
+        mnemonic,
+        this.keys.publicKeys
+      );
+      mnemonic = null;
+      await restoreFromFile(runtime, profile, prepared);
+    } catch (error) {
+      throw toPublicError(
+        toBackendError(error, 'restoreBackup'),
+        'restoreBackup'
+      );
+    } finally {
+      mnemonic = null;
+    }
   }
 
   private cloudCheckDue(): boolean {

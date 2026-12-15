@@ -58,11 +58,18 @@ import type {
 } from './consignment.js';
 import type { RgbLibWebCallOptions } from './backend.js';
 import { splitConfig } from './config.js';
+import { toPublicError } from './errors.js';
+import type {
+  PreparedFileRestore,
+  RgbLibWebRestoreBackupParams,
+} from './file-restore.js';
+import { restoreBackup as restoreBackupOp } from './operations.js';
 import type { RgbLibWebConfig, RgbLibWebUnlockParams } from './config.js';
 import type { BurnBeginResult } from './operations.js';
 
 export type { BurnBeginResult } from './operations.js';
 export type { RgbLibWebCallOptions } from './backend.js';
+export type { RgbLibWebRestoreBackupParams } from './file-restore.js';
 
 /** Params of a call the runtime can stop, with its optional `signal`. */
 type Abortable<P> = P & RgbLibWebCallOptions;
@@ -224,6 +231,43 @@ export class RgbLibWeb
     params: ValidateConsignmentOffchainParams & RgbLibWebRuntimeOptions
   ): Promise<ConsignmentValidation> {
     return consignments.validateConsignmentOffchain(consignment, params);
+  }
+
+  /**
+   * Restores an `exportBackup()` file where `RgbLibWeb.create(config)` opens
+   * the wallet: the same data directory, fingerprint and network. Call it
+   * before `create()`; the wallet must not be open (WALLET_STORAGE_IN_USE).
+   * `config` is the one `create()` gets (only the wallet settings, keys and
+   * runtime options are read; nothing connects).
+   *
+   * The backup must belong to the config (master fingerprint, network,
+   * witness version), else INVALID_PARAMS and nothing is written. A wallet
+   * already saved there is refused with WALLET_INVALID_STATE unless
+   * `overwrite: true`, which replaces it in one IndexedDB write. A wrong
+   * password, a damaged file or one made with rgb-lib-wasm 1.0.0-beta.7 or
+   * older is INVALID_PARAMS. The restored wallet knows no VSS version: an
+   * upload is due, and it conflicts with a server copy until
+   * `restoreFromVss()`, so a file never replaces a newer cloud backup.
+   *
+   * ```ts
+   * await RgbLibWeb.restoreBackup({ bytes, password }, config);
+   * const wallet = await RgbLibWeb.create(config);
+   * ```
+   */
+  static restoreBackup(
+    params: RgbLibWebRestoreBackupParams,
+    config: RgbLibWebConfig
+  ): Promise<void> {
+    let backend: RgbLibWebBackend;
+    let prepared: PreparedFileRestore;
+    try {
+      prepared = restoreBackupOp.prepare(params);
+      const split = splitConfig(config);
+      backend = new RgbLibWebBackend(split.params, split.keys, split.runtime);
+    } catch (error) {
+      return Promise.reject(toPublicError(error, 'restoreBackup'));
+    }
+    return backend.restoreFile(prepared);
   }
 
   /**
@@ -551,13 +595,11 @@ export class RgbLibWeb
   }
 
   /**
-   * Unsupported since `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which restores a
-   * backup file only into a data directory without the wallet: after the
-   * params and the local-data check it rejects with `UNSUPPORTED_CAPABILITY`.
-   * Use `restoreFromVss()`. Before:
-   * Restores from `exportBackup()` bytes. Call it after `init()` and before
-   * `unlock()` or any online operation; a wallet with local data is refused
-   * unless `overwrite: true`. The restored state is saved before it resolves.
+   * Unsupported on an open wallet since `@utexo/rgb-lib-wasm` 1.0.0-beta.8:
+   * after the params and the local-data check it rejects with
+   * `UNSUPPORTED_CAPABILITY`. Use the static
+   * {@link RgbLibWeb.restoreBackup | RgbLibWeb.restoreBackup(params, config)}
+   * before `create()`, or `restoreFromVss()`.
    */
   restoreBackup(params: {
     bytes: Uint8Array;

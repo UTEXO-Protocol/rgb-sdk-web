@@ -10,13 +10,16 @@ src/
   rgb-lib-web.ts      RgbLibWeb: the public API, 29 SharedWalletApi methods, burn
   backend.ts          lifecycle (init, connect, destroy), admission, serial queue
   operations.ts       per method: prepare (checks, WASM arguments) and execute
+  file-restore.ts     RgbLibWeb.restoreBackup(): file restore before create()
   config.ts           options, defaults per network, config checks
   keys.ts             mnemonic or public keys, watch-only
   errors.ts           public error codes, shared by every layer
   runtime/            everything tied to the @utexo/rgb-lib-wasm version
     load.ts           loads the WASM module once per page
     types.ts          the runtime API this package calls
-    session.ts        the open wallet: handle, sync, sign, flush
+    session.ts        the open wallet: handle, sync, sign, flush; walletProfile()
+                      (keys, snapshot key, lock and state keys of a config)
+    snapshots.ts      rgb-lib-wasm's IndexedDB snapshots, for the file restore
     lock.ts           the Web Lock on an open wallet (WALLET_STORAGE_IN_USE)
     psbt.ts           fee, size and txid of a PSBT before approval
     codec.ts          decoding of every WasmWallet result to the core types
@@ -86,7 +89,7 @@ fixtures are still the beta.7 captures, converted to the beta.8 shapes by
 | 4. One-call start: `RgbLibWeb.create()`, `generateKeys`, one config object                              | done  |
 | VSS backup: zero config, `backupToVss()`, automatic upload                                              | done  |
 | VSS restore before connect, unrestored-backup hold                                                      | done  |
-| Byte backup: `exportBackup()` only (byte restore unavailable in beta.8)                                 | done  |
+| Byte backup: `exportBackup()`, static `RgbLibWeb.restoreBackup()` before `create()`                     | done  |
 | VSS backup and restore e2e against a local VSS server                                                   | done  |
 | Burn: `burn()`, `getBfaCapabilities()`, `getConsignment()`                                              | done  |
 | Prepare, approve, submit: `beginEnd` and `psbt` carriers, with e2e                                      | done  |

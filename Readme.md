@@ -384,12 +384,22 @@ await wallet.restoreFromVss(); // the VSS backup of this mnemonic
 await wallet.unlock(); // online
 ```
 
-- **Byte backup** works for export only. In beta.8, `restoreBackup()` rejects
-  with `UNSUPPORTED_CAPABILITY` after argument and local-state checks. Use
-  `restoreFromVss()` for recovery. See [backup details](docs/backup.md).
+- **Byte backup**: `exportBackup()` gives encrypted bytes the app stores;
+  the static `RgbLibWeb.restoreBackup()` restores them before `create()`,
+  with the config `create()` gets. A backup of another wallet (fingerprint,
+  network, witness version) or a wrong password is `INVALID_PARAMS`; a
+  wallet already saved there needs `overwrite: true`. A restored wallet
+  does not replace a newer VSS backup: its uploads conflict until
+  `restoreFromVss()`. See [backup details](docs/backup.md#byte-backup).
 
 ```ts
 const bytes = await wallet.exportBackup({ password }); // Uint8Array
+await wallet.destroy();
+
+// Later, on any device: restore, then open.
+const config = { network: 'utexo', mnemonic, dataDir: 'my-app' } as const;
+await RgbLibWeb.restoreBackup({ bytes, password }, config);
+const restored = await RgbLibWeb.create(config);
 ```
 
 ### VSS limitations of this engine
@@ -496,7 +506,7 @@ await wallet.syncWallet({ signal: controller.signal });
 | Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
 | Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`                                                        |
 | Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                             |
-| Backup    | `exportBackup()`, `restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                                         |
+| Backup    | `exportBackup()`, static `RgbLibWeb.restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                        |
 
 ## Error handling
 

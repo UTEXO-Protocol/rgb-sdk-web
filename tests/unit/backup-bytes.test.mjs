@@ -120,6 +120,11 @@ describe('restoreBackup()', () => {
       'UNSUPPORTED_CAPABILITY',
       'secret-pw'
     );
+    // The message names the way that works.
+    await assert.rejects(
+      engine.restoreBackup({ bytes: BYTES(), password: 'pw' }),
+      /RgbLibWeb\.restoreBackup\(\{ bytes, password \}, config\)/
+    );
     assert.ok(names().includes('listAssets'), 'local data checked first');
     assert.ok(!names().includes('restoreBackup'));
     assert.ok(!names().includes('goOnline'));

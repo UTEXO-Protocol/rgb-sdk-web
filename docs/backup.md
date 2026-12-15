@@ -87,6 +87,51 @@ await wallet.unlock(); // online
 ## Byte backup
 
 `exportBackup()` works offline, including for watch-only wallets. It requires
-a nonempty password. In beta.8, `restoreBackup()` rejects with
-`UNSUPPORTED_CAPABILITY` after argument, connection and local-data checks.
-Use `restoreFromVss()` for recovery.
+a nonempty password.
+
+```ts
+const bytes = await wallet.exportBackup({ password }); // Uint8Array
+await wallet.destroy();
+
+const config = { network: 'utexo', mnemonic, dataDir: 'my-app' } as const;
+await RgbLibWeb.restoreBackup({ bytes, password }, config);
+const restored = await RgbLibWeb.create(config); // the restored wallet
+```
+
+`RgbLibWeb.restoreBackup({ bytes, password, overwrite? }, config)` is
+static: rgb-lib-wasm 1.0.0-beta.8 restores a file only where no wallet is
+saved, and opening a wallet saves it. Pass the config `create()` gets (the
+wallet settings, keys and runtime options are read; nothing connects).
+
+- **Where.** The wallet goes where `create(config)` opens it: rgb-lib-wasm's
+  IndexedDB snapshot `<dataDir>/<masterFingerprint>` (`dataDir` default
+  `:memory:`), and the SDK's state keyed by data directory, fingerprint and
+  network. The same code computes both for `create()` and the restore.
+- **Ownership.** The file is decrypted into a scratch location first and
+  checked against the config: master fingerprint (from the mnemonic or the
+  public keys), network, witness version and account keys. A mismatch is
+  `INVALID_PARAMS` and nothing is written. The scratch copy is always
+  deleted.
+- **Existing wallet.** If the profile already has this wallet saved, the
+  restore is `WALLET_INVALID_STATE` unless `overwrite: true`, which
+  replaces only this wallet's snapshot, in one IndexedDB transaction.
+  Other wallets and data directories are not touched. The restore holds the
+  wallet's Web Lock: a wallet open in this or another tab is
+  `WALLET_STORAGE_IN_USE` (destroy it first).
+- **Errors.** A wrong password is `INVALID_PARAMS` ("Wrong backup
+  password"). A damaged file, or one made with `@utexo/rgb-lib-wasm`
+  1.0.0-beta.7 or older (which beta.8 cannot read), is `INVALID_PARAMS`
+  with a message that says so. Empty bytes or a missing password are
+  `INVALID_CONFIG`. Without IndexedDB (Node) it is
+  `UNSUPPORTED_CAPABILITY`. The password is never in an error.
+- **VSS.** A file is older than any later VSS backup, so a restored wallet
+  must not replace one. Its SDK VSS state is reset: an upload is due, no
+  server version is known (`knownVersion: null`), no error, and nothing
+  from a wallet that was in the profile before. rgb-lib-wasm's restored
+  wallet knows no server version either, so when the server has a copy
+  every upload, automatic or `backupToVss()`, fails with a VSS version
+  conflict and the server copy stays. `restoreFromVss({ overwrite: true })`
+  (before `unlock()`) takes the server state, after which uploads work.
+  When the server has no copy, the first upload creates one.
+- The instance method `wallet.restoreBackup()` rejects with
+  `UNSUPPORTED_CAPABILITY`; its message points here.

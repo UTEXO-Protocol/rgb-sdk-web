@@ -16,6 +16,7 @@ export type {
   BurnBeginResult,
   RgbLibWebBeginEndFlows,
   RgbLibWebCallOptions,
+  RgbLibWebRestoreBackupParams,
 } from './rgb-lib-web.js';
 export { generateKeys } from '@utexo/rgb-sdk-core';
 export type { GeneratedKeys } from '@utexo/rgb-sdk-core';

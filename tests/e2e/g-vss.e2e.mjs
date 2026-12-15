@@ -17,6 +17,8 @@ import {
 import {
   bootWallet,
   fundAndCreateUtxos,
+  openHarness,
+  scall,
   wcall,
   wcallError,
   wirePageLogging,
@@ -126,6 +128,73 @@ test('G: a wallet backed up to VSS restores into an empty profile, and it works'
   } finally {
     await ctx.close();
     await fresh.close();
+  }
+});
+
+test('G: a wallet restored from a file does not replace a newer VSS backup', async ({
+  browser,
+}) => {
+  test.setTimeout(600_000);
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  try {
+    const a = await ctxA.newPage();
+    wirePageLogging(a);
+    const source = await backedUpWallet(a, 'E2EF');
+    const file = await wcall(a, 'exportBackup', { password: 'e2e-pw' });
+    // After the file: a second asset, in a newer server version.
+    const { assetId: newer } = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EN',
+      name: 'E2E Newer',
+      precision: 0,
+      amounts: [9],
+    });
+    const latest = await wcall(a, 'backupToVss');
+    expect(latest).toBeGreaterThan(source.version);
+    await wcall(a, 'destroy');
+
+    const b = await ctxB.newPage();
+    wirePageLogging(b);
+    await openHarness(b);
+    const config = {
+      network: 'regtest',
+      mnemonic: source.mnemonic,
+      dataDir: source.dataDir,
+      vssUrl: VSS_URL,
+    };
+    await scall(
+      b,
+      'restoreBackup',
+      { bytes: file, password: 'e2e-pw' },
+      config
+    );
+    await bootWallet(b, { ...config, unlock: false });
+    expect((await wcall(b, 'listAssets')).nia.map((x) => x.assetId)).toEqual([
+      source.assetId,
+    ]);
+    const info = await wcall(b, 'getVssBackupInfo');
+    report('VSS info after a file restore', info);
+    expect(info).toMatchObject({
+      backupExists: true,
+      serverVersion: latest,
+      knownVersion: null,
+      backupRequired: true,
+    });
+    // The file's older state cannot replace the server copy, even explicitly.
+    const conflict = await wcallError(b, 'backupToVss');
+    report('backupToVss after a file restore', conflict.detail);
+    expect((await wcall(b, 'getVssBackupInfo')).serverVersion).toBe(latest);
+    expect(conflict.message).toMatch(/conflict/i);
+    // restoreFromVss() takes the newer server state; uploads work again.
+    await wcall(b, 'restoreFromVss', { overwrite: true });
+    expect(
+      (await wcall(b, 'listAssets')).nia.map((x) => x.assetId).sort()
+    ).toEqual([source.assetId, newer].sort());
+    expect(await wcall(b, 'backupToVss')).toBeGreaterThan(latest);
+    await wcall(b, 'destroy');
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
   }
 });
 

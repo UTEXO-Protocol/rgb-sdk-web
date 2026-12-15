@@ -726,11 +726,12 @@ describe('unrestored server backup', () => {
       overrides: { ...EMPTY, ...SERVER_HAS_BACKUP },
     });
     await engine.restoreFromVss();
+    const restoreReads = args('backupStoreInfo').length;
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    // Only the restore's own look, for its version.
-    assert.equal(args('backupStoreInfo').length, 1);
+    // Connecting must not check for an unrestored backup again.
+    assert.equal(args('backupStoreInfo').length, restoreReads);
     assert.equal(args('ensureInitialBackup').length, 1);
   });
 

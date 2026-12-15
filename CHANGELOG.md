@@ -1,42 +1,57 @@
 # Changelog
 
-## 1.0.0-beta.18 (unreleased)
+## 1.0.0-beta.19 (unreleased)
 
 ### Breaking
 
-- **Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.8** (was 1.0.0-beta.7).
-  The instance `restoreBackup()` (file bytes) and
+- Upgraded `@utexo/rgb-lib-wasm` from `1.0.0-beta.7` to `1.0.0-beta.8`.
+  The new runtime cannot read wallets or backups created by WASM beta.7.
+  Custom runtimes must expose `Wallet` and `Invoice` instead of `WasmWallet`
+  and `WasmInvoice`. `listTransfers()` no longer returns `consignmentPath`.
+- VSS signing keys now derive from the BIP-39 seed, matching WDK and React
+  Native. Backups signed with the old phrase-derived key and backups in
+  the legacy `wallet_<masterFingerprint>` store are no longer read.
+- The instance method `wallet.restoreBackup()` and the offline validator
   `RgbLibWeb.validateConsignmentOffchain()` now reject with
-  `UNSUPPORTED_CAPABILITY` after their argument checks: beta.8 restores a
-  backup file only into a data directory without the wallet (use the new
-  static `RgbLibWeb.restoreBackup()` before `create()`), and removed the
-  offchain validator. `listTransfers()` no longer
-  has `consignmentPath`. A custom `runtime` must have `Wallet` and `Invoice`
-  (was `WasmWallet` and `WasmInvoice`).
-  `inspectConsignment()` reads beta.8's close method spelling
-  (`OpretFirst`, `TapretFirst`); without it every real consignment was
-  rejected with `INVALID_NATIVE_RESPONSE`.
+  `UNSUPPORTED_CAPABILITY`. Use the static methods below.
 
-- **Earlier wallets and backups are not read.** rgb-lib-wasm 1.0.0-beta.8
-  cannot read a wallet or backup written by beta.7, and VSS backups made
-  with the key from the phrase (or in the pre-beta.18 store
-  `wallet_<masterFingerprint>`) are not read either: `restoreFromVss()` and
-  the checks look only at the wallet's own identity. Make a new backup
-  after upgrading.
+### Added
 
-- **VSS identity: own store, key from the seed.** A derived identity uses
-  the store `wallet_<masterFingerprint>_<network>_<witnessVersion>_web`, so
-  a mnemonic's `utexo` and `signet`, or Taproot and SegWit v0, wallets no
-  longer share one backup, and the signing key
-  `HMAC-SHA256("utexo-vss-signing-key-v1", BIP-39 seed)`, as in
-  wdk-wallet-rgb. An explicit `vss` config does not change.
+- `RgbLibWeb.restoreBackup({ bytes, password, overwrite? }, config)` restores
+  a file before `RgbLibWeb.create(config)`. Overwrite requires a matching
+  wallet profile. A file restore clears the known VSS version and marks
+  the wallet for backup.
+- `RgbLibWeb.validateConsignment(consignment, params)` validates through
+  Esplora without opening a wallet. Pass `txid` for an unbroadcast witness
+  and `evmRpcUrls` for BFA mints. Invalid consignments return `valid: false`.
+  Argument and network errors reject.
+- `getVssBackupInfo()` reports `knownVersion`. Pending changes, revisions,
+  versions and upload errors persist in IndexedDB. `backupRequired` also
+  covers a missing or different server version.
 
-- **`getVssBackupInfo()`** also returns `knownVersion`, the server version
-  this wallet last uploaded or restored (type `RgbLibWebVssBackupInfo`).
-  `backupRequired` is now also true after an `exportBackup()` of a changed
-  wallet, when the server has no copy, or when it holds another version
-  than `knownVersion`; it and `lastBackupError` are kept in IndexedDB and
-  survive a reload.
+### Fixed
+
+- `inspectConsignment()` recognizes the close methods returned by WASM beta.8.
+- Opening and restoring a wallet now lock the same IndexedDB snapshot
+  across network settings and equivalent directory paths.
+
+## 1.0.0-beta.18
+
+### Breaking
+
+- **VSS store per network and witness version.** A derived identity now uses
+  `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` instead of
+  `wallet_<masterFingerprint>`, so a mnemonic's `utexo` and `signet`, or
+  Taproot and SegWit v0, wallets no longer share one backup. Existing
+  backups stay readable: when the new store has none, `restoreFromVss()`
+  restores from the old one, and the check for an unrestored backup looks
+  there too. A wallet moves to the new store only when the backup in the
+  old one is its own: before its first automatic upload, online or offline,
+  it uploads there once, over the version it saw last, then to its new
+  store. If another device wrote a newer one, automatic uploads are held
+  with a warning until a restore or an explicit `backupToVss()`.
+  `getVssBackupInfo()` reports the new store. An explicit `vss` config does
+  not change.
 
 ### Changed
 
@@ -54,47 +69,17 @@
 
 ### Added
 
-- **`RgbLibWeb.restoreBackup({ bytes, password, overwrite? }, config)`**:
-  restores an `exportBackup()` file before the wallet is opened, where
-  `RgbLibWeb.create(config)` then opens it (the same data directory,
-  fingerprint and network). The backup must belong to the config (master
-  fingerprint, network, witness version and account keys), else
-  `INVALID_PARAMS` and nothing is written. A wallet already saved there is
-  `WALLET_INVALID_STATE` unless `overwrite: true`. Overwrite checks that the
-  saved wallet matches the config before replacing it in one IndexedDB write.
-  An open wallet gives `WALLET_STORAGE_IN_USE`. A wrong password, a damaged
-  file or a backup made with rgb-lib-wasm
-  1.0.0-beta.7 or older, are `INVALID_PARAMS`. The restored wallet knows no
-  VSS version: an upload is due and conflicts with a server copy until
-  `restoreFromVss()`, so a file never replaces a newer cloud backup. Without
-  IndexedDB it is `UNSUPPORTED_CAPABILITY`. New type:
-  `RgbLibWebRestoreBackupParams`. The instance `restoreBackup()` still
-  rejects with `UNSUPPORTED_CAPABILITY`; its message points to it.
-- **`RgbLibWeb.validateConsignment(consignment, params)`**: rgb-lib-wasm
-  1.0.0-beta.8's validation, without a wallet. It checks the RGB rules,
-  resolves the witnesses through an Esplora indexer (`indexerUrl`, default
-  the network's; required on regtest, signet_custom, signet and mainnet),
-  BFA mints through `evmRpcUrls` and the asset's reject list. `txid` takes an
-  unbroadcast witness from the consignment; `minConfirmations` adds the
-  `unsafeHistory` warning and `safeHeight`; `expectedAssetId` and
-  `inspect` (a bundle filter; the result then has `inspection`) as in
-  rgb-lib; `signal` aborts. A valid consignment resolves with
-  `valid: true`, its witnesses (`mined` with height, timestamp and block
-  hash, `tentative`, `ignored`, `archived`) and warnings; one that is not
-  valid resolves with `valid: false` and `error`: `invalid`, `rejected`,
-  `mint_unconfirmed`, `asset_mismatch` or `txid_not_found`. Bad arguments,
-  bytes that are no consignment, an indexer that does not answer
-  (`INVALID_PARAMS`), an abort (`ABORTED`) and network or EVM failures
-  (`NATIVE_ERROR`) reject. Unknown statuses or warnings reject with
-  `INVALID_NATIVE_RESPONSE`. New types: `ValidateConsignmentParams`,
-  `ConsignmentValidationResult`, `ValidatedConsignment`,
-  `ConsignmentValidationFailure`, `ConsignmentValidatedWitness`,
-  `ConsignmentWitnessStatus`, `ConsignmentValidationWarning`.
-  `validateConsignmentOffchain()` still rejects with
-  `UNSUPPORTED_CAPABILITY`; its message points to `validateConsignment()`.
-- **`RgbLibWeb.inspectConsignment(consignment, options?)`** reads the asset,
-  genesis and selected bundles without a wallet or network connection.
-  It accepts bytes or base64. Use `validateConsignment()` to validate them.
+- **`RgbLibWeb.inspectConsignment(consignment, options?)`** and
+  **`RgbLibWeb.validateConsignmentOffchain(consignment, { txid, network })`**,
+  static, over the rgb-lib-wasm functions of the same names. They need no
+  wallet, keys or network and take the bytes or the base64 string
+  `getConsignment()` returns. Inspection reads the asset, the genesis and the
+  selected bundles (`'terminals'` by default, `'all'` or `{ witness }`); it
+  does not validate. Offchain validation uses the bundled witnesses: it does
+  not show that the transaction is confirmed, does not check that the
+  consignment proves `txid`, and gives `external_anchors` for a BFA history
+  with a mint. An invalid consignment resolves with `valid: false`. 64-bit
+  integers are decimal strings.
 
 ## 1.0.0-beta.17 (unreleased)
 

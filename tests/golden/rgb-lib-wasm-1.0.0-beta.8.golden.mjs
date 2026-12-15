@@ -5,11 +5,11 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        invoice: "rgb:~/~/~/bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0?expiry=1797352907&pk=77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60&endpoints=rpc://127.0.0.1:3002/json-rpc",
-        recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
-        expirationTimestamp: 1797352907,
+        invoice: "rgb:~/~/~/bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p?expiry=1797357998&pk=a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051&endpoints=rpc://127.0.0.1:3002/json-rpc",
+        recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
+        expirationTimestamp: 1797357998,
         batchTransferIdx: 1,
-        publicKey: "77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60",
+        publicKey: "a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051",
       },
     },
     calls: [
@@ -20,11 +20,11 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        invoice: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:SEsBK9Dl-ID7LnQ6-HDi1AiL-abQAGVi-OxdSBho-fFVgoKG-b4eEK?assignment_name=assetOwner&expiry=1797435713&pk=54c995df12be7e5b944f216da1023bac11fe7b7dc2ff8eb6700dfc9267df787f&endpoints=rpc://127.0.0.1:3002/json-rpc",
-        recipientId: "bcrt:utxob:SEsBK9Dl-ID7LnQ6-HDi1AiL-abQAGVi-OxdSBho-fFVgoKG-b4eEK",
-        expirationTimestamp: 1797435713,
+        invoice: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:4xiZt~jc-pB5DEkB-uDHjb~4-RhWqN1I-Vs8TnBA-XGMS3jj-Nu7vp?assignment_name=assetOwner&expiry=1797440801&pk=193f6bb66600ddb0a28604177c36b3f0fb74811a4716c543802c05953afd0622&endpoints=rpc://127.0.0.1:3002/json-rpc",
+        recipientId: "bcrt:utxob:4xiZt~jc-pB5DEkB-uDHjb~4-RhWqN1I-Vs8TnBA-XGMS3jj-Nu7vp",
+        expirationTimestamp: 1797440801,
         batchTransferIdx: 4,
-        publicKey: "54c995df12be7e5b944f216da1023bac11fe7b7dc2ff8eb6700dfc9267df787f",
+        publicKey: "193f6bb66600ddb0a28604177c36b3f0fb74811a4716c543802c05953afd0622",
       },
     },
     calls: [
@@ -65,7 +65,7 @@ export const golden = {
   "getAddress[0] sender: empty wallet": {
     result: {
       ok: true,
-      value: "bcrt1pfj265fnjhksxryhpex8u27el0x7cwmmz5u2rtvna6cxl9lls72qq32s8lt",
+      value: "bcrt1pazuyz290jmp9zn03eqafqkuaysgs7l6e2dpprp0td5kyl6v0q44qfaw8mj",
     },
     calls: [
       "getAddress",
@@ -75,7 +75,7 @@ export const golden = {
   "getAddress[1] sender: funded, colorable UTXOs": {
     result: {
       ok: true,
-      value: "bcrt1p2fsh7pm97wv4xhp6lf8q0psgswyznldcypw9ac5q8e6dwemmqq2q8m97pd",
+      value: "bcrt1pcjrdrnfzxtcsp6uufarfsez88q4qs50pqqgw0gnkplcgvrstx0ns88w7sg",
     },
     calls: [
       "getAddress",
@@ -85,7 +85,7 @@ export const golden = {
   "getAddress[2] receiver: funded receiver": {
     result: {
       ok: true,
-      value: "bcrt1pnpz6zgyw8adny34sf96hlc9whf69qthysd7yu8vcdkhfwmsp2nls2llrtr",
+      value: "bcrt1pt7fkhxymf36vgxmkcunn7wds5q729adce2r0gjum9w5sktxrpm0qh7kg5g",
     },
     calls: [
       "getAddress",
@@ -95,7 +95,7 @@ export const golden = {
   "getAddress[3] receiver: fail a pending receive": {
     result: {
       ok: true,
-      value: "bcrt1p987wpqdf57znextedfkdxm3uag6u97peura89ymffewzq86cmcxq79uzjw",
+      value: "bcrt1pxn8vpzr87gjvwx5msxu6y74q6jaeetwd3rmuamhdr6934elc7paq2ltm56",
     },
     calls: [
       "getAddress",
@@ -149,7 +149,7 @@ export const golden = {
         name: "Capture NIA",
         precision: 2,
         ticker: "CAPN",
-        timestamp: 1797349304,
+        timestamp: 1797354395,
         initialSupply: "1500",
         maxSupply: "1500",
         knownCirculatingSupply: "1500",
@@ -167,7 +167,7 @@ export const golden = {
         name: "Capture IFA",
         precision: 0,
         ticker: "CAPI",
-        timestamp: 1797349304,
+        timestamp: 1797354395,
         initialSupply: "500",
         maxSupply: "1000",
         knownCirculatingSupply: "700",
@@ -237,11 +237,22 @@ export const golden = {
       "getBtcBalance",
     ],
   },
+  "getFeeEstimation[0] sender: invalid input rejected by the runtime": {
+    result: {
+      ok: true,
+      value: {
+        feeRate: 3,
+      },
+    },
+    calls: [
+      "getFeeEstimation",
+    ],
+  },
   "inflateEnd[0] sender: inflate IFA": {
     result: {
       ok: true,
       value: {
-        txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+        txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
         batchTransferIdx: 3,
       },
     },
@@ -255,14 +266,14 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        consignmentId: "rgb:csg:pkBbJQ7E-xqGcF7r-L0sRj94-WDyx2vZ-9_r4OpF-gj63mYU#factor-reform-observe",
+        consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
         version: 1,
         isTransfer: true,
-        assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
         assetSchema: "Nia",
         genesis: {
           chainNet: "bcrt",
-          timestamp: 1797349304,
+          timestamp: 1797354395,
           issuer: "ssi:anonymous",
           name: "Capture NIA",
           ticker: "CAPN",
@@ -271,9 +282,9 @@ export const golden = {
           media: [],
           outputs: [
             {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 0,
-              blinding: "10638592600712042070",
+              blinding: "14441316666034088964",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "1000",
@@ -283,9 +294,9 @@ export const golden = {
               isTerminal: false,
             },
             {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 1,
-              blinding: "692617630978334226",
+              blinding: "13024363781007515093",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "500",
@@ -298,22 +309,22 @@ export const golden = {
         },
         witnesses: [
           {
-            txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
             closeMethod: "OpretFirst",
-            commitmentHex: "789c6b028ddd2804e608e787b9b5e1a48f040b14c1288aa66e9373fed2e3b748",
+            commitmentHex: "355f300f01136a9f7424a70b2aaf9c31eb3b5859990d01fb9edc7dba0d7e6e98",
             operations: [
               {
-                assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+                assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
                 committedTransitionCount: 1,
                 committedInputCount: 1,
                 transitions: [
                   {
                     type: "Transfer",
-                    opid: "3159e90cc15711518d2dbcca35a271aa3c87b62ee24c126f1c644cd066b6a7c8",
+                    opid: "440f41e342cda7fd8be617bc3727de2b27ddbd6459103b2e35fb67e2a0ca518b",
                     inputs: [
                       {
                         opout: {
-                          opid: "095be967ce515cb95c6db5e4310d571758e8f24dec480648f0c47de6140df841",
+                          opid: "60ccdc16d1cd36df9fd4500286b33e2ded97292a23d6c67a41d964b37ca62c0c",
                           assignmentType: "Asset",
                           index: 1,
                         },
@@ -327,9 +338,9 @@ export const golden = {
                     ],
                     outputs: [
                       {
-                        txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+                        txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
                         vout: 1,
-                        blinding: "16511454591566454708",
+                        blinding: "16557571459574476821",
                         assignment: {
                           type: "Fungible",
                           amountBaseUnits: "400",
@@ -345,7 +356,7 @@ export const golden = {
                           amount: 100,
                         },
                         isConcealed: true,
-                        recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
+                        recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
                         isTerminal: true,
                       },
                     ],
@@ -368,7 +379,7 @@ export const golden = {
       ok: true,
       value: {
         invoice: "rgb:golden-invoice",
-        recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
+        recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
         assetId: undefined,
         assetSchema: undefined,
         assignment: {
@@ -376,11 +387,11 @@ export const golden = {
         },
         assignmentName: undefined,
         network: "regtest",
-        expirationTimestamp: 1797352907,
+        expirationTimestamp: 1797357998,
         transportEndpoints: [
           "rpc://127.0.0.1:3002/json-rpc",
         ],
-        publicKey: "77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60",
+        publicKey: "a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051",
         encryption: "Required",
         unknownQueryParams: {},
       },
@@ -394,8 +405,8 @@ export const golden = {
       ok: true,
       value: {
         invoice: "rgb:golden-invoice",
-        recipientId: "bcrt:wvout:Be7muGoL-wAPpDhP-Q0eIVgr-Vm6NQiI-h4Pw7Tx-TvjV9V0-wpcjIvA",
-        assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+        recipientId: "bcrt:wvout:Bc2_9~eS-ceAuCE9-mpa2VtX-LihopwI-wa7RdnA-V2G5zKY-JW0VFwQ",
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
         assetSchema: "Nia",
         assignment: {
           type: "Fungible",
@@ -404,11 +415,11 @@ export const golden = {
         },
         assignmentName: "assetOwner",
         network: "regtest",
-        expirationTimestamp: 1797435713,
+        expirationTimestamp: 1797440801,
         transportEndpoints: [
           "rpc://127.0.0.1:3002/json-rpc",
         ],
-        publicKey: "6caefba8d5da549bb915ce2549d9e2140b517fe51da87338a4474420ba3df816",
+        publicKey: "74190e0b5391c01aeeee756cd7fd1f22d968a9531fe75800342728482f490fd2",
         encryption: "Required",
         unknownQueryParams: {},
       },
@@ -422,7 +433,7 @@ export const golden = {
       ok: true,
       value: {
         invoice: "rgb:golden-invoice",
-        recipientId: "bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA",
+        recipientId: "bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ",
         assetId: undefined,
         assetSchema: undefined,
         assignment: {
@@ -430,11 +441,11 @@ export const golden = {
         },
         assignmentName: undefined,
         network: "regtest",
-        expirationTimestamp: 1797352907,
+        expirationTimestamp: 1797357998,
         transportEndpoints: [
           "rpc://127.0.0.1:3002/json-rpc",
         ],
-        publicKey: "993fd4dfdeb49fd7d2837d3cf659509221b5e4351d99a8a77bfcf92f1308c6d6",
+        publicKey: "5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f",
         encryption: "Required",
         unknownQueryParams: {},
       },
@@ -447,12 +458,12 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+        assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
         name: "Capture IFA",
         details: undefined,
         precision: 0,
-        timestamp: 1797349304,
-        addedAt: 1797349304,
+        timestamp: 1797354395,
+        addedAt: 1797354395,
         balance: {
           settled: 500,
           future: 500,
@@ -475,12 +486,12 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
         name: "Capture NIA",
         details: undefined,
         precision: 2,
-        timestamp: 1797349304,
-        addedAt: 1797349304,
+        timestamp: 1797354395,
+        addedAt: 1797354395,
         balance: {
           settled: 1500,
           future: 1500,
@@ -517,12 +528,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 2,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 1500,
               future: 1500,
@@ -535,12 +546,12 @@ export const golden = {
         ],
         ifa: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             name: "Capture IFA",
             details: undefined,
             precision: 0,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -569,12 +580,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 2,
-            timestamp: 1797349304,
-            addedAt: 1797349307,
+            timestamp: 1797354395,
+            addedAt: 1797354398,
             balance: {
               settled: 150,
               future: 150,
@@ -609,7 +620,7 @@ export const golden = {
       ok: true,
       value: [
         {
-          txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+          txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
           transactionType: "CreateUtxos",
           received: 99999089,
           sent: 100000000,
@@ -617,14 +628,14 @@ export const golden = {
           confirmationTime: undefined,
         },
         {
-          txid: "beb6de7d05fd2a0689e2e1c7f4bd720f196b8b4e13109dbd17a279fc097a89e3",
+          txid: "f39accc21221acfffbaa6b43ff9d14d4a2bd41af1731b0c9ea4e40e715a5c8c6",
           transactionType: "Incoming",
           received: 100000000,
           sent: 0,
-          fee: 3100,
+          fee: 331,
           confirmationTime: {
-            height: 126,
-            timestamp: 1797349302,
+            height: 273,
+            timestamp: 1797354393,
           },
         },
       ],
@@ -638,58 +649,58 @@ export const golden = {
       ok: true,
       value: [
         {
-          txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
-          transactionType: "RgbSend",
-          received: 1489,
-          sent: 2000,
-          fee: 511,
-          confirmationTime: {
-            height: 132,
-            timestamp: 1797349312,
-          },
-        },
-        {
-          txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+          txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
           transactionType: "RgbSend",
           received: 489,
           sent: 2000,
           fee: 511,
           confirmationTime: {
-            height: 132,
-            timestamp: 1797349312,
+            height: 277,
+            timestamp: 1797354399,
           },
         },
         {
-          txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+          txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
+          transactionType: "RgbSend",
+          received: 1489,
+          sent: 2000,
+          fee: 511,
+          confirmationTime: {
+            height: 277,
+            timestamp: 1797354399,
+          },
+        },
+        {
+          txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
           transactionType: "RgbSend",
           received: 691,
           sent: 1000,
           fee: 309,
           confirmationTime: {
-            height: 132,
-            timestamp: 1797349312,
+            height: 277,
+            timestamp: 1797354399,
           },
         },
         {
-          txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+          txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
           transactionType: "CreateUtxos",
           received: 99999089,
           sent: 100000000,
           fee: 911,
           confirmationTime: {
-            height: 128,
-            timestamp: 1797349305,
+            height: 275,
+            timestamp: 1797354396,
           },
         },
         {
-          txid: "beb6de7d05fd2a0689e2e1c7f4bd720f196b8b4e13109dbd17a279fc097a89e3",
+          txid: "f39accc21221acfffbaa6b43ff9d14d4a2bd41af1731b0c9ea4e40e715a5c8c6",
           transactionType: "Incoming",
           received: 100000000,
           sent: 0,
-          fee: 3100,
+          fee: 331,
           confirmationTime: {
-            height: 126,
-            timestamp: 1797349302,
+            height: 273,
+            timestamp: 1797354393,
           },
         },
       ],
@@ -703,7 +714,7 @@ export const golden = {
       ok: true,
       value: [
         {
-          txid: "63a4eb5640d850f70520e42f0e1530b81489a8eae23f37a82de111a5ce5c0d82",
+          txid: "dc2178ea0a75581702a7689fdc0426265d4f36071616785b6a7afec91bdd1af7",
           transactionType: "Incoming",
           received: 10000,
           sent: 0,
@@ -711,36 +722,36 @@ export const golden = {
           confirmationTime: undefined,
         },
         {
-          txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+          txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
           transactionType: "RgbSend",
           received: 1000,
           sent: 0,
           fee: 511,
           confirmationTime: {
-            height: 132,
-            timestamp: 1797349312,
+            height: 277,
+            timestamp: 1797354399,
           },
         },
         {
-          txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+          txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
           transactionType: "CreateUtxos",
           received: 99999089,
           sent: 100000000,
           fee: 911,
           confirmationTime: {
-            height: 132,
-            timestamp: 1797349312,
+            height: 277,
+            timestamp: 1797354399,
           },
         },
         {
-          txid: "bec113b111d1e7d810a17f61d8dc6611d3d0280283fcbcb51d3ab65517514497",
+          txid: "8329668385e976be6a098ad8e84c6936393027345423874507b3b68d7a1888cd",
           transactionType: "Incoming",
           received: 100000000,
           sent: 0,
-          fee: 3100,
+          fee: 331,
           confirmationTime: {
-            height: 128,
-            timestamp: 1797349305,
+            height: 275,
+            timestamp: 1797354396,
           },
         },
       ],
@@ -756,8 +767,8 @@ export const golden = {
         {
           idx: 1,
           batchTransferIdx: 1,
-          createdAt: 1797349304,
-          updatedAt: 1797349304,
+          createdAt: 1797354395,
+          updatedAt: 1797354395,
           status: "Settled",
           kind: "Issuance",
           requestedAssignment: undefined,
@@ -787,8 +798,8 @@ export const golden = {
         {
           idx: 4,
           batchTransferIdx: 4,
-          createdAt: 1797349307,
-          updatedAt: 1797349307,
+          createdAt: 1797354398,
+          updatedAt: 1797354398,
           status: "WaitingCounterparty",
           kind: "Send",
           requestedAssignment: {
@@ -805,20 +816,20 @@ export const golden = {
           ],
           amountBaseUnits: "100",
           amount: 100,
-          txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
-          recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
+          txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+          recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
           receiveUtxo: undefined,
           changeUtxos: [
             {
-              txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+              txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
               vout: 1,
             },
           ],
           changeUtxo: {
-            txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
             vout: 1,
           },
-          expiration: 1797352307,
+          expiration: 1797357398,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -831,8 +842,8 @@ export const golden = {
         {
           idx: 5,
           batchTransferIdx: 5,
-          createdAt: 1797349307,
-          updatedAt: 1797349307,
+          createdAt: 1797354398,
+          updatedAt: 1797354398,
           status: "WaitingCounterparty",
           kind: "Send",
           requestedAssignment: {
@@ -849,20 +860,20 @@ export const golden = {
           ],
           amountBaseUnits: "50",
           amount: 50,
-          txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
-          recipientId: "bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA",
+          txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
+          recipientId: "bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ",
           receiveUtxo: undefined,
           changeUtxos: [
             {
-              txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+              txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
               vout: 2,
             },
           ],
           changeUtxo: {
-            txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+            txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
             vout: 2,
           },
-          expiration: 1797352307,
+          expiration: 1797357398,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -885,8 +896,8 @@ export const golden = {
         {
           idx: 2,
           batchTransferIdx: 2,
-          createdAt: 1797349304,
-          updatedAt: 1797349304,
+          createdAt: 1797354395,
+          updatedAt: 1797354395,
           status: "Settled",
           kind: "Issuance",
           requestedAssignment: undefined,
@@ -916,8 +927,8 @@ export const golden = {
         {
           idx: 3,
           batchTransferIdx: 3,
-          createdAt: 1797349304,
-          updatedAt: 1797349312,
+          createdAt: 1797354395,
+          updatedAt: 1797354400,
           status: "Settled",
           kind: "Inflation",
           requestedAssignment: {
@@ -939,20 +950,20 @@ export const golden = {
           ],
           amountBaseUnits: "200",
           amount: 200,
-          txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
-          recipientId: "bcrt:wvout:BSKO2ttA-vZjjfJT-VNL1vuP-ywFG0GB-P~ILL97-LAM42Ad-V5piY8g",
+          txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
+          recipientId: "bcrt:wvout:BarNCd9d-xHnbw9l-De07816-hZH4wOJ-DZ1EVd1-YI6VpB3-sbGVlSg",
           receiveUtxo: {
-            txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+            txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
             vout: 1,
           },
           changeUtxos: [
             {
-              txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+              txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
               vout: 2,
             },
           ],
           changeUtxo: {
-            txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+            txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
             vout: 2,
           },
           expiration: undefined,
@@ -972,8 +983,8 @@ export const golden = {
         {
           idx: 1,
           batchTransferIdx: 1,
-          createdAt: 1797349307,
-          updatedAt: 1797349307,
+          createdAt: 1797354398,
+          updatedAt: 1797354398,
           status: "WaitingCounterparty",
           kind: "ReceiveBlind",
           requestedAssignment: {
@@ -981,14 +992,14 @@ export const golden = {
           },
           assignments: [],
           txid: undefined,
-          recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
+          recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
           receiveUtxo: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 0,
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 1,
           },
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797352907,
+          expiration: 1797357998,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -996,13 +1007,13 @@ export const golden = {
               used: false,
             },
           ],
-          invoiceString: "rgb:~/~/~/bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0?expiry=1797352907&pk=77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:~/~/~/bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p?expiry=1797357998&pk=a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
         {
           idx: 2,
           batchTransferIdx: 2,
-          createdAt: 1797349307,
-          updatedAt: 1797349307,
+          createdAt: 1797354398,
+          updatedAt: 1797354398,
           status: "WaitingCounterparty",
           kind: "ReceiveWitness",
           requestedAssignment: {
@@ -1010,11 +1021,11 @@ export const golden = {
           },
           assignments: [],
           txid: undefined,
-          recipientId: "bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA",
+          recipientId: "bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ",
           receiveUtxo: undefined,
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797352907,
+          expiration: 1797357998,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1022,7 +1033,7 @@ export const golden = {
               used: false,
             },
           ],
-          invoiceString: "rgb:~/~/~/bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA?expiry=1797352907&pk=993fd4dfdeb49fd7d2837d3cf659509221b5e4351d99a8a77bfcf92f1308c6d6&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:~/~/~/bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ?expiry=1797357998&pk=5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
       ],
     },
@@ -1037,8 +1048,8 @@ export const golden = {
         {
           idx: 1,
           batchTransferIdx: 1,
-          createdAt: 1797349307,
-          updatedAt: 1797349312,
+          createdAt: 1797354398,
+          updatedAt: 1797354400,
           status: "Settled",
           kind: "ReceiveBlind",
           requestedAssignment: {
@@ -1053,15 +1064,15 @@ export const golden = {
           ],
           amountBaseUnits: "100",
           amount: 100,
-          txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
-          recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
+          txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+          recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
           receiveUtxo: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 0,
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 1,
           },
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797352907,
+          expiration: 1797357998,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1069,13 +1080,13 @@ export const golden = {
               used: true,
             },
           ],
-          invoiceString: "rgb:~/~/~/bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0?expiry=1797352907&pk=77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:~/~/~/bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p?expiry=1797357998&pk=a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
         {
           idx: 2,
           batchTransferIdx: 2,
-          createdAt: 1797349307,
-          updatedAt: 1797349312,
+          createdAt: 1797354398,
+          updatedAt: 1797354400,
           status: "Settled",
           kind: "ReceiveWitness",
           requestedAssignment: {
@@ -1090,15 +1101,15 @@ export const golden = {
           ],
           amountBaseUnits: "50",
           amount: 50,
-          txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
-          recipientId: "bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA",
+          txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
+          recipientId: "bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ",
           receiveUtxo: {
-            txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+            txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
             vout: 1,
           },
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797352907,
+          expiration: 1797357998,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1106,7 +1117,7 @@ export const golden = {
               used: true,
             },
           ],
-          invoiceString: "rgb:~/~/~/bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA?expiry=1797352907&pk=993fd4dfdeb49fd7d2837d3cf659509221b5e4351d99a8a77bfcf92f1308c6d6&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:~/~/~/bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ?expiry=1797357998&pk=5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
       ],
     },
@@ -1121,8 +1132,8 @@ export const golden = {
         {
           idx: 1,
           batchTransferIdx: 1,
-          createdAt: 1797349307,
-          updatedAt: 1797349312,
+          createdAt: 1797354398,
+          updatedAt: 1797354400,
           status: "Settled",
           kind: "ReceiveBlind",
           requestedAssignment: {
@@ -1137,15 +1148,15 @@ export const golden = {
           ],
           amountBaseUnits: "100",
           amount: 100,
-          txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
-          recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
+          txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+          recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
           receiveUtxo: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 0,
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 1,
           },
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797352907,
+          expiration: 1797357998,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1153,13 +1164,13 @@ export const golden = {
               used: true,
             },
           ],
-          invoiceString: "rgb:~/~/~/bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0?expiry=1797352907&pk=77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:~/~/~/bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p?expiry=1797357998&pk=a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
         {
           idx: 2,
           batchTransferIdx: 2,
-          createdAt: 1797349307,
-          updatedAt: 1797349312,
+          createdAt: 1797354398,
+          updatedAt: 1797354400,
           status: "Settled",
           kind: "ReceiveWitness",
           requestedAssignment: {
@@ -1174,15 +1185,15 @@ export const golden = {
           ],
           amountBaseUnits: "50",
           amount: 50,
-          txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
-          recipientId: "bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA",
+          txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
+          recipientId: "bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ",
           receiveUtxo: {
-            txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+            txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
             vout: 1,
           },
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797352907,
+          expiration: 1797357998,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1190,13 +1201,13 @@ export const golden = {
               used: true,
             },
           ],
-          invoiceString: "rgb:~/~/~/bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA?expiry=1797352907&pk=993fd4dfdeb49fd7d2837d3cf659509221b5e4351d99a8a77bfcf92f1308c6d6&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:~/~/~/bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ?expiry=1797357998&pk=5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
         {
           idx: 3,
           batchTransferIdx: 3,
-          createdAt: 1797349313,
-          updatedAt: 1797349313,
+          createdAt: 1797354401,
+          updatedAt: 1797354401,
           status: "WaitingCounterparty",
           kind: "ReceiveWitness",
           requestedAssignment: {
@@ -1208,11 +1219,11 @@ export const golden = {
           amountBaseUnits: "7",
           amount: 7,
           txid: undefined,
-          recipientId: "bcrt:wvout:Be7muGoL-wAPpDhP-Q0eIVgr-Vm6NQiI-h4Pw7Tx-TvjV9V0-wpcjIvA",
+          recipientId: "bcrt:wvout:Bc2_9~eS-ceAuCE9-mpa2VtX-LihopwI-wa7RdnA-V2G5zKY-JW0VFwQ",
           receiveUtxo: undefined,
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797435713,
+          expiration: 1797440801,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1220,13 +1231,13 @@ export const golden = {
               used: false,
             },
           ],
-          invoiceString: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aW/bcrt:wvout:Be7muGoL-wAPpDhP-Q0eIVgr-Vm6NQiI-h4Pw7Tx-TvjV9V0-wpcjIvA?assignment_name=assetOwner&expiry=1797435713&pk=6caefba8d5da549bb915ce2549d9e2140b517fe51da87338a4474420ba3df816&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aW/bcrt:wvout:Bc2_9~eS-ceAuCE9-mpa2VtX-LihopwI-wa7RdnA-V2G5zKY-JW0VFwQ?assignment_name=assetOwner&expiry=1797440801&pk=74190e0b5391c01aeeee756cd7fd1f22d968a9531fe75800342728482f490fd2&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
         {
           idx: 4,
           batchTransferIdx: 4,
-          createdAt: 1797349313,
-          updatedAt: 1797349313,
+          createdAt: 1797354401,
+          updatedAt: 1797354401,
           status: "Failed",
           kind: "ReceiveBlind",
           requestedAssignment: {
@@ -1238,14 +1249,14 @@ export const golden = {
           amountBaseUnits: "3",
           amount: 3,
           txid: undefined,
-          recipientId: "bcrt:utxob:SEsBK9Dl-ID7LnQ6-HDi1AiL-abQAGVi-OxdSBho-fFVgoKG-b4eEK",
+          recipientId: "bcrt:utxob:4xiZt~jc-pB5DEkB-uDHjb~4-RhWqN1I-Vs8TnBA-XGMS3jj-Nu7vp",
           receiveUtxo: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 1,
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 2,
           },
           changeUtxos: [],
           changeUtxo: undefined,
-          expiration: 1797435713,
+          expiration: 1797440801,
           transportEndpoints: [
             {
               endpoint: "http://127.0.0.1:3002/json-rpc",
@@ -1253,7 +1264,7 @@ export const golden = {
               used: false,
             },
           ],
-          invoiceString: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:SEsBK9Dl-ID7LnQ6-HDi1AiL-abQAGVi-OxdSBho-fFVgoKG-b4eEK?assignment_name=assetOwner&expiry=1797435713&pk=54c995df12be7e5b944f216da1023bac11fe7b7dc2ff8eb6700dfc9267df787f&endpoints=rpc://127.0.0.1:3002/json-rpc",
+          invoiceString: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:4xiZt~jc-pB5DEkB-uDHjb~4-RhWqN1I-Vs8TnBA-XGMS3jj-Nu7vp?assignment_name=assetOwner&expiry=1797440801&pk=193f6bb66600ddb0a28604177c36b3f0fb74811a4716c543802c05953afd0622&endpoints=rpc://127.0.0.1:3002/json-rpc",
         },
       ],
     },
@@ -1277,7 +1288,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 0,
             },
             btcAmount: 1000,
@@ -1290,7 +1301,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 1,
             },
             btcAmount: 1000,
@@ -1303,7 +1314,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 2,
             },
             btcAmount: 1000,
@@ -1316,7 +1327,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 3,
             },
             btcAmount: 1000,
@@ -1329,20 +1340,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-              vout: 4,
-            },
-            btcAmount: 1000,
-            colorable: true,
-            exists: true,
-          },
-          pendingBlinded: 0,
-          rgbAllocations: [],
-        },
-        {
-          utxo: {
-            outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 5,
             },
             btcAmount: 1000,
@@ -1355,7 +1353,20 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+              vout: 6,
+            },
+            btcAmount: 1000,
+            colorable: true,
+            exists: true,
+          },
+          pendingBlinded: 0,
+          rgbAllocations: [],
+        },
+        {
+          utxo: {
+            outpoint: {
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 7,
             },
             btcAmount: 1000,
@@ -1368,7 +1379,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 8,
             },
             btcAmount: 1000,
@@ -1381,8 +1392,8 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-              vout: 6,
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+              vout: 4,
             },
             btcAmount: 99991089,
             colorable: false,
@@ -1404,7 +1415,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 0,
             },
             btcAmount: 1000,
@@ -1414,7 +1425,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+              assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "1000",
@@ -1427,7 +1438,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 1,
             },
             btcAmount: 1000,
@@ -1437,7 +1448,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+              assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "500",
@@ -1450,7 +1461,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 2,
             },
             btcAmount: 1000,
@@ -1460,7 +1471,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+              assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "500",
@@ -1473,7 +1484,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 3,
             },
             btcAmount: 1000,
@@ -1483,7 +1494,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+              assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
               assignment: {
                 type: "InflationRight",
                 amountBaseUnits: "500",
@@ -1496,20 +1507,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-              vout: 4,
-            },
-            btcAmount: 1000,
-            colorable: true,
-            exists: true,
-          },
-          pendingBlinded: 0,
-          rgbAllocations: [],
-        },
-        {
-          utxo: {
-            outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 5,
             },
             btcAmount: 1000,
@@ -1522,7 +1520,20 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+              vout: 6,
+            },
+            btcAmount: 1000,
+            colorable: true,
+            exists: true,
+          },
+          pendingBlinded: 0,
+          rgbAllocations: [],
+        },
+        {
+          utxo: {
+            outpoint: {
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 7,
             },
             btcAmount: 1000,
@@ -1535,7 +1546,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+              txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
               vout: 2,
             },
             btcAmount: 489,
@@ -1545,7 +1556,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+              assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
               assignment: {
                 type: "InflationRight",
                 amountBaseUnits: "300",
@@ -1558,7 +1569,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+              txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
               vout: 1,
             },
             btcAmount: 1000,
@@ -1568,7 +1579,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+              assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "200",
@@ -1581,8 +1592,8 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-              vout: 6,
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+              vout: 4,
             },
             btcAmount: 99991089,
             colorable: false,
@@ -1604,8 +1615,8 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-              vout: 0,
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+              vout: 1,
             },
             btcAmount: 1000,
             colorable: true,
@@ -1614,7 +1625,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+              assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "100",
@@ -1627,20 +1638,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-              vout: 1,
-            },
-            btcAmount: 1000,
-            colorable: true,
-            exists: true,
-          },
-          pendingBlinded: 0,
-          rgbAllocations: [],
-        },
-        {
-          utxo: {
-            outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
               vout: 2,
             },
             btcAmount: 1000,
@@ -1653,7 +1651,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
               vout: 3,
             },
             btcAmount: 1000,
@@ -1666,7 +1664,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
               vout: 4,
             },
             btcAmount: 1000,
@@ -1679,7 +1677,20 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+              vout: 5,
+            },
+            btcAmount: 1000,
+            colorable: true,
+            exists: true,
+          },
+          pendingBlinded: 0,
+          rgbAllocations: [],
+        },
+        {
+          utxo: {
+            outpoint: {
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
               vout: 6,
             },
             btcAmount: 1000,
@@ -1692,7 +1703,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
               vout: 7,
             },
             btcAmount: 1000,
@@ -1705,7 +1716,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
               vout: 8,
             },
             btcAmount: 1000,
@@ -1718,7 +1729,7 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+              txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
               vout: 1,
             },
             btcAmount: 1000,
@@ -1728,7 +1739,7 @@ export const golden = {
           pendingBlinded: 0,
           rgbAllocations: [
             {
-              assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+              assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "50",
@@ -1741,8 +1752,8 @@ export const golden = {
         {
           utxo: {
             outpoint: {
-              txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-              vout: 5,
+              txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+              vout: 0,
             },
             btcAmount: 99991089,
             colorable: false,
@@ -1763,7 +1774,7 @@ export const golden = {
       value: {
         transfers: {
           "3": {
-            updatedStatus: undefined,
+            updatedStatus: "Settled",
             failure: undefined,
           },
           "4": {
@@ -1781,20 +1792,23 @@ export const golden = {
       "refresh",
     ],
   },
-  "refresh[1] sender: settling": {
+  "refresh[1] receiver: settling": {
+    result: {
+      ok: true,
+      value: {
+        transfers: {},
+      },
+    },
+    calls: [
+      "refresh",
+    ],
+  },
+  "refresh[2] receiver: fail a pending receive": {
     result: {
       ok: true,
       value: {
         transfers: {
           "3": {
-            updatedStatus: undefined,
-            failure: undefined,
-          },
-          "4": {
-            updatedStatus: undefined,
-            failure: undefined,
-          },
-          "5": {
             updatedStatus: undefined,
             failure: undefined,
           },
@@ -1805,41 +1819,17 @@ export const golden = {
       "refresh",
     ],
   },
-  "refresh[2] sender: settling": {
+  "refresh[3] sender: settling": {
     result: {
       ok: true,
       value: {
         transfers: {
-          "3": {
-            updatedStatus: "Settled",
-            failure: undefined,
-          },
           "4": {
             updatedStatus: "Settled",
             failure: undefined,
           },
           "5": {
             updatedStatus: "Settled",
-            failure: undefined,
-          },
-        },
-      },
-    },
-    calls: [
-      "refresh",
-    ],
-  },
-  "refresh[3] receiver: settling": {
-    result: {
-      ok: true,
-      value: {
-        transfers: {
-          "1": {
-            updatedStatus: undefined,
-            failure: undefined,
-          },
-          "2": {
-            updatedStatus: undefined,
             failure: undefined,
           },
         },
@@ -1852,7 +1842,7 @@ export const golden = {
   "sendBtcEnd[0] sender: send BTC": {
     result: {
       ok: true,
-      value: "63a4eb5640d850f70520e42f0e1530b81489a8eae23f37a82de111a5ce5c0d82",
+      value: "dc2178ea0a75581702a7689fdc0426265d4f36071616785b6a7afec91bdd1af7",
     },
     calls: [
       "sendBtcBegin",
@@ -1864,7 +1854,7 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+        txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
         batchTransferIdx: 4,
       },
     },
@@ -1879,7 +1869,7 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+        txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
         batchTransferIdx: 5,
       },
     },
@@ -1890,15 +1880,179 @@ export const golden = {
       "sendEnd",
     ],
   },
+  "validateConsignment[0] receiver: received NIA consignment": {
+    result: {
+      ok: true,
+      value: {
+        valid: true,
+        consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
+        isTransfer: true,
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+        assetSchema: "Nia",
+        witnesses: [
+          {
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+            status: {
+              type: "mined",
+              height: 277,
+              timestamp: 1797354399,
+            },
+            fromConsignment: false,
+          },
+        ],
+        warnings: [],
+      },
+    },
+    calls: [
+      "validateConsignment",
+    ],
+  },
+  "validateConsignment[1] receiver: received NIA consignment": {
+    result: {
+      ok: true,
+      value: {
+        valid: true,
+        consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
+        isTransfer: true,
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+        assetSchema: "Nia",
+        safeHeight: 278,
+        witnesses: [
+          {
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+            status: {
+              type: "tentative",
+            },
+            fromConsignment: true,
+          },
+        ],
+        warnings: [
+          {
+            type: "unsafeHistory",
+            txids: [
+              "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+            ],
+          },
+        ],
+        inspection: {
+          consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
+          version: 1,
+          isTransfer: true,
+          assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+          assetSchema: "Nia",
+          genesis: {
+            chainNet: "bcrt",
+            timestamp: 1797354395,
+            issuer: "ssi:anonymous",
+            name: "Capture NIA",
+            ticker: "CAPN",
+            precision: 2,
+            issuedSupply: "1500",
+            media: [],
+            outputs: [
+              {
+                txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+                vout: 0,
+                blinding: "14441316666034088964",
+                assignment: {
+                  type: "Fungible",
+                  amountBaseUnits: "1000",
+                  amount: 1000,
+                },
+                isConcealed: false,
+                isTerminal: false,
+              },
+              {
+                txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+                vout: 1,
+                blinding: "13024363781007515093",
+                assignment: {
+                  type: "Fungible",
+                  amountBaseUnits: "500",
+                  amount: 500,
+                },
+                isConcealed: false,
+                isTerminal: false,
+              },
+            ],
+          },
+          witnesses: [
+            {
+              txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+              closeMethod: "OpretFirst",
+              commitmentHex: "355f300f01136a9f7424a70b2aaf9c31eb3b5859990d01fb9edc7dba0d7e6e98",
+              operations: [
+                {
+                  assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+                  committedTransitionCount: 1,
+                  committedInputCount: 1,
+                  transitions: [
+                    {
+                      type: "Transfer",
+                      opid: "440f41e342cda7fd8be617bc3727de2b27ddbd6459103b2e35fb67e2a0ca518b",
+                      inputs: [
+                        {
+                          opout: {
+                            opid: "60ccdc16d1cd36df9fd4500286b33e2ded97292a23d6c67a41d964b37ca62c0c",
+                            assignmentType: "Asset",
+                            index: 1,
+                          },
+                          vin: 0,
+                          assignment: {
+                            type: "Fungible",
+                            amountBaseUnits: "500",
+                            amount: 500,
+                          },
+                        },
+                      ],
+                      outputs: [
+                        {
+                          txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+                          vout: 1,
+                          blinding: "16557571459574476821",
+                          assignment: {
+                            type: "Fungible",
+                            amountBaseUnits: "400",
+                            amount: 400,
+                          },
+                          isConcealed: false,
+                          isTerminal: true,
+                        },
+                        {
+                          assignment: {
+                            type: "Fungible",
+                            amountBaseUnits: "100",
+                            amount: 100,
+                          },
+                          isConcealed: true,
+                          recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
+                          isTerminal: true,
+                        },
+                      ],
+                      globals: [],
+                      metadata: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    calls: [
+      "validateConsignment",
+    ],
+  },
   "witnessReceive[0] receiver: blank witness invoice": {
     result: {
       ok: true,
       value: {
-        invoice: "rgb:~/~/~/bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA?expiry=1797352907&pk=993fd4dfdeb49fd7d2837d3cf659509221b5e4351d99a8a77bfcf92f1308c6d6&endpoints=rpc://127.0.0.1:3002/json-rpc",
-        recipientId: "bcrt:wvout:BfFKqxrl-~9CM2V3-4H11mxk-dDVPrpP-u7~yfij-VuSthyr-XsDY2vA",
-        expirationTimestamp: 1797352907,
+        invoice: "rgb:~/~/~/bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ?expiry=1797357998&pk=5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f&endpoints=rpc://127.0.0.1:3002/json-rpc",
+        recipientId: "bcrt:wvout:BeylGG2f-HGQYW6l-FfAapf8-cNuesKN-s6TDCGP-JRBlBtX-Z9MLCbQ",
+        expirationTimestamp: 1797357998,
         batchTransferIdx: 2,
-        publicKey: "993fd4dfdeb49fd7d2837d3cf659509221b5e4351d99a8a77bfcf92f1308c6d6",
+        publicKey: "5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f",
       },
     },
     calls: [
@@ -1909,11 +2063,11 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        invoice: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aW/bcrt:wvout:Be7muGoL-wAPpDhP-Q0eIVgr-Vm6NQiI-h4Pw7Tx-TvjV9V0-wpcjIvA?assignment_name=assetOwner&expiry=1797435713&pk=6caefba8d5da549bb915ce2549d9e2140b517fe51da87338a4474420ba3df816&endpoints=rpc://127.0.0.1:3002/json-rpc",
-        recipientId: "bcrt:wvout:Be7muGoL-wAPpDhP-Q0eIVgr-Vm6NQiI-h4Pw7Tx-TvjV9V0-wpcjIvA",
-        expirationTimestamp: 1797435713,
+        invoice: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aW/bcrt:wvout:Bc2_9~eS-ceAuCE9-mpa2VtX-LihopwI-wa7RdnA-V2G5zKY-JW0VFwQ?assignment_name=assetOwner&expiry=1797440801&pk=74190e0b5391c01aeeee756cd7fd1f22d968a9531fe75800342728482f490fd2&endpoints=rpc://127.0.0.1:3002/json-rpc",
+        recipientId: "bcrt:wvout:Bc2_9~eS-ceAuCE9-mpa2VtX-LihopwI-wa7RdnA-V2G5zKY-JW0VFwQ",
+        expirationTimestamp: 1797440801,
         batchTransferIdx: 3,
-        publicKey: "6caefba8d5da549bb915ce2549d9e2140b517fe51da87338a4474420ba3df816",
+        publicKey: "74190e0b5391c01aeeee756cd7fd1f22d968a9531fe75800342728482f490fd2",
       },
     },
     calls: [
@@ -1959,12 +2113,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 2,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 1500,
               future: 1500,
@@ -1981,12 +2135,12 @@ export const golden = {
         ],
         ifa: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             name: "Capture IFA",
             details: undefined,
             precision: 0,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -2015,12 +2169,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 2,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 1500,
               future: 1500,
@@ -2033,12 +2187,12 @@ export const golden = {
         ],
         ifa: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             name: "Capture IFA",
             details: undefined,
             precision: 0,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -2060,8 +2214,8 @@ export const golden = {
             name: "Bridged",
             details: "bridged from EVM",
             precision: 6,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -2089,12 +2243,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 2,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 1500,
               future: 1500,
@@ -2107,12 +2261,12 @@ export const golden = {
         ],
         ifa: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             name: "Capture IFA",
             details: undefined,
             precision: 0,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -2199,14 +2353,14 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        consignmentId: "rgb:csg:pkBbJQ7E-xqGcF7r-L0sRj94-WDyx2vZ-9_r4OpF-gj63mYU#factor-reform-observe",
+        consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
         version: 1,
         isTransfer: true,
-        assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
         assetSchema: "Bfa",
         genesis: {
           chainNet: "bcrt",
-          timestamp: 1797349304,
+          timestamp: 1797354395,
           issuer: "ssi:anonymous",
           name: "Capture NIA",
           ticker: "CAPN",
@@ -2244,18 +2398,18 @@ export const golden = {
         },
         witnesses: [
           {
-            txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
             closeMethod: "TapretFirst",
-            commitmentHex: "789c6b028ddd2804e608e787b9b5e1a48f040b14c1288aa66e9373fed2e3b748",
+            commitmentHex: "355f300f01136a9f7424a70b2aaf9c31eb3b5859990d01fb9edc7dba0d7e6e98",
             operations: [
               {
-                assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+                assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
                 committedTransitionCount: 1,
                 committedInputCount: 1,
                 transitions: [
                   {
                     type: "Mint",
-                    opid: "3159e90cc15711518d2dbcca35a271aa3c87b62ee24c126f1c644cd066b6a7c8",
+                    opid: "440f41e342cda7fd8be617bc3727de2b27ddbd6459103b2e35fb67e2a0ca518b",
                     inputs: [
                       {
                         opout: {
@@ -2306,14 +2460,14 @@ export const golden = {
     result: {
       ok: true,
       value: {
-        consignmentId: "rgb:csg:pkBbJQ7E-xqGcF7r-L0sRj94-WDyx2vZ-9_r4OpF-gj63mYU#factor-reform-observe",
+        consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
         version: 1,
         isTransfer: false,
-        assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
         assetSchema: "Ifa",
         genesis: {
           chainNet: "bcrt",
-          timestamp: 1797349304,
+          timestamp: 1797354395,
           issuer: "ssi:anonymous",
           name: "Capture NIA",
           ticker: "CAPN",
@@ -2328,9 +2482,9 @@ export const golden = {
           media: [],
           outputs: [
             {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 0,
-              blinding: "10638592600712042070",
+              blinding: "14441316666034088964",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "1000",
@@ -2340,9 +2494,9 @@ export const golden = {
               isTerminal: false,
             },
             {
-              txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+              txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
               vout: 1,
-              blinding: "692617630978334226",
+              blinding: "13024363781007515093",
               assignment: {
                 type: "Fungible",
                 amountBaseUnits: "500",
@@ -2355,18 +2509,18 @@ export const golden = {
         },
         witnesses: [
           {
-            txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
             closeMethod: "OpretFirst",
-            commitmentHex: "789c6b028ddd2804e608e787b9b5e1a48f040b14c1288aa66e9373fed2e3b748",
+            commitmentHex: "355f300f01136a9f7424a70b2aaf9c31eb3b5859990d01fb9edc7dba0d7e6e98",
             operations: [
               {
-                assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+                assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
                 committedTransitionCount: 1,
                 committedInputCount: 1,
                 transitions: [
                   {
                     type: "Inflate",
-                    opid: "3159e90cc15711518d2dbcca35a271aa3c87b62ee24c126f1c644cd066b6a7c8",
+                    opid: "440f41e342cda7fd8be617bc3727de2b27ddbd6459103b2e35fb67e2a0ca518b",
                     inputs: [
                       {
                         opout: {
@@ -2438,6 +2592,72 @@ export const golden = {
     },
     calls: [
       "inspectConsignment",
+    ],
+  },
+  "handmade: validateConsignment — every witness status and warning, a block hash, a BFA": {
+    result: {
+      ok: true,
+      value: {
+        valid: true,
+        consignmentId: "rgb:csg:oNE12Vxq-4Kxuzho-9Lr94JO-1uLwn~0-M95iV1r-~YSf9tY#volcano-mustang-stereo",
+        isTransfer: false,
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+        assetSchema: "Bfa",
+        safeHeight: 4294967295,
+        witnesses: [
+          {
+            txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
+            status: {
+              type: "mined",
+              height: 1,
+              timestamp: 4503599627370495,
+              blockHash: "abababababababababababababababababababababababababababababababab",
+            },
+            fromConsignment: false,
+          },
+          {
+            txid: "0101010101010101010101010101010101010101010101010101010101010101",
+            status: {
+              type: "tentative",
+            },
+            fromConsignment: true,
+          },
+          {
+            txid: "0202020202020202020202020202020202020202020202020202020202020202",
+            status: {
+              type: "ignored",
+            },
+            fromConsignment: false,
+          },
+          {
+            txid: "0303030303030303030303030303030303030303030303030303030303030303",
+            status: {
+              type: "archived",
+            },
+            fromConsignment: false,
+          },
+        ],
+        warnings: [
+          {
+            type: "unsafeHistory",
+            txids: [
+              "0101010101010101010101010101010101010101010101010101010101010101",
+            ],
+          },
+          {
+            type: "invalidSpvProof",
+            bundleId: "bundle:handmade",
+            txid: "0202020202020202020202020202020202020202020202020202020202020202",
+          },
+          {
+            type: "other",
+            details: "a warning",
+          },
+        ],
+      },
+    },
+    calls: [
+      "validateConsignment",
     ],
   },
   "negative: listAssets — NIA without assetId": {
@@ -2640,12 +2860,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 2,
             timestamp: -1,
-            addedAt: 1797349304,
+            addedAt: 1797354395,
             balance: {
               settled: 1500,
               future: 1500,
@@ -2658,12 +2878,12 @@ export const golden = {
         ],
         ifa: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             name: "Capture IFA",
             details: undefined,
             precision: 0,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -2747,12 +2967,12 @@ export const golden = {
       value: {
         nia: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             name: "Capture NIA",
             details: undefined,
             precision: 255,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 1500,
               future: 1500,
@@ -2765,12 +2985,12 @@ export const golden = {
         ],
         ifa: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             name: "Capture IFA",
             details: undefined,
             precision: 0,
-            timestamp: 1797349304,
-            addedAt: 1797349304,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
             balance: {
               settled: 500,
               future: 700,
@@ -2935,8 +3155,8 @@ export const golden = {
       ok: true,
       value: {
         invoice: "rgb:golden-invoice",
-        recipientId: "bcrt:wvout:Be7muGoL-wAPpDhP-Q0eIVgr-Vm6NQiI-h4Pw7Tx-TvjV9V0-wpcjIvA",
-        assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+        recipientId: "bcrt:wvout:Bc2_9~eS-ceAuCE9-mpa2VtX-LihopwI-wa7RdnA-V2G5zKY-JW0VFwQ",
+        assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
         assetSchema: "Nia",
         assignment: {
           type: "Fungible",
@@ -2945,11 +3165,11 @@ export const golden = {
         },
         assignmentName: "assetOwner",
         network: "regtest",
-        expirationTimestamp: 1797435713,
+        expirationTimestamp: 1797440801,
         transportEndpoints: [
           "rpc://127.0.0.1:3002/json-rpc",
         ],
-        publicKey: "6caefba8d5da549bb915ce2549d9e2140b517fe51da87338a4474420ba3df816",
+        publicKey: "74190e0b5391c01aeeee756cd7fd1f22d968a9531fe75800342728482f490fd2",
         encryption: "Required",
         unknownQueryParams: {
           a: "first",

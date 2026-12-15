@@ -4,8 +4,9 @@
 // (IndexerCheckApi) and the backup extensions (BackupExportApi,
 // BackupRestoreApi, VssBackupApi, VssRestoreApi, VssBackupInfoApi). Each method passes through `backend.guarded()`
 // (synchronous argument errors become rejected Promises) to RgbLibWebBackend;
-// no wallet logic here. The static `inspectConsignment()` and
-// `validateConsignmentOffchain()` need no wallet (`consignment.ts`).
+// no wallet logic here. The static `inspectConsignment()`,
+// `validateConsignment()` and `validateConsignmentOffchain()` need no wallet
+// (`consignment.ts`).
 // Called by: apps and the UTEXOWallet facade. Depends on: `backend.ts`,
 // `config.ts`, `consignment.ts`.
 
@@ -49,9 +50,11 @@ import type {
   ConsignmentData,
   ConsignmentInspection,
   ConsignmentValidation,
+  ConsignmentValidationResult,
   InspectConsignmentOptions,
   RgbLibWebRuntimeOptions,
   ValidateConsignmentOffchainParams,
+  ValidateConsignmentParams,
 } from './consignment.js';
 import type { RgbLibWebCallOptions } from './backend.js';
 import { splitConfig } from './config.js';
@@ -96,9 +99,9 @@ export interface RgbLibWebBeginEndFlows
  * (`ConsignmentApi`), `checkIndexerUrl()` and the backup
  * extensions (ADR-0003):
  * `exportBackup()`, `restoreBackup()` (bytes) and `backupToVss()`,
- * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Two static methods need
- * no wallet: `RgbLibWeb.inspectConsignment()` and
- * `RgbLibWeb.validateConsignmentOffchain()`.
+ * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Static methods need no
+ * wallet: `RgbLibWeb.inspectConsignment()`, `RgbLibWeb.validateConsignment()`
+ * and `RgbLibWeb.validateConsignmentOffchain()` (unsupported).
  *
  * ```ts
  * import { RgbLibWeb, generateKeys } from '@utexo/rgb-sdk-web';
@@ -178,9 +181,34 @@ export class RgbLibWeb
   }
 
   /**
+   * Validates a consignment as rgb-lib does, without a wallet: the RGB rules,
+   * the witnesses through the Esplora indexer (default: the network's, as for
+   * the wallet), BFA mints through `evmRpcUrls`, and the asset's reject list.
+   * Pass `txid` for a witness that may not be broadcast yet: it is taken from
+   * the consignment. Takes the bytes or the base64 string `getConsignment()`
+   * returns.
+   *
+   * A valid consignment resolves with `valid: true`, its witnesses with their
+   * chain status, warnings and, with `inspect`, its inspection. One that is
+   * not valid, or not for `expectedAssetId`, or without the `txid` witness,
+   * resolves with `valid: false` and an `error` reason. Rejections: bad
+   * arguments (`INVALID_PARAMS`, `INVALID_CONFIG`), bytes that are no
+   * consignment and an indexer that does not answer as Esplora
+   * (`INVALID_PARAMS`, as for the wallet), an abort (`ABORTED`), and
+   * network, indexer or EVM failures during the validation (`NATIVE_ERROR`).
+   */
+  static validateConsignment(
+    consignment: ConsignmentData,
+    params: ValidateConsignmentParams & RgbLibWebRuntimeOptions
+  ): Promise<ConsignmentValidationResult> {
+    return consignments.validateConsignment(consignment, params);
+  }
+
+  /**
    * Unsupported since `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the
    * offchain validator: after the arguments are checked it rejects with
-   * `UNSUPPORTED_CAPABILITY`. What it did before:
+   * `UNSUPPORTED_CAPABILITY`. Use {@link RgbLibWeb.validateConsignment} (with
+   * `txid` for an unbroadcast witness). What it did before:
    *
    * Validates a consignment with the witnesses it bundles, before or after
    * the witness transaction `txid` is broadcast. Needs no wallet, indexer or

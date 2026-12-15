@@ -277,10 +277,49 @@ const inspection = await RgbLibWeb.inspectConsignment(consignment);
   it. `bundleFilter` picks the bundles: `'terminals'` (default), `'all'` or
   `{ witness: txid }`.
 - `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
-  `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator.
+  `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator;
+  use `validateConsignment`.
 - Amounts and other 64-bit integers are decimal strings, as elsewhere.
 - Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
   in the wallet config.
+
+## Validate a consignment
+
+Validation needs no wallet or keys, but an Esplora indexer: it resolves the
+witness transactions on chain, BFA mints through EVM RPC, and the asset's
+reject list.
+
+```ts
+const result = await RgbLibWeb.validateConsignment(consignment, {
+  network: 'regtest',
+  indexerUrl: 'http://127.0.0.1:8094/regtest/api', // default: the network's
+  expectedAssetId: assetId, // optional
+  inspect: 'terminals', // optional: the result then has `inspection`
+});
+if (result.valid) {
+  // { consignmentId, assetId, assetSchema, isTransfer, witnesses, warnings }
+} else {
+  // { error: 'invalid' | 'rejected' | 'mint_unconfirmed'
+  //        | 'asset_mismatch' | 'txid_not_found', details }
+}
+```
+
+- `indexerUrl` defaults to the network's Esplora server; on regtest,
+  signet_custom, signet and mainnet there is none in the browser, so pass one.
+- `txid` takes a witness that may not be broadcast yet from the consignment
+  (its status is `tentative`, `fromConsignment: true`).
+- `minConfirmations` (0 to 255) adds an `unsafeHistory` warning for
+  witnesses mined fewer blocks deep, or not mined, and sets `safeHeight`.
+- `evmRpcUrls` maps EVM chain IDs (decimal) to JSON-RPC URLs, for BFA mints.
+- Witness statuses: `mined` (`height`, `timestamp`, `blockHash` when
+  known), `tentative`, `ignored`, `archived`. Warnings: `unsafeHistory`,
+  `invalidSpvProof`, `other`.
+- A consignment that is not valid, or not for `expectedAssetId`, or without
+  the `txid` witness resolves with `valid: false`. Bad arguments and bytes
+  that are no consignment reject with `INVALID_PARAMS` (or `INVALID_CONFIG`),
+  an indexer that does not answer with `INVALID_PARAMS`, other network or
+  EVM failures with `NATIVE_ERROR`, and `signal` with `ABORTED`.
+- Pass `{ runtime }` or `{ wasmUrl }` as for `inspectConsignment`.
 
 ## Read balances and history
 

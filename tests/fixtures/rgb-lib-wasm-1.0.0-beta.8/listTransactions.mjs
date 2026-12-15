@@ -6,7 +6,7 @@ export const meta = {
   "version": "1.0.0-beta.8",
   "wasmSha256": "f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7",
   "source": "captured",
-  "capturedAt": 1797349296977,
+  "capturedAt": 1797354389335,
   "method": "listTransactions"
 };
 
@@ -22,7 +22,7 @@ export const samples = [
     value: [
       {
         transactionType: "CreateUtxos",
-        txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+        txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
         received: 99999089n,
         sent: 100000000n,
         fee: 911n,
@@ -30,13 +30,13 @@ export const samples = [
       },
       {
         transactionType: "Incoming",
-        txid: "beb6de7d05fd2a0689e2e1c7f4bd720f196b8b4e13109dbd17a279fc097a89e3",
+        txid: "f39accc21221acfffbaa6b43ff9d14d4a2bd41af1731b0c9ea4e40e715a5c8c6",
         received: 100000000n,
         sent: 0n,
-        fee: 3100n,
+        fee: 331n,
         confirmationTime: {
-          height: 126,
-          timestamp: 1797349302n,
+          height: 273,
+          timestamp: 1797354393n,
         },
       },
     ],
@@ -47,57 +47,57 @@ export const samples = [
     value: [
       {
         transactionType: "RgbSend",
-        txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
-        received: 1489n,
-        sent: 2000n,
-        fee: 511n,
-        confirmationTime: {
-          height: 132,
-          timestamp: 1797349312n,
-        },
-      },
-      {
-        transactionType: "RgbSend",
-        txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+        txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
         received: 489n,
         sent: 2000n,
         fee: 511n,
         confirmationTime: {
-          height: 132,
-          timestamp: 1797349312n,
+          height: 277,
+          timestamp: 1797354399n,
         },
       },
       {
         transactionType: "RgbSend",
-        txid: "cf2ea41c55717412f367a5d9dd4a72c50fde94bc41494b03131ab7a98c23df0b",
+        txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
+        received: 1489n,
+        sent: 2000n,
+        fee: 511n,
+        confirmationTime: {
+          height: 277,
+          timestamp: 1797354399n,
+        },
+      },
+      {
+        transactionType: "RgbSend",
+        txid: "7d422d35549464cefe6b7426988f441defba3220c5a72009d2e740245d0ad128",
         received: 691n,
         sent: 1000n,
         fee: 309n,
         confirmationTime: {
-          height: 132,
-          timestamp: 1797349312n,
+          height: 277,
+          timestamp: 1797354399n,
         },
       },
       {
         transactionType: "CreateUtxos",
-        txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+        txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
         received: 99999089n,
         sent: 100000000n,
         fee: 911n,
         confirmationTime: {
-          height: 128,
-          timestamp: 1797349305n,
+          height: 275,
+          timestamp: 1797354396n,
         },
       },
       {
         transactionType: "Incoming",
-        txid: "beb6de7d05fd2a0689e2e1c7f4bd720f196b8b4e13109dbd17a279fc097a89e3",
+        txid: "f39accc21221acfffbaa6b43ff9d14d4a2bd41af1731b0c9ea4e40e715a5c8c6",
         received: 100000000n,
         sent: 0n,
-        fee: 3100n,
+        fee: 331n,
         confirmationTime: {
-          height: 126,
-          timestamp: 1797349302n,
+          height: 273,
+          timestamp: 1797354393n,
         },
       },
     ],
@@ -108,7 +108,7 @@ export const samples = [
     value: [
       {
         transactionType: "Incoming",
-        txid: "63a4eb5640d850f70520e42f0e1530b81489a8eae23f37a82de111a5ce5c0d82",
+        txid: "dc2178ea0a75581702a7689fdc0426265d4f36071616785b6a7afec91bdd1af7",
         received: 10000n,
         sent: 0n,
         fee: 309n,
@@ -116,35 +116,35 @@ export const samples = [
       },
       {
         transactionType: "RgbSend",
-        txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+        txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
         received: 1000n,
         sent: 0n,
         fee: 511n,
         confirmationTime: {
-          height: 132,
-          timestamp: 1797349312n,
+          height: 277,
+          timestamp: 1797354399n,
         },
       },
       {
         transactionType: "CreateUtxos",
-        txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+        txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
         received: 99999089n,
         sent: 100000000n,
         fee: 911n,
         confirmationTime: {
-          height: 132,
-          timestamp: 1797349312n,
+          height: 277,
+          timestamp: 1797354399n,
         },
       },
       {
         transactionType: "Incoming",
-        txid: "bec113b111d1e7d810a17f61d8dc6611d3d0280283fcbcb51d3ab65517514497",
+        txid: "8329668385e976be6a098ad8e84c6936393027345423874507b3b68d7a1888cd",
         received: 100000000n,
         sent: 0n,
-        fee: 3100n,
+        fee: 331n,
         confirmationTime: {
-          height: 128,
-          timestamp: 1797349305n,
+          height: 275,
+          timestamp: 1797354396n,
         },
       },
     ],

@@ -2,6 +2,7 @@
  * Raw capture for fixtures (ADR-0002 step 0): a runtime that forwards to the
  * real `@utexo/rgb-lib-wasm` and records each `Wallet` result, each
  * `Invoice.invoiceData()` and the wallet-less consignment functions
+ * (inspection and validation)
  * before RgbLibWeb decodes them — so before any
  * JSON step. Values are kept as source text (`toSource`), with their types.
  */
@@ -109,6 +110,16 @@ export function recordingRuntime(mod, sink) {
       recordSync('inspectConsignment', () =>
         mod.inspectConsignment(bytes, bundleFilter)
       ),
+    validateConsignment: async (...args) => {
+      try {
+        const value = await mod.validateConsignment(...args);
+        record('validateConsignment', value);
+        return value;
+      } catch (error) {
+        fail('validateConsignment', error);
+        throw error;
+      }
+    },
     checkIndexerUrl: async (indexerUrl, network) => {
       try {
         const value = await mod.checkIndexerUrl(indexerUrl, network);

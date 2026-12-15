@@ -104,6 +104,14 @@ function plan(mods) {
       static: (runtime) =>
         RgbLibWeb.inspectConsignment(CONSIGNMENT, { runtime }),
     },
+    validateConsignment: {
+      static: (runtime) =>
+        RgbLibWeb.validateConsignment(CONSIGNMENT, {
+          network: 'regtest',
+          indexerUrl: ONLINE.indexerUrl,
+          runtime,
+        }),
+    },
     createUtxosEnd: {
       with: { createUtxosBegin: first(mods, 'createUtxosBegin') },
       call: (e) => e.createUtxos({ num: 1, feeRate: 1 }),

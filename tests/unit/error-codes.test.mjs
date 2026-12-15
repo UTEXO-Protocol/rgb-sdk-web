@@ -122,7 +122,10 @@ describe('rgb-lib-wasm beta.8 error texts', () => {
       'Asset with id rgb:unknown-asset not found': 'ASSET_NOT_FOUND',
       'Address error: base58 error': 'INVALID_PARAMS',
       'Invalid consignment': 'INVALID_PARAMS',
+      // getFeeEstimation: no fee data on the stand, or none for 1000 blocks.
       'Cannot estimate fees': 'NATIVE_ERROR',
+      "Internal error: esplora map doesn't contain the expected keys":
+        'NATIVE_ERROR',
     };
     for (const s of captured) {
       assert.ok(s.error in expected, `classify the captured "${s.error}"`);

@@ -6,7 +6,7 @@ export const meta = {
   "version": "1.0.0-beta.8",
   "wasmSha256": "f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7",
   "source": "captured",
-  "capturedAt": 1797349296977,
+  "capturedAt": 1797354389335,
   "method": "sendBtcEnd"
 };
 
@@ -14,6 +14,6 @@ export const samples = [
   {
     label: "sender: send BTC",
     types: {"$":"string"},
-    value: "63a4eb5640d850f70520e42f0e1530b81489a8eae23f37a82de111a5ce5c0d82",
+    value: "dc2178ea0a75581702a7689fdc0426265d4f36071616785b6a7afec91bdd1af7",
   },
 ];

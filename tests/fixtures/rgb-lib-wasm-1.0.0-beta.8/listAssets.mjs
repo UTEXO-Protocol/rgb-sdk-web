@@ -6,7 +6,7 @@ export const meta = {
   "version": "1.0.0-beta.8",
   "wasmSha256": "f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7",
   "source": "captured",
-  "capturedAt": 1797349296977,
+  "capturedAt": 1797354389335,
   "method": "listAssets"
 };
 
@@ -28,14 +28,14 @@ export const samples = [
     value: {
       nia: [
         {
-          assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+          assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
           ticker: "CAPN",
           name: "Capture NIA",
           details: null,
           precision: 2,
           issuedSupply: 1500n,
-          timestamp: 1797349304n,
-          addedAt: 1797349304n,
+          timestamp: 1797354395n,
+          addedAt: 1797354395n,
           balance: {
             settled: 1500n,
             future: 1500n,
@@ -48,7 +48,7 @@ export const samples = [
       cfa: [],
       ifa: [
         {
-          assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+          assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
           ticker: "CAPI",
           name: "Capture IFA",
           details: null,
@@ -56,8 +56,8 @@ export const samples = [
           initialSupply: 500n,
           maxSupply: 1000n,
           knownCirculatingSupply: 700n,
-          timestamp: 1797349304n,
-          addedAt: 1797349304n,
+          timestamp: 1797354395n,
+          addedAt: 1797354395n,
           balance: {
             settled: 500n,
             future: 700n,
@@ -76,14 +76,14 @@ export const samples = [
     value: {
       nia: [
         {
-          assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+          assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
           ticker: "CAPN",
           name: "Capture NIA",
           details: null,
           precision: 2,
           issuedSupply: 1500n,
-          timestamp: 1797349304n,
-          addedAt: 1797349307n,
+          timestamp: 1797354395n,
+          addedAt: 1797354398n,
           balance: {
             settled: 150n,
             future: 150n,

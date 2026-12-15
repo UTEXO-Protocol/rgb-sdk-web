@@ -6,7 +6,7 @@ export const meta = {
   "version": "1.0.0-beta.8",
   "wasmSha256": "f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7",
   "source": "captured",
-  "capturedAt": 1797349296977,
+  "capturedAt": 1797354389335,
   "method": "blindReceive"
 };
 
@@ -15,11 +15,11 @@ export const samples = [
     label: "receiver: blank blinded invoice",
     types: {"$":"object","$.invoice":"string","$.recipientId":"string","$.expirationTimestamp":"bigint","$.batchTransferIdx":"number","$.publicKey":"string","$.address":"null"},
     value: {
-      invoice: "rgb:~/~/~/bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0?expiry=1797352907&pk=77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60&endpoints=rpc://127.0.0.1:3002/json-rpc",
-      recipientId: "bcrt:utxob:1LhW4qtL-o9FHLvr-W4rMvah-NAsHksa-3klgG5j-dCUqxho-kBQX0",
-      expirationTimestamp: 1797352907n,
+      invoice: "rgb:~/~/~/bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p?expiry=1797357998&pk=a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051&endpoints=rpc://127.0.0.1:3002/json-rpc",
+      recipientId: "bcrt:utxob:EmHTtCGK-wzrSt1d-4Ckp3uv-qrDsHlk-o8uQ4m6-9jrrQ5R-RnZ2p",
+      expirationTimestamp: 1797357998n,
       batchTransferIdx: 1,
-      publicKey: "77898ed923f8e1611917049d0b2c7b4d44080c567a2567c636d653bf1edfdf60",
+      publicKey: "a5b1ffcdf9e109a546ac15403fdc10035eaa436cacaf23c210e01c5cbeef7051",
       address: null,
     },
   },
@@ -27,11 +27,11 @@ export const samples = [
     label: "receiver: fail a pending receive",
     types: {"$":"object","$.invoice":"string","$.recipientId":"string","$.expirationTimestamp":"bigint","$.batchTransferIdx":"number","$.publicKey":"string","$.address":"null"},
     value: {
-      invoice: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:SEsBK9Dl-ID7LnQ6-HDi1AiL-abQAGVi-OxdSBho-fFVgoKG-b4eEK?assignment_name=assetOwner&expiry=1797435713&pk=54c995df12be7e5b944f216da1023bac11fe7b7dc2ff8eb6700dfc9267df787f&endpoints=rpc://127.0.0.1:3002/json-rpc",
-      recipientId: "bcrt:utxob:SEsBK9Dl-ID7LnQ6-HDi1AiL-abQAGVi-OxdSBho-fFVgoKG-b4eEK",
-      expirationTimestamp: 1797435713n,
+      invoice: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:4xiZt~jc-pB5DEkB-uDHjb~4-RhWqN1I-Vs8TnBA-XGMS3jj-Nu7vp?assignment_name=assetOwner&expiry=1797440801&pk=193f6bb66600ddb0a28604177c36b3f0fb74811a4716c543802c05953afd0622&endpoints=rpc://127.0.0.1:3002/json-rpc",
+      recipientId: "bcrt:utxob:4xiZt~jc-pB5DEkB-uDHjb~4-RhWqN1I-Vs8TnBA-XGMS3jj-Nu7vp",
+      expirationTimestamp: 1797440801n,
       batchTransferIdx: 4,
-      publicKey: "54c995df12be7e5b944f216da1023bac11fe7b7dc2ff8eb6700dfc9267df787f",
+      publicKey: "193f6bb66600ddb0a28604177c36b3f0fb74811a4716c543802c05953afd0622",
       address: null,
     },
   },

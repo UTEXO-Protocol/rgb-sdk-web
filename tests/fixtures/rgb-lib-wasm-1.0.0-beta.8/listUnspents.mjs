@@ -6,7 +6,7 @@ export const meta = {
   "version": "1.0.0-beta.8",
   "wasmSha256": "f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7",
   "source": "captured",
-  "capturedAt": 1797349296977,
+  "capturedAt": 1797354389335,
   "method": "listUnspents"
 };
 
@@ -23,36 +23,8 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 0,
-          },
-          btcAmount: 1000n,
-          colorable: true,
-          exists: true,
-          derivationIndex: 7,
-        },
-        rgbAllocations: [],
-        pendingBlinded: 0,
-      },
-      {
-        utxo: {
-          outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 1,
-          },
-          btcAmount: 1000n,
-          colorable: true,
-          exists: true,
-          derivationIndex: 0,
-        },
-        rgbAllocations: [],
-        pendingBlinded: 0,
-      },
-      {
-        utxo: {
-          outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 2,
           },
           btcAmount: 1000n,
           colorable: true,
@@ -65,36 +37,8 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 3,
-          },
-          btcAmount: 1000n,
-          colorable: true,
-          exists: true,
-          derivationIndex: 4,
-        },
-        rgbAllocations: [],
-        pendingBlinded: 0,
-      },
-      {
-        utxo: {
-          outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 4,
-          },
-          btcAmount: 1000n,
-          colorable: true,
-          exists: true,
-          derivationIndex: 6,
-        },
-        rgbAllocations: [],
-        pendingBlinded: 0,
-      },
-      {
-        utxo: {
-          outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 5,
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 1,
           },
           btcAmount: 1000n,
           colorable: true,
@@ -107,13 +51,13 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 7,
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 2,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 3,
+          derivationIndex: 7,
         },
         rgbAllocations: [],
         pendingBlinded: 0,
@@ -121,8 +65,22 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 8,
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 3,
+          },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 6,
+        },
+        rgbAllocations: [],
+        pendingBlinded: 0,
+      },
+      {
+        utxo: {
+          outpoint: {
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 5,
           },
           btcAmount: 1000n,
           colorable: true,
@@ -135,8 +93,50 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 6,
+          },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 3,
+        },
+        rgbAllocations: [],
+        pendingBlinded: 0,
+      },
+      {
+        utxo: {
+          outpoint: {
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 7,
+          },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 0,
+        },
+        rgbAllocations: [],
+        pendingBlinded: 0,
+      },
+      {
+        utxo: {
+          outpoint: {
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 8,
+          },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 4,
+        },
+        rgbAllocations: [],
+        pendingBlinded: 0,
+      },
+      {
+        utxo: {
+          outpoint: {
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 4,
           },
           btcAmount: 99991089n,
           colorable: false,
@@ -155,17 +155,17 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 0,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 7,
+          derivationIndex: 5,
         },
         rgbAllocations: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             assignment: {
               Fungible: 1000n,
             },
@@ -177,17 +177,17 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 1,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 0,
+          derivationIndex: 2,
         },
         rgbAllocations: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             assignment: {
               Fungible: 500n,
             },
@@ -199,17 +199,17 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 2,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 5,
+          derivationIndex: 7,
         },
         rgbAllocations: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             assignment: {
               Fungible: 500n,
             },
@@ -221,17 +221,17 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 3,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 4,
+          derivationIndex: 6,
         },
         rgbAllocations: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             assignment: {
               InflationRight: 500n,
             },
@@ -243,27 +243,13 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 4,
-          },
-          btcAmount: 1000n,
-          colorable: true,
-          exists: true,
-          derivationIndex: 6,
-        },
-        rgbAllocations: [],
-        pendingBlinded: 0,
-      },
-      {
-        utxo: {
-          outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
             vout: 5,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 2,
+          derivationIndex: 1,
         },
         rgbAllocations: [],
         pendingBlinded: 0,
@@ -271,8 +257,8 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 7,
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 6,
           },
           btcAmount: 1000n,
           colorable: true,
@@ -285,7 +271,21 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 7,
+          },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 0,
+        },
+        rgbAllocations: [],
+        pendingBlinded: 0,
+      },
+      {
+        utxo: {
+          outpoint: {
+            txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
             vout: 2,
           },
           btcAmount: 489n,
@@ -295,7 +295,7 @@ export const samples = [
         },
         rgbAllocations: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             assignment: {
               InflationRight: 300n,
             },
@@ -307,7 +307,7 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+            txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
             vout: 1,
           },
           btcAmount: 1000n,
@@ -317,7 +317,7 @@ export const samples = [
         },
         rgbAllocations: [
           {
-            assetId: "rgb:r4cOUvVN-H2yfLuL-p1_V_~b-a5luo_h-Z~apRUv-G8cNzyI",
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
             assignment: {
               Fungible: 200n,
             },
@@ -329,8 +329,8 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "a5b4604cac5f0971dfe0657c24a2489b265a384e540149cc2b8ae98d17f2d769",
-            vout: 6,
+            txid: "6cfb2bd3cdeb68134db8d68453950a02e7e1587165bfa86b72a2e0238f50ef41",
+            vout: 4,
           },
           btcAmount: 99991089n,
           colorable: false,
@@ -349,17 +349,17 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 0,
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 1,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 0,
+          derivationIndex: 5,
         },
         rgbAllocations: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             assignment: {
               Fungible: 100n,
             },
@@ -371,27 +371,13 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 1,
-          },
-          btcAmount: 1000n,
-          colorable: true,
-          exists: true,
-          derivationIndex: 1,
-        },
-        rgbAllocations: [],
-        pendingBlinded: 0,
-      },
-      {
-        utxo: {
-          outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
             vout: 2,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 5,
+          derivationIndex: 2,
         },
         rgbAllocations: [],
         pendingBlinded: 0,
@@ -399,7 +385,7 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
             vout: 3,
           },
           btcAmount: 1000n,
@@ -413,13 +399,13 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
             vout: 4,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 7,
+          derivationIndex: 1,
         },
         rgbAllocations: [],
         pendingBlinded: 0,
@@ -427,7 +413,21 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 5,
+          },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 6,
+        },
+        rgbAllocations: [],
+        pendingBlinded: 0,
+      },
+      {
+        utxo: {
+          outpoint: {
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
             vout: 6,
           },
           btcAmount: 1000n,
@@ -441,13 +441,13 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
             vout: 7,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 2,
+          derivationIndex: 0,
         },
         rgbAllocations: [],
         pendingBlinded: 0,
@@ -455,13 +455,13 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
             vout: 8,
           },
           btcAmount: 1000n,
           colorable: true,
           exists: true,
-          derivationIndex: 6,
+          derivationIndex: 7,
         },
         rgbAllocations: [],
         pendingBlinded: 0,
@@ -469,7 +469,7 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "d8aa7517998796d7b81d342691f391b59a74c946313d3525f1bc09f45f88e444",
+            txid: "366a75b6a0cb00b64c1d61bbdb096d5018ae0139c751941639c387b08c5e039f",
             vout: 1,
           },
           btcAmount: 1000n,
@@ -479,7 +479,7 @@ export const samples = [
         },
         rgbAllocations: [
           {
-            assetId: "rgb:CVvpZ85R-XLlcbbX-kMQ1XF1-jo8k3sS-AZI8MR9-5hQN_EE",
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
             assignment: {
               Fungible: 50n,
             },
@@ -491,8 +491,8 @@ export const samples = [
       {
         utxo: {
           outpoint: {
-            txid: "1d203bf0809c26e0619090bee1fa64dd99ba7fdfae5e2c7917159552dba2c518",
-            vout: 5,
+            txid: "30075323d498fe0e840524dfd59e20c382ae0ec7cf4a6d47f42481d510db549e",
+            vout: 0,
           },
           btcAmount: 99991089n,
           colorable: false,

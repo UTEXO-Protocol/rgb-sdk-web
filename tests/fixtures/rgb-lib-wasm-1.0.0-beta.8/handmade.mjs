@@ -11,6 +11,7 @@
 import { rgbLibError } from '../../fake-rgb-lib-wasm.mjs';
 import * as inspectConsignment from './inspectConsignment.mjs';
 import * as listAssets from './listAssets.mjs';
+import * as validateConsignment from './validateConsignment.mjs';
 import { sample, U64_MAX, variant } from '../lib.mjs';
 
 export const meta = {
@@ -23,6 +24,10 @@ export const meta = {
 const assets = sample(listAssets, 'sender: with NIA and IFA');
 const inspection = sample(
   inspectConsignment,
+  'receiver: received NIA consignment'
+);
+const validation = sample(
+  validateConsignment,
   'receiver: received NIA consignment'
 );
 const evm = { chainId: 42161n, address: `0x${'c'.repeat(40)}` };
@@ -256,6 +261,41 @@ export const cases = [
         ],
         metadata: [{ AllowedInflation: 100n }],
       });
+    }),
+  },
+  {
+    method: 'validateConsignment',
+    label: 'every witness status and warning, a block hash, a BFA',
+    basedOn:
+      'validateConsignment: receiver: received NIA consignment; src/no_wallet/validation.rs WitnessValidationStatus, ValidationWarning',
+    value: variant(validation, (v) => {
+      v.assetSchema = 'Bfa';
+      v.isTransfer = false;
+      v.safeHeight = 4_294_967_295;
+      const [mined] = v.witnesses;
+      mined.status = {
+        mined: {
+          height: 1,
+          timestamp: U64_MAX >> 12n,
+          blockHash: 'ab'.repeat(32),
+        },
+      };
+      v.witnesses = [
+        mined,
+        { txid: '01'.repeat(32), status: 'tentative', fromConsignment: true },
+        { txid: '02'.repeat(32), status: 'ignored', fromConsignment: false },
+        { txid: '03'.repeat(32), status: 'archived', fromConsignment: false },
+      ];
+      v.warnings = [
+        { unsafeHistory: { txids: ['01'.repeat(32)] } },
+        {
+          invalidSpvProof: {
+            bundleId: 'bundle:handmade',
+            txid: '02'.repeat(32),
+          },
+        },
+        { other: { details: 'a warning' } },
+      ];
     }),
   },
 ];

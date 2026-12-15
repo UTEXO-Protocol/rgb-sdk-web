@@ -394,6 +394,50 @@ function proxyEndpoint(value: string) {
 }
 
 /**
+ * The Esplora indexer of `indexer` or `indexerUrl`; with `network`, a missing
+ * one falls back to the network default. Electrum and bitcoind are
+ * UNSUPPORTED_CAPABILITY, a missing one INVALID_CONFIG.
+ */
+export function resolveIndexer(
+  params: { indexer?: { type: string; url: string }; indexerUrl?: string },
+  network: string | undefined,
+  operation: string
+): RgbLibWebIndexer {
+  const defaults = network === undefined ? undefined : networkDefaults(network);
+  let indexer: { type: string; url: string } | undefined = params.indexer;
+  if (!indexer) {
+    const endpoint = params.indexerUrl ?? defaults?.indexerUrl;
+    if (!endpoint) invalidConfig('An Esplora indexer is required');
+    if (typeof endpoint !== 'string')
+      invalidConfig('indexerUrl must be a string');
+    indexer = {
+      type: /^(ssl|tcp):\/\//.test(endpoint) ? 'electrum' : 'esplora',
+      url: endpoint,
+    };
+  }
+  if (indexer.type === 'electrum' || indexer.type === 'bitcoind') {
+    throw unsupported(
+      operation,
+      `the ${indexer.type} indexer is not available in the browser; use an Esplora URL`
+    );
+  }
+  if (indexer.type !== 'esplora') invalidConfig('Unsupported indexer type');
+  url(indexer.url, ['https://', 'http://'], 'indexer');
+  return { type: 'esplora', url: indexer.url };
+}
+
+/** One `evmRpcUrls` entry: a positive u64 decimal chain ID and an HTTP(S) URL. */
+export function evmRpcUrl(chainId: string, endpoint: unknown): string {
+  if (
+    !/^[1-9]\d{0,19}$/.test(chainId) ||
+    BigInt(chainId) > 0xffffffffffffffffn
+  ) {
+    invalidConfig('EVM chain IDs must be positive u64 decimal strings');
+  }
+  return url(endpoint as string, ['https://', 'http://'], 'EVM RPC');
+}
+
+/**
  * Validates online parameters. With `network`, a missing indexer or proxy
  * falls back to the network defaults.
  */
@@ -410,36 +454,14 @@ export function resolveConfig(
     invalidConfig('Provide either indexer or indexerUrl');
   }
   const defaults = network === undefined ? undefined : networkDefaults(network);
-  let indexer: { type: string; url: string } | undefined = params.indexer;
-  if (!indexer) {
-    const endpoint = params.indexerUrl ?? defaults?.indexerUrl;
-    if (!endpoint) invalidConfig('An Esplora indexer is required');
-    indexer = {
-      type: /^(ssl|tcp):\/\//.test(endpoint) ? 'electrum' : 'esplora',
-      url: endpoint,
-    };
-  }
-  if (indexer.type === 'electrum' || indexer.type === 'bitcoind') {
-    throw unsupported(
-      operation,
-      `the ${indexer.type} indexer is not available in the browser; use an Esplora URL`
-    );
-  }
-  if (indexer.type !== 'esplora') invalidConfig('Unsupported indexer type');
-  url(indexer.url, ['https://', 'http://'], 'indexer');
+  const indexer = resolveIndexer(params, network, operation);
   const requestedProxy = params.proxyEndpoint ?? defaults?.proxyEndpoint;
   if (!requestedProxy) invalidConfig('A proxy endpoint is required');
   const proxy = proxyEndpoint(requestedProxy);
   const evmRpcUrls: Record<string, string> = {};
   const evmMintLockBlocks: Record<string, RgbLibWebMintLockBlocks> = {};
   for (const [chainId, endpoint] of Object.entries(params.evmRpcUrls ?? {})) {
-    if (
-      !/^[1-9]\d{0,19}$/.test(chainId) ||
-      BigInt(chainId) > 0xffffffffffffffffn
-    ) {
-      invalidConfig('EVM chain IDs must be positive u64 decimal strings');
-    }
-    url(endpoint, ['https://', 'http://'], 'EVM RPC');
+    evmRpcUrl(chainId, endpoint);
     evmRpcUrls[chainId] = endpoint;
     const bounds =
       params.evmMintLockBlocks?.[chainId] ?? DEFAULT_EVM_MINT_LOCK_BLOCKS;
@@ -484,7 +506,7 @@ export function resolveConfig(
     proxyAuthKeys[normalized] = key;
   }
   return {
-    indexer: { type: 'esplora', url: indexer.url },
+    indexer,
     proxyEndpoint: proxy,
     evmRpcUrls,
     evmMintLockBlocks,

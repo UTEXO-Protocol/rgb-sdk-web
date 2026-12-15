@@ -86,13 +86,14 @@ fixtures are still the beta.7 captures, converted to the beta.8 shapes by
 | 4. One-call start: `RgbLibWeb.create()`, `generateKeys`, one config object                              | done  |
 | VSS backup: zero config, `backupToVss()`, automatic upload                                              | done  |
 | VSS restore before connect, unrestored-backup hold                                                      | done  |
-| Byte backup: `exportBackup()` only (byte restore unavailable in beta.8)                                              | done  |
+| Byte backup: `exportBackup()` only (byte restore unavailable in beta.8)                                 | done  |
 | VSS backup and restore e2e against a local VSS server                                                   | done  |
 | Burn: `burn()`, `getBfaCapabilities()`, `getConsignment()`                                              | done  |
 | Prepare, approve, submit: `beginEnd` and `psbt` carriers, with e2e                                      | done  |
 | rgb-lib-wasm 1.0.0-beta.5: Web Lock, `signal`, `witnessVersion`, `checkIndexerUrl`                      | done  |
 | `allowRecklessSchemas` (mainnet schemas) and `getAssetMetadata()`, unit tests                           | done  |
 | rgb-lib-wasm 1.0.0-beta.7: any transfer's consignment, `assetId` in `getReceivedMint()`                 | done  |
+| rgb-lib-wasm 1.0.0-beta.8: `RgbLibWeb.validateConsignment()` through Esplora, with e2e                  | done  |
 | Requested amounts of outgoing transfers in the history, with e2e                                        | done  |
 | `signet_custom` network, unit tests                                                                     | done  |
 | `listPendingVanillaTxs()`, `abortPendingVanillaTx()`; a failed one-step call reserves nothing, with e2e | done  |

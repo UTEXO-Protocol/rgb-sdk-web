@@ -33,11 +33,18 @@ export type {
   ConsignmentRejectList,
   ConsignmentTaggedValue,
   ConsignmentTransition,
+  ConsignmentValidatedWitness,
   ConsignmentValidation,
+  ConsignmentValidationFailure,
+  ConsignmentValidationResult,
+  ConsignmentValidationWarning,
   ConsignmentWitness,
+  ConsignmentWitnessStatus,
   InspectConsignmentOptions,
   RgbLibWebRuntimeOptions,
   ValidateConsignmentOffchainParams,
+  ValidateConsignmentParams,
+  ValidatedConsignment,
 } from './consignment.js';
 export { RgbLibWebError } from './errors.js';
 export type { RgbLibWebErrorCode } from './errors.js';

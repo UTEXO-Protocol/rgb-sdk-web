@@ -52,6 +52,28 @@
 
 ### Added
 
+- **`RgbLibWeb.validateConsignment(consignment, params)`**: rgb-lib-wasm
+  1.0.0-beta.8's validation, without a wallet. It checks the RGB rules,
+  resolves the witnesses through an Esplora indexer (`indexerUrl`, default
+  the network's; required on regtest, signet_custom, signet and mainnet),
+  BFA mints through `evmRpcUrls` and the asset's reject list. `txid` takes an
+  unbroadcast witness from the consignment; `minConfirmations` adds the
+  `unsafeHistory` warning and `safeHeight`; `expectedAssetId` and
+  `inspect` (a bundle filter; the result then has `inspection`) as in
+  rgb-lib; `signal` aborts. A valid consignment resolves with
+  `valid: true`, its witnesses (`mined` with height, timestamp and block
+  hash, `tentative`, `ignored`, `archived`) and warnings; one that is not
+  valid resolves with `valid: false` and `error`: `invalid`, `rejected`,
+  `mint_unconfirmed`, `asset_mismatch` or `txid_not_found`. Bad arguments,
+  bytes that are no consignment, an indexer that does not answer
+  (`INVALID_PARAMS`), an abort (`ABORTED`) and network or EVM failures
+  (`NATIVE_ERROR`) reject. Unknown statuses or warnings reject with
+  `INVALID_NATIVE_RESPONSE`. New types: `ValidateConsignmentParams`,
+  `ConsignmentValidationResult`, `ValidatedConsignment`,
+  `ConsignmentValidationFailure`, `ConsignmentValidatedWitness`,
+  `ConsignmentWitnessStatus`, `ConsignmentValidationWarning`.
+  `validateConsignmentOffchain()` still rejects with
+  `UNSUPPORTED_CAPABILITY`; its message points to `validateConsignment()`.
 - **`RgbLibWeb.inspectConsignment(consignment, options?)`** and
   **`RgbLibWeb.validateConsignmentOffchain(consignment, { txid, network })`**,
   static, over the rgb-lib-wasm functions of the same names. They need no

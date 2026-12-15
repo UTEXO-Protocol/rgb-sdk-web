@@ -6,7 +6,7 @@ export const meta = {
   "version": "1.0.0-beta.8",
   "wasmSha256": "f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7",
   "source": "captured",
-  "capturedAt": 1797349296977,
+  "capturedAt": 1797354389335,
   "method": "inflateEnd"
 };
 
@@ -15,9 +15,9 @@ export const samples = [
     label: "sender: inflate IFA",
     types: {"$":"object","$.txid":"string","$.batchTransferIdx":"number","$.entropy":"bigint"},
     value: {
-      txid: "9a11ff85474d97d516f2a9ded540545983b3571b4c9b37c1748cfc7ee040f6a1",
+      txid: "8f58b7736e4fe6865d70f72c9477c1e882e597fe2e7c103b103d1375040f2045",
       batchTransferIdx: 3,
-      entropy: 18409283392626068603n,
+      entropy: 7071424809759484355n,
     },
   },
 ];

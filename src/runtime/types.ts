@@ -35,6 +35,19 @@ export interface RgbLibWasmRuntime {
   checkIndexerUrl(indexerUrl: string, network: string): Promise<unknown>;
   /** A `ConsignmentInspection`; `bundleFilter` is `"All"`, `"Terminals"` or `{ Witness }`. */
   inspectConsignment(consignment: Uint8Array, bundleFilter: unknown): unknown;
+  /**
+   * A `ConsignmentValidation` of a valid consignment; an invalid one rejects.
+   * `indexerConfig` is `{ Esplora: { url } }`, `evmRpcUrls` a Map keyed by
+   * BigInt chain ID, `options` the `ValidationOptions`.
+   */
+  validateConsignment(
+    consignment: Uint8Array,
+    indexerConfig: unknown,
+    evmRpcUrls: Map<bigint, string>,
+    minConfirmations: number | null,
+    options: unknown,
+    signal?: AbortSignal | null
+  ): Promise<unknown>;
 }
 
 export interface RgbLibWasmInvoice {

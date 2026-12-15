@@ -133,7 +133,9 @@ test('B: estimateFeeRate on regtest', async ({ page }) => {
   wirePageLogging(page);
   await bootWallet(page);
   // Esplora has fee data only after regtest blocks carried transactions; on a
-  // fresh chain `/fee-estimates` is `{}` and rgb-lib rejects.
+  // fresh chain `/fee-estimates` is `{}` and rgb-lib rejects. While bitcoind
+  // builds its estimates the map can lack the keys around the target, which
+  // rgb-lib reports as an internal error.
   let result;
   try {
     result = await wcall(page, 'estimateFeeRate', 1);
@@ -144,7 +146,9 @@ test('B: estimateFeeRate on regtest', async ({ page }) => {
   if (result instanceof PageError) {
     expect(result.code).toBe('NATIVE_ERROR');
     expect(result.operation).toBe('estimateFeeRate');
-    expect(result.detail.message).toMatch(/Cannot estimate fees/);
+    expect(result.detail.message).toMatch(
+      /^(Cannot estimate fees|Internal error: esplora map doesn't contain the expected keys)$/
+    );
   } else {
     expectFields(result, { feeRate: { type: 'number', min: 1 } });
     expectNoWireKeys(result);

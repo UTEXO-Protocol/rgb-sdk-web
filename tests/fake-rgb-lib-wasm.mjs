@@ -36,7 +36,7 @@ function keyHex(key) {
 
 /**
  * `overrides` replaces wallet methods by name, and the module's
- * `checkIndexerUrl` and `inspectConsignment`; `invoice` sets what
+ * `checkIndexerUrl`, `inspectConsignment` and `validateConsignment`; `invoice` sets what
  * `Invoice#invoiceData()` returns.
  */
 export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
@@ -44,6 +44,9 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     checkIndexerUrl = async () => 'Esplora',
     inspectConsignment = () => {
       throw new Error('inspectConsignment is not faked');
+    },
+    validateConsignment = async () => {
+      throw new Error('validateConsignment is not faked');
     },
     ...overrides
   } = all;
@@ -325,6 +328,10 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     inspectConsignment: (bytes, bundleFilter) => {
       record('inspectConsignment', [bytes, bundleFilter]);
       return inspectConsignment(bytes, bundleFilter);
+    },
+    validateConsignment: async (...args) => {
+      record('validateConsignment', args);
+      return validateConsignment(...args);
     },
   };
   return runtime;

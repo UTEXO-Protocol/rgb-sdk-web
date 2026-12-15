@@ -150,6 +150,17 @@ test('capture raw rgb-lib-wasm values', async ({ browser }) => {
       bundleFilter: { witness: sent1.txid },
     });
     await scallError(r, 'inspectConsignment', 'AAAA', {});
+    await scall(r, 'validateConsignment', received, {
+      network: 'regtest',
+      indexerUrl: STAND.indexerUrl,
+    });
+    await scall(r, 'validateConsignment', received, {
+      network: 'regtest',
+      indexerUrl: STAND.indexerUrl,
+      minConfirmations: 1,
+      txid: sent1.txid,
+      inspect: 'terminals',
+    });
 
     await label(r, 'named witness invoice');
     const named = await wcall(r, 'witnessReceive', {

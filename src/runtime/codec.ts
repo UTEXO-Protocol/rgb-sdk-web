@@ -49,7 +49,10 @@ import type {
   ConsignmentOutput,
   ConsignmentRejectList,
   ConsignmentTransition,
+  ConsignmentValidationWarning,
   ConsignmentWitness,
+  ConsignmentWitnessStatus,
+  ValidatedConsignment,
 } from '../consignment.js';
 import { RgbLibWebError } from '../errors.js';
 import { RGB_LIB_ERROR_VARIANTS } from './rgb-lib-messages.generated.js';
@@ -430,6 +433,29 @@ export const FIELDS = {
       isTerminal: 'mapped',
     },
   },
+  // `validateConsignment` (src/no_wallet/validation.rs). `status` and
+  // `warnings` are externally tagged enums, decoded in place.
+  ConsignmentValidation: {
+    rust: 'src/no_wallet/validation.rs ConsignmentValidation',
+    fields: {
+      consignmentId: 'mapped',
+      isTransfer: 'mapped',
+      assetId: 'mapped',
+      assetSchema: 'mapped',
+      safeHeight: 'mapped',
+      witnesses: 'mapped',
+      warnings: 'mapped',
+      inspection: 'mapped',
+    },
+    nested: {
+      witnesses: 'ValidatedWitness',
+      inspection: 'ConsignmentInspection',
+    },
+  },
+  ValidatedWitness: {
+    rust: 'src/no_wallet/validation.rs ValidatedWitness',
+    fields: { txid: 'mapped', status: 'mapped', fromConsignment: 'mapped' },
+  },
   AssignmentsCollection: {
     // Only inside the InsufficientAssignments error.
     rust: 'src/wallet/online.rs AssignmentsCollection',
@@ -479,6 +505,7 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   getAssetMetadata: 'Metadata',
   checkIndexerUrl: null,
   inspectConsignment: 'ConsignmentInspection',
+  validateConsignment: 'ConsignmentValidation',
 };
 
 /**
@@ -1775,6 +1802,85 @@ export function decodeConsignmentInspection(
     ),
     genesis: decodeGenesis(v.genesis),
     witnesses: list(v.witnesses, 'inspected witnesses').map(decodeWitness),
+  };
+}
+
+/** `WitnessValidationStatus`: `{ mined: {…} }` or a unit variant. */
+function decodeWitnessStatus(value: unknown): ConsignmentWitnessStatus {
+  if (typeof value === 'string') {
+    if (value === 'tentative' || value === 'ignored' || value === 'archived')
+      return { type: value };
+    return rejected('Unknown rgb-lib-wasm witness status');
+  }
+  const [variant, inner] = tagged(value, 'witness status');
+  if (variant !== 'mined') rejected('Unknown rgb-lib-wasm witness status');
+  const v = record(inner, 'mined witness');
+  const blockHash = optStr(v.blockHash, 'witness block hash');
+  return {
+    type: 'mined',
+    height: int(v.height, 'witness height', 'u32'),
+    timestamp: toNumber(big(v.timestamp, 'witness timestamp'), 'timestamp'),
+    ...some('blockHash', blockHash),
+  };
+}
+
+/** `ValidationWarning`: `{ unsafeHistory }`, `{ invalidSpvProof }` or `{ other }`. */
+function decodeValidationWarning(value: unknown): ConsignmentValidationWarning {
+  const [variant, inner] = tagged(value, 'validation warning');
+  const v = record(inner, 'validation warning');
+  switch (variant) {
+    case 'unsafeHistory':
+      return {
+        type: 'unsafeHistory',
+        txids: list(v.txids, 'unsafe txids').map((t) => str(t, 'unsafe txid')),
+      };
+    case 'invalidSpvProof':
+      return {
+        type: 'invalidSpvProof',
+        bundleId: str(v.bundleId, 'bundle ID'),
+        txid: str(v.txid, 'SPV proof txid'),
+      };
+    case 'other':
+      return { type: 'other', details: str(v.details, 'warning details') };
+    default:
+      return rejected('Unknown rgb-lib-wasm validation warning');
+  }
+}
+
+/** `validateConsignment`: a valid consignment (an invalid one rejects). */
+export function decodeConsignmentValidation(
+  value: unknown
+): ValidatedConsignment {
+  const v = record(value, 'consignment validation');
+  const safeHeight = absent(v.safeHeight)
+    ? null
+    : int(v.safeHeight, 'safe height', 'u32');
+  const inspection = absent(v.inspection)
+    ? null
+    : decodeConsignmentInspection(v.inspection);
+  return {
+    valid: true,
+    consignmentId: str(v.consignmentId, 'consignment ID'),
+    isTransfer: bool(v.isTransfer, 'isTransfer'),
+    assetId: str(v.assetId, 'validated asset id'),
+    assetSchema: known(
+      str(v.assetSchema, 'asset schema'),
+      ASSET_SCHEMAS,
+      'asset schema'
+    ),
+    ...some('safeHeight', safeHeight),
+    witnesses: list(v.witnesses, 'validated witnesses').map((w) => {
+      const x = record(w, 'validated witness');
+      return {
+        txid: str(x.txid, 'validated witness txid'),
+        status: decodeWitnessStatus(x.status),
+        fromConsignment: bool(x.fromConsignment, 'fromConsignment'),
+      };
+    }),
+    warnings: list(v.warnings, 'validation warnings').map(
+      decodeValidationWarning
+    ),
+    ...some('inspection', inspection),
   };
 }
 

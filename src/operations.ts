@@ -814,16 +814,16 @@ export const abortPendingVanillaTx = {
     return txid.toLowerCase();
   },
   async execute(s: WasmSession, txid: string): Promise<void> {
-    const onlySave =
-      s.unsavedAborts.has(txid) &&
-      !listPendingVanillaTxs.execute(s).some((tx) => tx.txid === txid);
+    const isPending = () =>
+      listPendingVanillaTxs.execute(s).some((tx) => tx.txid === txid);
+    const wasPending = isPending();
+    const onlySave = s.unsavedAborts.has(txid) && !wasPending;
     if (!onlySave) {
       try {
         await s.wallet.abortPendingVanillaTx(txid);
       } catch (error) {
         // Gone from the list: the abort is done in memory, its save failed.
-        if (!listPendingVanillaTxs.execute(s).some((tx) => tx.txid === txid))
-          s.unsavedAborts.add(txid);
+        if (wasPending && !isPending()) s.unsavedAborts.add(txid);
         throw error;
       }
     }

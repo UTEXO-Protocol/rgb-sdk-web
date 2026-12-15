@@ -1124,11 +1124,14 @@ describe('RgbLibWeb pending vanilla transactions', () => {
         'abortPendingVanillaTx'
       );
     assert.equal(names().length, before);
-    await rejects(
-      engine.beginEnd.abortPendingVanillaTx(ID),
-      'NATIVE_ERROR',
-      'abortPendingVanillaTx'
-    );
+    // A missing txid must not turn into a successful flush-only retry.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await rejects(
+        engine.beginEnd.abortPendingVanillaTx(ID),
+        'NATIVE_ERROR',
+        'abortPendingVanillaTx'
+      );
+    }
   });
 
   it('after a failed save, a retry only saves, and works once', async () => {

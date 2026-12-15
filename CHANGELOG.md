@@ -60,9 +60,10 @@
   fingerprint and network). The backup must belong to the config (master
   fingerprint, network, witness version and account keys), else
   `INVALID_PARAMS` and nothing is written. A wallet already saved there is
-  `WALLET_INVALID_STATE` unless `overwrite: true`, which replaces it in one
-  IndexedDB write; a wallet open in a tab is `WALLET_STORAGE_IN_USE`. A
-  wrong password and a damaged file, or one made with rgb-lib-wasm
+  `WALLET_INVALID_STATE` unless `overwrite: true`. Overwrite checks that the
+  saved wallet matches the config before replacing it in one IndexedDB write.
+  An open wallet gives `WALLET_STORAGE_IN_USE`. A wrong password, a damaged
+  file or a backup made with rgb-lib-wasm
   1.0.0-beta.7 or older, are `INVALID_PARAMS`. The restored wallet knows no
   VSS version: an upload is due and conflicts with a server copy until
   `restoreFromVss()`, so a file never replaces a newer cloud backup. Without
@@ -91,17 +92,9 @@
   `ConsignmentWitnessStatus`, `ConsignmentValidationWarning`.
   `validateConsignmentOffchain()` still rejects with
   `UNSUPPORTED_CAPABILITY`; its message points to `validateConsignment()`.
-- **`RgbLibWeb.inspectConsignment(consignment, options?)`** and
-  **`RgbLibWeb.validateConsignmentOffchain(consignment, { txid, network })`**,
-  static, over the rgb-lib-wasm functions of the same names. They need no
-  wallet, keys or network and take the bytes or the base64 string
-  `getConsignment()` returns. Inspection reads the asset, the genesis and the
-  selected bundles (`'terminals'` by default, `'all'` or `{ witness }`); it
-  does not validate. Offchain validation uses the bundled witnesses: it does
-  not show that the transaction is confirmed, does not check that the
-  consignment proves `txid`, and gives `external_anchors` for a BFA history
-  with a mint. An invalid consignment resolves with `valid: false`. 64-bit
-  integers are decimal strings.
+- **`RgbLibWeb.inspectConsignment(consignment, options?)`** reads the asset,
+  genesis and selected bundles without a wallet or network connection.
+  It accepts bytes or base64. Use `validateConsignment()` to validate them.
 
 ## 1.0.0-beta.17 (unreleased)
 

@@ -58,6 +58,9 @@ const PROJECT = {
   getReceivedMint: (c, v) => c.decodeReceivedMints(v),
   issueAssetNia: (c, v) => c.publicNia(c.decodeNia(v)),
   issueAssetIfa: (c, v) => c.publicIfa(c.decodeIfa(v)),
+  issueAssetUda: (c, v) => c.publicUda(c.decodeUda(v)),
+  issueAssetCfa: (c, v) => c.publicCfa(c.decodeCfa(v)),
+  issueAssetBfa: (c, v) => c.publicBfa(c.decodeBfa(v)),
   blindReceive: (c, v) => c.publicReceive(c.decodeReceive(v)),
   witnessReceive: (c, v) => c.publicReceive(c.decodeReceive(v)),
   invoiceData: (c, v) =>
@@ -70,6 +73,10 @@ const PROJECT = {
   getAssetMetadata: (c, v) => c.decodeAssetMetadata(v),
   inspectConsignment: (c, v) => c.decodeConsignmentInspection(v),
   validateConsignment: (c, v) => c.decodeConsignmentValidation(v),
+  inspectPsbt: (c, v) => c.decodePsbtInspection(v),
+  getDescriptors: (c, v) => c.decodeDescriptors(v),
+  exportContract: (c, v) => c.decodeExportedContract(v),
+  fillSpvProofs: (c, v) => c.decodeSpvProofFill(v),
 };
 /** Scalar results the codec does not decode: a string, a count, a flag. */
 const SCALARS = new Set([
@@ -77,6 +84,11 @@ const SCALARS = new Set([
   'createUtxosEnd',
   'sendBtcEnd',
   'failTransfers',
+  'importContract',
+  'drainToBegin',
+  'drainToEnd',
+  'deleteTransfers',
+  'checkProxyUrl',
 ]);
 
 function outcome(run) {
@@ -347,6 +359,8 @@ describe('codec field tables', () => {
       'read by the inflate operation (psbt only), no codec decoder; its fixture is checked by the golden file',
     BurnBeginResult:
       'read by the burn operation (psbt only), no codec decoder; the stand has no burn fixture',
+    LinkBeginResult:
+      'read by the link operations (psbt and batchTransferIdx), no codec decoder; checked by the engine-only unit tests',
     AssignmentsCollection:
       'inside a refresh failure; its text is checked by the golden nested-failure test',
   };
@@ -369,7 +383,14 @@ describe('codec field tables', () => {
       seen[struct] ??= new Set();
       for (const [k, v] of Object.entries(value)) {
         const child = table.nested?.[k];
-        copy[k] = child ? wrap(child, v) : v;
+        const entry = table.maps?.[k];
+        copy[k] = child
+          ? wrap(child, v)
+          : entry && v !== null && typeof v === 'object'
+            ? Object.fromEntries(
+                Object.entries(v).map(([i, m]) => [i, wrap(entry, m)])
+              )
+            : v;
         seen[struct].add(k);
       }
       return new Proxy(copy, {

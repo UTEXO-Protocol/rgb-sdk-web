@@ -10,7 +10,7 @@
  * 1. restore into a scratch data directory, which proves the password and
  *    the format;
  * 2. check the restored wallet belongs to the config: fingerprint, network,
- *    witness version and xpubs; a mismatch is INVALID_PARAMS;
+ *    address reuse, witness version and xpubs; a mismatch is INVALID_PARAMS;
  * 3. write it at the wallet's key: with rgb-lib-wasm's own restore when the
  *    key is free, or, with `overwrite`, by copying the scratch snapshot over
  *    the old one in one IndexedDB transaction (`snapshots.ts`); without
@@ -166,6 +166,28 @@ async function checkProfile(
         profile.keys.accountXpubColored
     )
       throw invalid(`The ${source} has other account keys than this config`);
+    // rgb-lib refuses to open a snapshot with other values; say it here.
+    // Absent is rgb-lib's serde default, false.
+    for (const [field, option, expected] of [
+      ['addressReuseVanilla', 'reuseAddresses', profile.reuseAddresses],
+      [
+        'addressReuseColoredAuto',
+        'reuseColoredAddresses',
+        profile.reuseColoredAddresses,
+      ],
+    ] as const) {
+      const reuse = data[field] ?? false;
+      if (typeof reuse !== 'boolean')
+        throw new RgbLibWebError(
+          'INVALID_NATIVE_RESPONSE',
+          `${field} is not a boolean`,
+          OPERATION
+        );
+      if (reuse !== expected)
+        throw invalid(
+          `The ${source} has ${option}: ${reuse}, this config has ${expected}; the value is fixed when a wallet is created`
+        );
+    }
   } finally {
     wallet.free();
   }

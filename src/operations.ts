@@ -51,7 +51,14 @@ import type {
 import * as codec from './runtime/codec.js';
 import { integer } from './config.js';
 import type { VssSetting } from './config.js';
-import { RgbLibWebError, isCannotEndTransfer, unsupported } from './errors.js';
+import {
+  RgbLibWebError,
+  asCause,
+  isCannotEndTransfer,
+  messageOf,
+  rgbLibWasmErrorCode,
+  unsupported,
+} from './errors.js';
 import { summarizePsbt } from './runtime/psbt.js';
 import { vssTargetId } from './vss-state.js';
 import type { WasmSession } from './runtime/session.js';
@@ -122,7 +129,7 @@ function u64(
  * supply (and max supply including inflation) fits the numeric public asset
  * model. Balances never exceed the max supply, so this bounds them too.
  */
-function issuanceAmounts(
+export function issuanceAmounts(
   amounts: readonly (number | bigint | string)[],
   inflationAmounts: readonly (number | bigint | string)[] = []
 ): { amounts: string[]; inflationAmounts: string[] } {
@@ -198,8 +205,8 @@ function resolveReceiveAssignment(
   return resolved;
 }
 
-/** rgb-lib-wasm has NIA, IFA and BFA; CFA and UDA filters are unsupported input. */
-const WASM_SCHEMAS = ['Nia', 'Ifa', 'Bfa'];
+/** Every schema of rgb-lib-wasm beta.8. */
+const WASM_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'];
 function validateAssetSchemas(schemas: unknown): string[] {
   if (schemas === undefined) return [];
   if (!Array.isArray(schemas))
@@ -208,12 +215,6 @@ function validateAssetSchemas(schemas: unknown): string[] {
       'filterAssetSchemas'
     );
   for (const schema of schemas) {
-    if (schema === 'Cfa' || schema === 'Uda')
-      throw new RgbLibWebError(
-        'UNSUPPORTED_CAPABILITY',
-        `listAssets: the ${schema} schema is not supported by the rgb-lib-wasm engine`,
-        'listAssets'
-      );
     if (!WASM_SCHEMAS.includes(schema))
       throw new ValidationError(
         `Unknown asset schema: ${String(schema)}`,
@@ -224,17 +225,17 @@ function validateAssetSchemas(schemas: unknown): string[] {
 }
 
 /** A u64 input, checked (INVALID_AMOUNT), as the BigInt the runtime takes. */
-function wireU64(
+export function wireU64(
   value: number | bigint | string,
   field: string,
   positive = false
 ): bigint {
   return BigInt(u64(value, field, positive));
 }
-function wireFeeRate(value: number | undefined): bigint {
+export function wireFeeRate(value: number | undefined): bigint {
   return BigInt(feeRate(value));
 }
-function minConfirmations(
+export function minConfirmations(
   value: number | undefined,
   fallback: number,
   min: number
@@ -518,8 +519,62 @@ export const burn = operation({
 
 // ── receive and send ────────────────────────────────────────────────────────
 
+/**
+ * Receive options of rgb-lib-wasm beta.8 that React Native and WDK do not
+ * have, so only `RgbLibWeb` takes them (not core's `ReceiveParams`).
+ */
+export interface RgbLibWebReceiveOptions {
+  /**
+   * How many transfers the invoice takes (rgb-lib's `quota`), default 1. A
+   * blind receive takes at most `maxAllocationsPerUtxo`.
+   */
+  quota?: number;
+  /**
+   * How rgb-lib checks the received amount: `Whatever` (default: any amount
+   * is accepted), `Exact` or `AtLeast` the invoice amount. `Exact` and
+   * `AtLeast` need an `amount`.
+   */
+  receiveAmountPolicy?: 'Whatever' | 'Exact' | 'AtLeast';
+  /** The invoice's encryption preference; rgb-lib's default `Required`. */
+  encryption?: 'Required' | 'Unsupported' | 'Optional';
+  /**
+   * Witness receive only: reuse the `address` of an earlier witness receive
+   * on this wallet (its result's `address`). Reuse links the payments
+   * on-chain.
+   */
+  address?: string;
+  /**
+   * Make an invoice with no transport endpoint: the sender pays it out of
+   * band and hands over the consignment, which `provideOutOfBandConsignment`
+   * takes; then give the sender the ACK so it can call
+   * `provideOutOfBandAck(recipientId)`. Works offline. Not with a `quota`
+   * above 1 or an `address`.
+   */
+  outOfBand?: boolean;
+}
+
+const RECEIVE_AMOUNT_POLICIES = ['Whatever', 'Exact', 'AtLeast'] as const;
+const ENCRYPTIONS = ['Required', 'Unsupported', 'Optional'] as const;
+
+function oneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  field: string
+): T | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'string' || !allowed.includes(value as T))
+    throw new ValidationError(
+      `${field} must be one of ${allowed.join(', ')}`,
+      field
+    );
+  return value as T;
+}
+
 export const receive = operation({
-  prepare: (p: ReceiveParams & { witness?: boolean }, witness?: boolean) => {
+  prepare: (
+    p: ReceiveParams & RgbLibWebReceiveOptions & { witness?: boolean },
+    witness?: boolean
+  ) => {
     // The same check order as before the split: the first error is the same.
     const useWitness = witness ?? p.witness ?? true;
     const duration = integer(
@@ -531,39 +586,92 @@ export const receive = operation({
     const kind = resolveReceiveAssignment(p.assignmentKind, p.amount);
     const amount =
       p.amount === undefined ? null : wireU64(p.amount, 'amount', true);
+    const policy =
+      oneOf(
+        p.receiveAmountPolicy,
+        RECEIVE_AMOUNT_POLICIES,
+        'receiveAmountPolicy'
+      ) ?? 'Whatever';
+    if (policy !== 'Whatever' && amount === null)
+      throw new ValidationError(
+        `receiveAmountPolicy ${policy} needs an amount`,
+        'receiveAmountPolicy'
+      );
+    if (
+      p.quota !== undefined &&
+      (!Number.isSafeInteger(p.quota) || p.quota < 1 || p.quota > 0xffffffff)
+    )
+      throw new ValidationError(
+        'quota must be an integer between 1 and 4294967295',
+        'quota'
+      );
+    const quota = p.quota ?? null;
+    const address = p.address === undefined ? null : p.address;
+    if (address !== null) {
+      if (typeof address !== 'string' || address.length === 0)
+        throw new ValidationError(
+          'address must be a non-empty string',
+          'address'
+        );
+      if (!useWitness)
+        throw new ValidationError(
+          'address is for a witness receive only',
+          'address'
+        );
+    }
+    if (p.outOfBand !== undefined && typeof p.outOfBand !== 'boolean')
+      throw new ValidationError('outOfBand must be a boolean', 'outOfBand');
+    const outOfBand = p.outOfBand ?? false;
+    if (outOfBand && quota !== null && quota > 1)
+      throw new ValidationError(
+        'an out-of-band invoice takes one transfer: quota must be 1',
+        'quota'
+      );
+    if (outOfBand && address !== null)
+      throw new ValidationError(
+        'address needs a transport endpoint: not with outOfBand',
+        'address'
+      );
     return {
       witness: useWitness,
+      outOfBand,
       assetId: p.assetId ?? null,
       duration,
       // An Assignment: { Fungible: n } and { InflationRight: n } carry the
       // amount; the other kinds are unit variants.
       assignment: amount === null ? kind : { [kind]: amount },
       minConfirmations: minConfirmations(p.minConfirmations, 0, 0),
+      policy,
+      encryption: oneOf(p.encryption, ENCRYPTIONS, 'encryption'),
+      quota,
+      address,
     };
   },
-  async execute(s: WasmSession, v, online: OnlineContext) {
+  async execute(s: WasmSession, v, online: OnlineContext | undefined) {
     // The expiry starts when the invoice is made.
     const expiry = wireU64(
       Math.floor(Date.now() / 1000) + v.duration,
       'expirationTimestamp'
     );
-    // `Whatever`: any received amount is accepted, as before beta.8. No
-    // encryption choice and no quota (one transfer), as on React Native.
+    // Without options: `Whatever` (any received amount is accepted, as
+    // before beta.8), rgb-lib's encryption default and one transfer, as on
+    // React Native.
+    // Out of band: no endpoint, and no connection needed.
     const args = [
-      s.connected(),
+      v.outOfBand ? s.readHandle(true) : s.connected(),
       v.assetId,
       v.assignment,
-      'Whatever',
+      v.policy,
       expiry,
-      [online.proxyEndpoint],
+      v.outOfBand ? [] : [online!.proxyEndpoint],
       v.minConfirmations,
-      null,
-      null,
+      v.encryption,
+      v.quota,
     ] as const;
     return codec.publicReceive(
       codec.decodeReceive(
         await (v.witness
-          ? s.wallet.witnessReceive(...args)
+          ? s.wallet.witnessReceive(...args, v.address)
           : s.wallet.blindReceive(...args))
       )
     );
@@ -594,7 +702,23 @@ const DEFAULT_SEND_EXPIRY_SECONDS = 3600n;
 /** Time left to detect the ACK and broadcast before the invoice expires. */
 const SEND_EXPIRY_MARGIN_SECONDS = 600n;
 
-function prepareSend(p: OnchainSendRequestModel) {
+/**
+ * Send options of rgb-lib-wasm beta.8 that React Native and WDK do not have,
+ * so only `RgbLibWeb` takes them (not core's `OnchainSendRequestModel`).
+ */
+export interface RgbLibWebSendOptions {
+  /**
+   * Pay an invoice that has no transport endpoint out of band. Without it
+   * such an invoice is refused (`UNSUPPORTED_CAPABILITY`), also through the
+   * facade. The send then waits (`WaitingCounterparty`) until the app hands
+   * the consignment (`getConsignment(assetId, txid)`) to the receiver, gets
+   * its ACK back and calls `provideOutOfBandAck(recipientId)`, which
+   * broadcasts the TX. An invoice with an endpoint is `INVALID_PARAMS` with it.
+   */
+  outOfBand?: boolean;
+}
+
+function prepareSend(p: OnchainSendRequestModel & RgbLibWebSendOptions) {
   // The send always syncs; skipSync: true is refused, not ignored.
   if (p.skipSync === true)
     throw new RgbLibWebError(
@@ -614,15 +738,38 @@ function prepareSend(p: OnchainSendRequestModel) {
             : wireU64(p.witnessData.blinding, 'blinding'),
       }
     : null;
+  if (p.outOfBand !== undefined && typeof p.outOfBand !== 'boolean')
+    throw new ValidationError('outOfBand must be a boolean', 'outOfBand');
   return {
     invoice: p.invoice,
     assetId: p.assetId ?? null,
     amount,
     witnessData,
+    outOfBand: p.outOfBand ?? false,
     donation: p.donation ?? false,
     feeRate: wireFeeRate(p.feeRate),
     minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
   };
+}
+
+/**
+ * The schema of the asset a send moves: the invoice's, else the wallet's own
+ * record of the asset. An asset the wallet does not know gives `null`, and
+ * `sendBegin` reports it.
+ */
+function schemaOf(
+  s: WasmSession,
+  invoice: { assetSchema: string | null },
+  assetId: string
+): string | null {
+  if (invoice.assetSchema !== null) return invoice.assetSchema;
+  let metadata: unknown;
+  try {
+    metadata = s.wallet.getAssetMetadata(assetId);
+  } catch {
+    return null;
+  }
+  return codec.decodeAssetMetadata(metadata).assetSchema;
 }
 
 /** The Kotlin bridge's `send()` up to signing: invoice checks, then begin. */
@@ -642,10 +789,28 @@ async function beginSend(
     v.assetId !== invoice.assetId
   )
     fail('Asset override does not match invoice');
+  // rgb-lib-wasm beta.8 pays an invoice with no transport endpoint out of
+  // band: the send waits for provideOutOfBandAck, which only RgbLibWeb has,
+  // so the caller must ask for it, or the assets stay locked in the send.
+  if (invoice.transportEndpoints.length === 0 && !v.outOfBand)
+    throw unsupported(
+      'onchainSend',
+      'the invoice has no transport endpoint, so it would be paid out of band; pass outOfBand: true to RgbLibWeb to do so'
+    );
+  if (invoice.transportEndpoints.length > 0 && v.outOfBand)
+    fail('outOfBand: the invoice has a transport endpoint');
   const asset = invoice.assetId ?? v.assetId ?? fail('Asset ID is required');
   const n = v.amount;
   let assignment: unknown;
-  if (invoice.assignment.type === 'Any') {
+  if (
+    invoice.assignment.type === 'Any' &&
+    schemaOf(s, invoice, asset) === 'Uda'
+  ) {
+    // rgb-lib makes a blank invoice `Any`; a UDA moves its one token.
+    if (n !== null && n !== 1n)
+      fail('A UDA is sent whole: amount must be 1 or absent');
+    assignment = 'NonFungible';
+  } else if (invoice.assignment.type === 'Any') {
     if (n === null || n === 0n) fail('Amount is required');
     assignment = { Fungible: n };
   } else if (invoice.assignment.type === 'Fungible') {
@@ -667,7 +832,10 @@ async function beginSend(
     recipientId: invoice.recipientId,
     witnessData: v.witnessData,
     assignment,
-    transportEndpoints: invoice.transportEndpoints,
+    // rgb-lib-wasm beta.8 takes at most one endpoint per recipient
+    // (MAX_TRANSPORT_ENDPOINTS = 1); a native rgb-lib invoice may list up to
+    // three, in the receiver's order of preference: the first is used.
+    transportEndpoints: invoice.transportEndpoints.slice(0, 1),
     publicKey: invoice.publicKey,
     encryption: invoice.encryption,
     expirationTimestamp: invoiceExpiry,
@@ -711,7 +879,7 @@ export interface BurnBeginResult extends EstimateFeeResult {
   batchTransferIdx: number;
 }
 
-function signedPsbtOf(p: { signedPsbt: string }): string {
+export function signedPsbtOf(p: { signedPsbt: string }): string {
   if (typeof p.signedPsbt !== 'string' || p.signedPsbt.length === 0)
     throw new ValidationError(
       'signedPsbt must be a non-empty string',
@@ -844,11 +1012,90 @@ export const onchainSendEnd = operation({
     signedPsbt: signedPsbtOf(p),
     skipSync: skipSyncOf(p.skipSync),
   }),
-  execute: (s: WasmSession, v) =>
-    endOnce(s, v.signedPsbt, 'Send', () =>
-      s.wallet.sendEnd(s.connected(), v.signedPsbt)
-    ),
+  async execute(s: WasmSession, v) {
+    try {
+      return await endOnce(s, v.signedPsbt, 'Send', () =>
+        s.wallet.sendEnd(s.connected(), v.signedPsbt)
+      );
+    } catch (error) {
+      if (rgbLibWasmErrorCode(messageOf(error)) !== 'SEND_CANCELLED')
+        throw error;
+      throw await releaseCancelledSend(s, v.signedPsbt, error);
+    }
+  },
 });
+
+/**
+ * Marks an error whose operation still changed the wallet before it failed,
+ * so the backend queues the automatic VSS upload as for a success.
+ */
+export const CHANGED_WALLET: unique symbol = Symbol(
+  'rgb-sdk-web.changedWallet'
+);
+
+/** Whether an operation that failed with `error` changed the wallet. */
+export function changedWallet(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { [CHANGED_WALLET]?: unknown })[CHANGED_WALLET] === true
+  );
+}
+
+/**
+ * A cancelled send can never complete, but `onchainSendBegin` saved it as
+ * `Initiated`, which keeps its inputs reserved: refresh skips it, and only
+ * `failTransfers` releases it. Fail it here, so a new send can use the inputs.
+ * The result is always `SEND_CANCELLED`: a cleanup that fails only changes
+ * what its message says to do.
+ */
+async function releaseCancelledSend(
+  s: WasmSession,
+  signedPsbt: string,
+  cause: unknown
+): Promise<RgbLibWebError> {
+  let detail: string;
+  let released = false;
+  let batchTransferIdx: number | undefined;
+  try {
+    const { txid } = summarizePsbt(signedPsbt);
+    const initiated = codec
+      .decodeTransfers(s.wallet.listTransfers('AnyOrNone', { Txid: txid }))
+      .find(
+        (t) => t.txid === txid && t.kind === 'Send' && t.status === 'Initiated'
+      );
+    if (!initiated) {
+      detail = 'nothing was reserved';
+    } else {
+      batchTransferIdx = initiated.batchTransferIdx;
+      released = codec.bool(
+        await s.wallet.failTransfers(
+          s.connected(),
+          batchTransferIdx,
+          false,
+          true
+        ),
+        'fail transfers result'
+      );
+      detail = released
+        ? 'its inputs were released'
+        : `its inputs were not released: call failTransfers({ batchTransferIdx: ${batchTransferIdx} })`;
+    }
+  } catch {
+    detail =
+      batchTransferIdx === undefined
+        ? 'release its inputs with failTransfers() for its batch transfer'
+        : `release its inputs with failTransfers({ batchTransferIdx: ${batchTransferIdx} })`;
+  }
+  const error = new RgbLibWebError(
+    'SEND_CANCELLED',
+    `The send was cancelled: its signed transaction was revoked after a failed consignment post, so it can never complete. Begin a new send; ${detail}`,
+    'onchainSendEnd',
+    asCause(cause)
+  );
+  if (released) Object.defineProperty(error, CHANGED_WALLET, { value: true });
+  return error;
+}
 
 export const inflateBegin = operation({
   prepare: inflate.prepare,

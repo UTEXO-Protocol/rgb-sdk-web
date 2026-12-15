@@ -30,6 +30,12 @@ export type RgbLibWebErrorCode =
   | 'CONSIGNMENT_NOT_FOUND'
   | 'INVALID_PARAMS'
   | 'INSUFFICIENT_FUNDS'
+  /**
+   * A send whose end failed to post a consignment after its signed TX was
+   * registered: the sender proxy revoked the TX, so this send can never
+   * complete and ending it again is refused. Begin a new send.
+   */
+  | 'SEND_CANCELLED'
   | 'NATIVE_ERROR';
 
 const PROTOCOL = 'RGB_L1';
@@ -66,7 +72,7 @@ export class WasmRejection extends Error {
   }
 }
 
-function messageOf(value: unknown): string {
+export function messageOf(value: unknown): string {
   const message = (value as { message?: unknown } | null)?.message;
   return typeof message === 'string' ? message : String(value);
 }

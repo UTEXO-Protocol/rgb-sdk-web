@@ -41,7 +41,8 @@ test('B: address, funding, balance, UTXOs, unspents, transactions', async ({
   expect(address.startsWith('bcrt1p'), `regtest taproot, got ${address}`).toBe(
     true
   );
-  expect(await wcall(page, 'getAddress')).not.toBe(address);
+  // reuseAddresses defaults to true: the first vanilla address each time.
+  expect(await wcall(page, 'getAddress')).toBe(address);
 
   const before = await wcall(page, 'getBtcBalance');
   expectFields(before, BALANCE);

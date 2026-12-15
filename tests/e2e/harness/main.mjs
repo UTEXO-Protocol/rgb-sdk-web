@@ -95,7 +95,8 @@ window.harness = {
 
   /**
    * cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir?, unlock?, vssUrl?,
-   * vss?, evmRpcUrls?, evmMintLockBlocks? }.
+   * vss?, evmRpcUrls?, evmMintLockBlocks?, reuseAddresses?,
+   * reuseColoredAddresses? }.
    * A fresh dataDir per boot unless the spec passes one (persistence specs).
    */
   boot: (cfgJson) =>
@@ -124,6 +125,12 @@ window.harness = {
         // The stand has no VSS server: off unless the spec sets one.
         ...(cfg.vss ? { vss: cfg.vss } : { vssUrl: cfg.vssUrl ?? null }),
         ...(runtime ? { runtime } : {}),
+        ...(cfg.reuseAddresses !== undefined && {
+          reuseAddresses: cfg.reuseAddresses,
+        }),
+        ...(cfg.reuseColoredAddresses !== undefined && {
+          reuseColoredAddresses: cfg.reuseColoredAddresses,
+        }),
       });
       await wallet.init();
       if (cfg.unlock !== false) {
@@ -142,7 +149,8 @@ window.harness = {
 
   /**
    * The README quick start: keys from the package, one create() call, the
-   * engine used directly. cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir? }; on
+   * engine used directly. cfg: { indexerUrl, proxyEndpoint, mnemonic?, dataDir?,
+   * reuseAddresses? }; on
    * regtest the connection settings must be in the config (no defaults).
    */
   start: (cfgJson) =>
@@ -159,6 +167,9 @@ window.harness = {
         indexerUrl: cfg.indexerUrl,
         proxyEndpoint: cfg.proxyEndpoint,
         vssUrl: cfg.vssUrl ?? null,
+        ...(cfg.reuseAddresses !== undefined && {
+          reuseAddresses: cfg.reuseAddresses,
+        }),
       });
       statusEl.textContent = 'wallet started';
       return { mnemonic: keys.mnemonic, keys };

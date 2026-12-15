@@ -159,6 +159,85 @@ describe('receive assignment rules', () => {
   });
 });
 
+describe('engine-only receive options (rgb-lib-wasm beta.8)', () => {
+  it('passes quota, receiveAmountPolicy and encryption', async () => {
+    for (const method of ['blindReceive', 'witnessReceive']) {
+      const { engine, runtime } = await ready();
+      await engine[method]({
+        assetId: ASSET_ID,
+        amount: 5,
+        quota: 3,
+        receiveAmountPolicy: 'AtLeast',
+        encryption: 'Optional',
+      });
+      const args = argsOf(runtime, method);
+      assert.equal(args[3], 'AtLeast', method);
+      assert.equal(args[7], 'Optional', method);
+      assert.equal(args[8], 3, method);
+    }
+  });
+
+  it('passes a witness address to reuse, and returns the address', async () => {
+    const { engine, runtime } = await ready({
+      overrides: {
+        witnessReceive: async () => ({
+          invoice: 'rgb:invoice',
+          recipientId: 'wvout:x',
+          expirationTimestamp: 1800000000n,
+          batchTransferIdx: 4,
+          publicKey: 'pk',
+          address: 'bcrt1pfirst',
+        }),
+      },
+    });
+    const result = await engine.witnessReceive({
+      assetId: ASSET_ID,
+      address: 'bcrt1pfirst',
+    });
+    assert.equal(argsOf(runtime, 'witnessReceive')[9], 'bcrt1pfirst');
+    assert.equal(result.address, 'bcrt1pfirst');
+  });
+
+  const refusals = [
+    [
+      'blindReceive',
+      { amount: 1, quota: 0 },
+      'quota must be an integer between 1 and 4294967295',
+    ],
+    [
+      'blindReceive',
+      { receiveAmountPolicy: 'Exact' },
+      'receiveAmountPolicy Exact needs an amount',
+    ],
+    [
+      'blindReceive',
+      { amount: 1, receiveAmountPolicy: 'exact' },
+      'receiveAmountPolicy must be one of Whatever, Exact, AtLeast',
+    ],
+    [
+      'blindReceive',
+      { amount: 1, encryption: 'None' },
+      'encryption must be one of Required, Unsupported, Optional',
+    ],
+    [
+      'blindReceive',
+      { amount: 1, address: 'bcrt1pfirst' },
+      'address is for a witness receive only',
+    ],
+    ['witnessReceive', { address: '' }, 'address must be a non-empty string'],
+  ];
+  for (const [method, params, message] of refusals)
+    it(`${method} refuses ${JSON.stringify(params)} before any call`, async () => {
+      const env = await ready();
+      await refused(
+        env,
+        () => env.engine[method]({ assetId: ASSET_ID, ...params }),
+        'INVALID_PARAMS',
+        message
+      );
+    });
+});
+
 describe('onchainSend invoice rules', () => {
   /** sendBegin's arguments after the online handle. */
   const begin = (runtime) => argsOf(runtime, 'sendBegin').slice(1, 9);
@@ -270,6 +349,115 @@ describe('onchainSend invoice rules', () => {
       );
       assert.ok(!names().includes('sendBegin'));
     });
+
+  for (const step of ['onchainSend', 'onchainSendBegin'])
+    it(`${step} refuses an invoice with no transport endpoint (out of band) without sendBegin`, async (t) => {
+      clock(t);
+      const env = await ready({ invoice: invoice({ transportEndpoints: [] }) });
+      const run =
+        step === 'onchainSend'
+          ? env.engine.onchainSend({ invoice: 'rgb:x', amount: 10 })
+          : env.engine.beginEnd.onchainSendBegin({
+              invoice: 'rgb:x',
+              amount: 10,
+            });
+      await assert.rejects(run, (e) => {
+        assert.ok(isEngineError(e, 'UNSUPPORTED_CAPABILITY'), e.message);
+        assert.equal(e.operation, step);
+        assert.match(e.message, /no transport endpoint.*out of band/);
+        return true;
+      });
+      assert.ok(!env.names().includes('sendBegin'));
+    });
+
+  for (const schema of ['Uda', 'Cfa']) {
+    it(`decodeRGBInvoice reads a ${schema} invoice`, async () => {
+      const { engine } = await ready({
+        invoice: invoice({ assetSchema: schema }),
+      });
+      const decoded = await engine.decodeRGBInvoice({ invoice: 'rgb:x' });
+      assert.equal(decoded.assetSchema, schema);
+    });
+  }
+
+  it('onchainSend pays a Cfa invoice with the amount', async (t) => {
+    clock(t);
+    const env = await ready({ invoice: invoice({ assetSchema: 'Cfa' }) });
+    await env.engine.onchainSend({ invoice: 'rgb:x', amount: 10 });
+    const [, recipients] = argsOf(env.runtime, 'sendBegin');
+    assert.deepEqual(recipients[ASSET_ID][0].assignment, { Fungible: 10n });
+  });
+
+  for (const amount of [undefined, 1])
+    it(`onchainSend moves the UDA token of an Any invoice (amount ${amount})`, async (t) => {
+      clock(t);
+      const env = await ready({ invoice: invoice({ assetSchema: 'Uda' }) });
+      await env.engine.onchainSend({ invoice: 'rgb:x', amount });
+      const [, recipients] = argsOf(env.runtime, 'sendBegin');
+      assert.equal(recipients[ASSET_ID][0].assignment, 'NonFungible');
+    });
+
+  it('onchainSend refuses another amount of a UDA', async (t) => {
+    clock(t);
+    const env = await ready({ invoice: invoice({ assetSchema: 'Uda' }) });
+    await assert.rejects(
+      env.engine.onchainSend({ invoice: 'rgb:x', amount: 10 }),
+      (e) =>
+        isEngineError(e, 'INVALID_PARAMS') &&
+        /UDA is sent whole/.test(e.message)
+    );
+    assert.ok(!env.names().includes('sendBegin'));
+  });
+
+  it("a blank invoice takes the schema from the wallet's own asset", async (t) => {
+    clock(t);
+    const env = await ready({
+      invoice: invoice({ assetSchema: null, assetId: null }),
+      overrides: {
+        getAssetMetadata: () => ({
+          assetSchema: 'Uda',
+          name: 'Unique',
+          precision: 0,
+          ticker: 'UDA',
+          details: null,
+          timestamp: 1700000000n,
+          initialSupply: 1n,
+          maxSupply: 1n,
+          knownCirculatingSupply: 1n,
+          rejectList: null,
+          linkedFromContract: null,
+          linkedToContract: null,
+          token: null,
+          bridgeLocation: null,
+        }),
+      },
+    });
+    await env.engine.onchainSend({ invoice: 'rgb:x', assetId: ASSET_ID });
+    const [, recipients] = argsOf(env.runtime, 'sendBegin');
+    assert.equal(recipients[ASSET_ID][0].assignment, 'NonFungible');
+  });
+
+  it('passes only the first of several transport endpoints (wasm allows one)', async (t) => {
+    clock(t);
+    const { engine, runtime } = await ready({
+      invoice: invoice({
+        transportEndpoints: ['rpc://first', 'rpc://second', 'rpc://third'],
+      }),
+    });
+    await engine.onchainSend({ invoice: 'rgb:x', amount: 10 });
+    assert.deepEqual(begin(runtime)[0][ASSET_ID][0].transportEndpoints, [
+      'rpc://first',
+    ]);
+  });
+
+  it('decodeRGBInvoice still shows every transport endpoint', async () => {
+    const endpoints = ['rpc://first', 'rpc://second'];
+    const { engine } = await ready({
+      invoice: invoice({ transportEndpoints: endpoints }),
+    });
+    const decoded = await engine.decodeRGBInvoice({ invoice: 'rgb:x' });
+    assert.deepEqual(decoded.transportEndpoints, endpoints);
+  });
 
   const assignments = [
     [

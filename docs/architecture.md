@@ -10,6 +10,8 @@ src/
   rgb-lib-web.ts      RgbLibWeb: the public API, 29 SharedWalletApi methods, burn
   backend.ts          lifecycle (init, connect, destroy), admission, serial queue
   operations.ts       per method: prepare (checks, WASM arguments) and execute
+  engine-only.ts      the same for the methods only RgbLibWeb has (not on the facade)
+  consignment.ts      the wallet-less statics: inspect, validate, fillSpvProofs, checkProxyUrl
   file-restore.ts     RgbLibWeb.restoreBackup(): file restore before create()
   config.ts           options, defaults per network, config checks
   keys.ts             mnemonic or public keys, watch-only
@@ -22,7 +24,7 @@ src/
     snapshots.ts      rgb-lib-wasm's IndexedDB snapshots, for the file restore
     lock.ts           the Web Lock on an open wallet (WALLET_STORAGE_IN_USE)
     psbt.ts           fee, size and txid of a PSBT before approval
-    codec.ts          decoding of every WasmWallet result to the core types
+    codec.ts          decoding of every rgb-lib-wasm `Wallet` result to the core types
     rgb-lib-messages.generated.ts   beta.8 error table (generated)
 ```
 

@@ -1860,6 +1860,7 @@ export const golden = {
     },
     calls: [
       "Invoice",
+      "getAssetMetadata",
       "sendBegin",
       "signPsbt",
       "sendEnd",
@@ -1875,6 +1876,7 @@ export const golden = {
     },
     calls: [
       "Invoice",
+      "getAssetMetadata",
       "sendBegin",
       "signPsbt",
       "sendEnd",
@@ -2053,6 +2055,7 @@ export const golden = {
         expirationTimestamp: 1797357998,
         batchTransferIdx: 2,
         publicKey: "5e13b7b4c8ad0685d3c73411853d3ab9985b0cc0c697392ae894da74e4a92e7f",
+        address: "bcrt1pajj3smvlr3jpskafg47qd2tlcuxmn6c2xm8fxrpp3uj3qegx6hvsuda3nd",
       },
     },
     calls: [
@@ -2068,6 +2071,7 @@ export const golden = {
         expirationTimestamp: 1797440801,
         batchTransferIdx: 3,
         publicKey: "74190e0b5391c01aeeee756cd7fd1f22d968a9531fe75800342728482f490fd2",
+        address: "bcrt1pekl00aujw8szuzz0v6j6m9d4wt3gdznsyvrtk3wecptkrwwv5cys9wuxef",
       },
     },
     calls: [
@@ -2287,6 +2291,352 @@ export const golden = {
     },
     calls: [
       "listAssets",
+    ],
+  },
+  "handmade: listAssets — UDA and CFA assets": {
+    result: {
+      ok: true,
+      value: {
+        nia: [
+          {
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+            name: "Capture NIA",
+            details: undefined,
+            precision: 2,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 1500,
+              future: 1500,
+              spendable: 1500,
+            },
+            media: undefined,
+            ticker: "CAPN",
+            issuedSupply: 1500,
+          },
+        ],
+        ifa: [
+          {
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
+            name: "Capture IFA",
+            details: undefined,
+            precision: 0,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 500,
+              future: 700,
+              spendable: 500,
+            },
+            media: undefined,
+            ticker: "CAPI",
+            initialSupply: 500,
+            maxSupply: 1000,
+            knownCirculatingSupply: 700,
+            rejectListUrl: undefined,
+          },
+        ],
+        cfa: [
+          {
+            assetId: "rgb:handmade-cfa",
+            name: "Collectible",
+            details: undefined,
+            precision: 2,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 1000,
+              future: 1000,
+              spendable: 1000,
+            },
+            media: {
+              filePath: "/media/c0",
+              digest: "c000000000000000000000000000000000000000000000000000000000000000",
+              mime: "image/png",
+            },
+            issuedSupply: 1000,
+          },
+          {
+            assetId: "rgb:handmade-cfa-2",
+            name: "Collectible",
+            details: undefined,
+            precision: 2,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 1000,
+              future: 1000,
+              spendable: 1000,
+            },
+            media: undefined,
+            issuedSupply: 1000,
+          },
+        ],
+        uda: [
+          {
+            assetId: "rgb:handmade-uda",
+            name: "Unique",
+            details: undefined,
+            precision: 0,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 1,
+              future: 1,
+              spendable: 1,
+            },
+            media: {
+              filePath: "/media/a0",
+              digest: "a000000000000000000000000000000000000000000000000000000000000000",
+              mime: "image/png",
+            },
+            ticker: "UDA",
+            token: {
+              index: 0,
+              ticker: "TKN",
+              name: "Token",
+              details: "the only token",
+              embeddedMedia: false,
+              media: {
+                filePath: "/media/a1",
+                digest: "a100000000000000000000000000000000000000000000000000000000000000",
+                mime: "image/png",
+              },
+              attachments: [
+                {
+                  key: 0,
+                  filePath: "/media/b0",
+                  mime: "image/png",
+                  digest: "b000000000000000000000000000000000000000000000000000000000000000",
+                },
+                {
+                  key: 1,
+                  filePath: "/media/b1",
+                  mime: "image/png",
+                  digest: "b100000000000000000000000000000000000000000000000000000000000000",
+                },
+              ],
+              reserves: false,
+            },
+          },
+          {
+            assetId: "rgb:handmade-uda-2",
+            name: "Unique",
+            details: undefined,
+            precision: 0,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 1,
+              future: 1,
+              spendable: 1,
+            },
+            media: {
+              filePath: "/media/a0",
+              digest: "a000000000000000000000000000000000000000000000000000000000000000",
+              mime: "image/png",
+            },
+            ticker: "UDA",
+          },
+        ],
+        bfa: [],
+      },
+    },
+    calls: [
+      "listAssets",
+    ],
+  },
+  "handmade: issueAssetUda — issued UDA": {
+    result: {
+      ok: true,
+      value: {
+        assetId: "rgb:handmade-uda",
+        name: "Unique",
+        details: undefined,
+        precision: 0,
+        timestamp: 1797354395,
+        addedAt: 1797354395,
+        balance: {
+          settled: 1,
+          future: 1,
+          spendable: 1,
+        },
+        media: {
+          filePath: "/media/a0",
+          digest: "a000000000000000000000000000000000000000000000000000000000000000",
+          mime: "image/png",
+        },
+        ticker: "UDA",
+        token: {
+          index: 0,
+          ticker: "TKN",
+          name: "Token",
+          details: "the only token",
+          embeddedMedia: false,
+          media: {
+            filePath: "/media/a1",
+            digest: "a100000000000000000000000000000000000000000000000000000000000000",
+            mime: "image/png",
+          },
+          attachments: [
+            {
+              key: 0,
+              filePath: "/media/b0",
+              mime: "image/png",
+              digest: "b000000000000000000000000000000000000000000000000000000000000000",
+            },
+            {
+              key: 1,
+              filePath: "/media/b1",
+              mime: "image/png",
+              digest: "b100000000000000000000000000000000000000000000000000000000000000",
+            },
+          ],
+          reserves: false,
+        },
+      },
+    },
+    calls: [
+      "issueAssetUda",
+      "flush",
+    ],
+  },
+  "handmade: issueAssetCfa — issued CFA": {
+    result: {
+      ok: true,
+      value: {
+        assetId: "rgb:handmade-cfa",
+        name: "Collectible",
+        details: undefined,
+        precision: 2,
+        timestamp: 1797354395,
+        addedAt: 1797354395,
+        balance: {
+          settled: 1000,
+          future: 1000,
+          spendable: 1000,
+        },
+        media: {
+          filePath: "/media/c0",
+          digest: "c000000000000000000000000000000000000000000000000000000000000000",
+          mime: "image/png",
+        },
+        issuedSupply: 1000,
+      },
+    },
+    calls: [
+      "issueAssetCfa",
+      "flush",
+    ],
+  },
+  "handmade: issueAssetBfa — issued BFA, no units yet": {
+    result: {
+      ok: true,
+      value: {
+        assetId: "rgb:handmade-bfa-issued",
+        name: "Bridged",
+        details: undefined,
+        precision: 6,
+        timestamp: 1797354395,
+        addedAt: 1797354395,
+        balance: {
+          settled: 0,
+          future: 0,
+          spendable: 0,
+        },
+        media: undefined,
+        ticker: "BFA",
+        knownCirculatingSupply: 0,
+        rejectListUrl: undefined,
+      },
+    },
+    calls: [
+      "issueAssetBfa",
+      "flush",
+    ],
+  },
+  "handmade: inspectPsbt — a send: one input, an OP_RETURN and change": {
+    result: {
+      ok: true,
+      value: {
+        txid: "abababababababababababababababababababababababababababababababab",
+        inputs: [
+          {
+            outpoint: {
+              txid: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+              vout: 1,
+            },
+            amountSat: 100000,
+            isMine: true,
+          },
+        ],
+        outputs: [
+          {
+            scriptPubkeyHex: "6a200000000000000000000000000000000000000000000000000000000000000000",
+            amountSat: 0,
+            isOpReturn: true,
+            isMine: false,
+          },
+          {
+            address: "bcrt1qchange",
+            scriptPubkeyHex: "00141111111111111111111111111111111111111111",
+            amountSat: 99000,
+            isOpReturn: false,
+            isMine: true,
+          },
+        ],
+        totalInputSat: 100000,
+        totalOutputSat: 99000,
+        feeSat: 1000,
+        signatureCount: 0,
+        sizeVbytes: 150,
+      },
+    },
+    calls: [
+      "inspectPsbt",
+    ],
+  },
+  "handmade: getDescriptors — watch-only descriptors (no private keys)": {
+    result: {
+      ok: true,
+      value: {
+        colored: "tr([00000000/86h/1h/0h]tpubCOLORED/0/*)",
+        vanilla: "tr([00000000/86h/1h/1h]tpubVANILLA/0/*)",
+      },
+    },
+    calls: [
+      "getDescriptors",
+    ],
+  },
+  "handmade: exportContract — contract with one media": {
+    result: {
+      ok: true,
+      value: {
+        contract: Uint8Array.from([1,2,3]),
+        media: [
+          Uint8Array.from([9,9]),
+        ],
+      },
+    },
+    calls: [
+      "exportContract",
+    ],
+  },
+  "handmade: fillSpvProofs — one proof added, one witness without proof": {
+    result: {
+      ok: true,
+      value: {
+        withoutProof: [
+          {
+            txid: "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+            details: "not mined",
+          },
+        ],
+        consignment: Uint8Array.from([4,5,6]),
+      },
+    },
+    calls: [
+      "fillSpvProofs",
     ],
   },
   "handmade: listAssets — absent buckets (Option<Vec> = None)": {

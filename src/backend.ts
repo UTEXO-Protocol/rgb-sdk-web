@@ -88,8 +88,9 @@ import { readMnemonic, resolveKeys } from './keys.js';
 import type { ResolvedKeys, RgbLibWebKeys } from './keys.js';
 import { restoreFromFile } from './file-restore.js';
 import type { PreparedFileRestore } from './file-restore.js';
+import * as only from './engine-only.js';
 import * as ops from './operations.js';
-import { skipSyncOf, syncs } from './operations.js';
+import { changedWallet, skipSyncOf, syncs } from './operations.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
 import { WasmSession, walletProfile } from './runtime/session.js';
@@ -152,6 +153,8 @@ class SerialExecutor {
 
 /** Owns queued inputs so later caller mutations cannot alter a pending call. */
 function snapshot<T>(value: T): T {
+  // Bytes (media, contracts) are copied whole, not as plain objects.
+  if (value instanceof Uint8Array) return new Uint8Array(value) as T;
   if (Array.isArray(value)) return value.map(snapshot) as T;
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
@@ -181,6 +184,9 @@ const AUTO_BACKUP: ReadonlySet<string> = new Set([
   'abortPendingVanillaTx',
   'issueAssetNia',
   'issueAssetIfa',
+  'issueAssetUdaFromBytes',
+  'issueAssetCfaFromBytes',
+  'issueAssetBfa',
   'inflate',
   'inflateBegin',
   'inflateEnd',
@@ -194,6 +200,16 @@ const AUTO_BACKUP: ReadonlySet<string> = new Set([
   'onchainSendBegin',
   'onchainSendEnd',
   'failTransfers',
+  'provideOutOfBandAck',
+  'provideOutOfBandConsignment',
+  'importContract',
+  'drainWalletTo',
+  'drainWalletBegin',
+  'drainWalletEnd',
+  'deleteFailedTransfers',
+  'link',
+  'linkBegin',
+  'linkEnd',
   'refresh',
   'refreshWallet',
 ]);
@@ -380,9 +396,18 @@ export class RgbLibWebBackend {
     // A mutation queues its upload from inside its own task, once it
     // succeeded: so the upload is queued before the operation settles (and
     // before a destroy()'s close), in a fixed order.
+    // A failure that still changed the wallet (a cancelled send whose
+    // inputs were released) is uploaded too, so a restore does not bring the
+    // reservation back.
     const task = AUTO_BACKUP.has(operation)
       ? async (session: WasmSession) => {
-          const result = await action(session);
+          let result: T;
+          try {
+            result = await action(session);
+          } catch (error) {
+            if (changedWallet(error)) this.scheduleBackup();
+            throw error;
+          }
           this.scheduleBackup();
           return result;
         }
@@ -615,6 +640,8 @@ export class RgbLibWebBackend {
       witnessVersion: this.params.witnessVersion ?? 'taproot',
       maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
       allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
+      reuseAddresses: this.params.reuseAddresses ?? true,
+      reuseColoredAddresses: this.params.reuseColoredAddresses ?? false,
     };
   }
 
@@ -994,7 +1021,7 @@ export class RgbLibWebBackend {
     );
   }
 
-  onchainSendBegin(params: OnchainSendRequestModel) {
+  onchainSendBegin(params: OnchainSendRequestModel & ops.RgbLibWebSendOptions) {
     return this.checked(
       'onchainSendBegin',
       true,
@@ -1097,18 +1124,24 @@ export class RgbLibWebBackend {
   receive(
     operation: 'blindReceive' | 'witnessReceive' | 'onchainReceive',
     witness: boolean | undefined,
-    params: ReceiveParams & { witness?: boolean }
+    params: ReceiveParams & ops.RgbLibWebReceiveOptions & { witness?: boolean }
   ) {
     return this.checked(
       operation,
-      true,
+      // An out-of-band invoice needs no connection.
+      (params as { outOfBand?: unknown } | null)?.outOfBand !== true,
       params,
       { prepare: (p) => ops.receive.prepare(p, witness) },
-      (s, _p, v) => ops.receive.execute(s, v, this.onlineContext())
+      (s, _p, v) =>
+        ops.receive.execute(
+          s,
+          v,
+          v.outOfBand ? undefined : this.onlineContext()
+        )
     );
   }
 
-  onchainReceive(params: OnchainReceiveParams) {
+  onchainReceive(params: OnchainReceiveParams & ops.RgbLibWebReceiveOptions) {
     return this.receive('onchainReceive', undefined, params);
   }
 
@@ -1119,13 +1152,174 @@ export class RgbLibWebBackend {
     );
   }
 
-  onchainSend(params: OnchainSendRequestModel) {
+  onchainSend(params: OnchainSendRequestModel & ops.RgbLibWebSendOptions) {
     return this.checked(
       'onchainSend',
       true,
       params,
       { signs: true, abortable: true, prepare: ops.onchainSend.prepare },
       (s, _p, v) => ops.onchainSend.execute(s, v, this.onlineContext())
+    );
+  }
+
+  // ── engine-only (engine-only.ts) ──────────────────────────────────────────
+
+  issueAssetUdaFromBytes(params: only.RgbLibWebIssueAssetUdaParams) {
+    return this.checked(
+      'issueAssetUdaFromBytes',
+      false,
+      params,
+      { prepare: only.issueAssetUda.prepare },
+      (s, _p, v) => only.issueAssetUda.execute(s, v)
+    );
+  }
+
+  issueAssetCfaFromBytes(params: only.RgbLibWebIssueAssetCfaParams) {
+    return this.checked(
+      'issueAssetCfaFromBytes',
+      false,
+      params,
+      { prepare: only.issueAssetCfa.prepare },
+      (s, _p, v) => only.issueAssetCfa.execute(s, v)
+    );
+  }
+
+  issueAssetBfa(params: only.RgbLibWebIssueAssetBfaParams) {
+    return this.checked(
+      'issueAssetBfa',
+      false,
+      params,
+      { reckless: true, prepare: only.issueAssetBfa.prepare },
+      (s, _p, v) => only.issueAssetBfa.execute(s, v)
+    );
+  }
+
+  exportContract(assetId: string) {
+    const prepared = only.exportContract.prepare(assetId);
+    return this.run('exportContract', false, (s) =>
+      only.exportContract.execute(s, prepared)
+    );
+  }
+
+  importContract(
+    contract: Uint8Array | string,
+    options?: only.RgbLibWebImportContractOptions
+  ) {
+    const prepared = only.importContract.prepare(contract, options);
+    return this.run('importContract', false, (s) =>
+      only.importContract.execute(s, prepared)
+    );
+  }
+
+  inspectPsbt(psbt: string) {
+    const prepared = only.inspectPsbt.prepare(psbt);
+    return this.run('inspectPsbt', false, (s) =>
+      only.inspectPsbt.execute(s, prepared)
+    );
+  }
+
+  getDescriptors() {
+    return this.run('getDescriptors', false, (s) =>
+      only.getDescriptors.execute(s)
+    );
+  }
+
+  drainWalletTo(params: only.RgbLibWebDrainParams & RgbLibWebCallOptions) {
+    return this.checked(
+      'drainWalletTo',
+      true,
+      params,
+      { signs: true, abortable: true, prepare: only.drainWallet.prepare },
+      (s, _p, v) => only.drainWallet.execute(s, v)
+    );
+  }
+
+  drainWalletBegin(params: only.RgbLibWebDrainParams & RgbLibWebCallOptions) {
+    return this.checked(
+      'drainWalletBegin',
+      true,
+      params,
+      { abortable: true, prepare: only.drainWalletBegin.prepare },
+      (s, _p, v) => only.drainWalletBegin.execute(s, v)
+    );
+  }
+
+  drainWalletEnd(params: { signedPsbt: string }) {
+    return this.checked(
+      'drainWalletEnd',
+      true,
+      params,
+      { prepare: only.drainWalletEnd.prepare },
+      (s, _p, v) => only.drainWalletEnd.execute(s, v)
+    );
+  }
+
+  deleteFailedTransfers(params: only.RgbLibWebDeleteTransfersParams = {}) {
+    return this.checked(
+      'deleteFailedTransfers',
+      false,
+      params,
+      { prepare: only.deleteFailedTransfers.prepare },
+      (s, _p, v) => only.deleteFailedTransfers.execute(s, v)
+    );
+  }
+
+  link(params: only.RgbLibWebLinkParams & RgbLibWebCallOptions) {
+    return this.checked(
+      'link',
+      true,
+      params,
+      {
+        signs: true,
+        abortable: true,
+        reckless: true,
+        prepare: only.link.prepare,
+      },
+      (s, _p, v) => only.link.execute(s, v)
+    );
+  }
+
+  linkBegin(params: only.RgbLibWebLinkParams & RgbLibWebCallOptions) {
+    return this.checked(
+      'linkBegin',
+      true,
+      params,
+      { abortable: true, reckless: true, prepare: only.linkBegin.prepare },
+      (s, _p, v) => only.linkBegin.execute(s, v)
+    );
+  }
+
+  linkEnd(params: { signedPsbt: string }) {
+    return this.checked(
+      'linkEnd',
+      true,
+      params,
+      { reckless: true, prepare: only.linkEnd.prepare },
+      (s, _p, v) => only.linkEnd.execute(s, v)
+    );
+  }
+
+  provideOutOfBandAck(recipientId: string) {
+    const id = only.provideOutOfBandAck.prepare(recipientId);
+    return this.run('provideOutOfBandAck', true, (s) =>
+      only.provideOutOfBandAck.execute(s, id)
+    );
+  }
+
+  provideOutOfBandConsignment(
+    consignment: Uint8Array | string,
+    options?: only.RgbLibWebOutOfBandConsignmentOptions & RgbLibWebCallOptions
+  ) {
+    const { rest, signal } = splitSignal(options);
+    const prepared = only.provideOutOfBandConsignment.prepare(
+      consignment,
+      rest
+    );
+    return this.run(
+      'provideOutOfBandConsignment',
+      true,
+      (s) => only.provideOutOfBandConsignment.execute(s, prepared),
+      signal
     );
   }
 

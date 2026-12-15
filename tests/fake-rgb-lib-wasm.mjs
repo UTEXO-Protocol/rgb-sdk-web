@@ -15,6 +15,11 @@ export const ASSET_ID = 'rgb:fake-asset';
 export const TXID = 'ab'.repeat(32);
 
 const balance = (n = 10n) => ({ settled: n, future: n, spendable: n });
+const fakeMedia = (i) => ({
+  filePath: `/media/${i}`,
+  digest: String(i).repeat(64).slice(0, 64),
+  mime: 'image/png',
+});
 
 /**
  * An error as the beta.8 binding throws it: `message` is rgb-lib's text,
@@ -36,7 +41,8 @@ function keyHex(key) {
 
 /**
  * `overrides` replaces wallet methods by name, and the module's
- * `checkIndexerUrl`, `inspectConsignment` and `validateConsignment`; `invoice` sets what
+ * `checkIndexerUrl`, `inspectConsignment`, `validateConsignment`,
+ * `checkProxyUrl` and `fillSpvProofs` (`undefined` leaves one out); `invoice` sets what
  * `Invoice#invoiceData()` returns.
  */
 export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
@@ -48,8 +54,24 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     validateConsignment = async () => {
       throw new Error('validateConsignment is not faked');
     },
+    checkProxyUrl = async () => undefined,
+    fillSpvProofs = async () => ({
+      withoutProof: [],
+      rewritten: false,
+      consignment: null,
+    }),
     ...overrides
   } = all;
+  // A key given as undefined: a custom runtime without that function.
+  const optional = (name, fn) =>
+    Object.hasOwn(all, name) && all[name] === undefined
+      ? {}
+      : {
+          [name]: async (...args) => {
+            record(name, args);
+            return fn(...args);
+          },
+        };
   const calls = [];
   let busy = false;
   const record = (name, args) => calls.push({ name, args });
@@ -172,6 +194,57 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
         rejectList: rejectListUrl ? { Url: rejectListUrl } : null,
       };
     },
+    issueAssetUda: (ticker, name, details, precision, media, attachments) => ({
+      assetId: ASSET_ID,
+      ticker,
+      name,
+      details: details ?? null,
+      precision,
+      timestamp: 1n,
+      addedAt: 1n,
+      balance: balance(1n),
+      media: media ? fakeMedia(0) : null,
+      token: {
+        index: 0,
+        ticker: null,
+        name: null,
+        details: null,
+        embeddedMedia: false,
+        media: media ? fakeMedia(0) : null,
+        attachments: Object.fromEntries(
+          attachments.map((_, i) => [String(i), fakeMedia(i + 1)])
+        ),
+        reserves: false,
+      },
+    }),
+    issueAssetCfa: (name, details, precision, amounts, media) => {
+      const issued = amounts.reduce((a, b) => a + b, 0n);
+      return {
+        assetId: ASSET_ID,
+        name,
+        details: details ?? null,
+        precision,
+        issuedSupply: issued,
+        timestamp: 1n,
+        addedAt: 1n,
+        balance: balance(issued),
+        media: media ? fakeMedia(0) : null,
+      };
+    },
+    issueAssetBfa: (ticker, name, precision, _rights, chainId, address) => ({
+      assetId: ASSET_ID,
+      ticker,
+      name,
+      details: null,
+      precision,
+      knownCirculatingSupply: 0n,
+      timestamp: 1n,
+      addedAt: 1n,
+      balance: balance(0n),
+      media: null,
+      bridgeLocation: { Evm: { chainId: BigInt(chainId), address } },
+      rejectList: null,
+    }),
     blindReceive: async (...args) => ({
       invoice: 'rgb:invoice',
       recipientId: 'utxob:fake',
@@ -213,6 +286,41 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     }),
     burnEnd: async () => ({ txid: TXID, batchTransferIdx: 4, entropy: 5n }),
     signPsbt: (psbt) => `signed:${psbt}`,
+    exportContract: () => ({
+      contract: new Uint8Array([1, 2, 3]),
+      media: [new Uint8Array([9])],
+    }),
+    importContract: () => undefined,
+    inspectPsbt: () => ({
+      txid: TXID,
+      inputs: [
+        { outpoint: { txid: TXID, vout: 0 }, amountSat: 2000n, isMine: true },
+      ],
+      outputs: [
+        {
+          address: 'bcrt1qfake',
+          scriptPubkeyHex: '0014',
+          amountSat: 1800n,
+          isOpReturn: false,
+          isMine: false,
+        },
+      ],
+      totalInputSat: 2000n,
+      totalOutputSat: 1800n,
+      feeSat: 200n,
+      signatureCount: 0,
+      sizeVbytes: 110n,
+    }),
+    getDescriptors: () => ({ colored: 'tr(colored)', vanilla: 'tr(vanilla)' }),
+    drainToBegin: async () => 'psbt-drain',
+    drainToEnd: async () => TXID,
+    deleteTransfers: () => true,
+    linkBegin: async () => ({
+      psbt: 'psbt-link',
+      batchTransferIdx: 6,
+      details: {},
+    }),
+    linkEnd: async () => ({ txid: TXID, batchTransferIdx: 6, entropy: 1n }),
     refresh: async () =>
       new Map([
         [1, { updatedStatus: 'Settled', failure: null }],
@@ -227,6 +335,13 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
         ],
       ]),
     failTransfers: async () => true,
+    provideOutOfBandAck: async () => ({
+      txid: TXID,
+      batchTransferIdx: 9,
+      entropy: 7n,
+    }),
+    provideOutOfBandConsignment: async () =>
+      new Map([[5, { updatedStatus: 'WaitingConfirmations', failure: null }]]),
     getReceivedMint: () => [],
     getConsignment: () => new Uint8Array([1, 2, 3, 250]),
     getAssetMetadata: () => ({
@@ -264,6 +379,8 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
 
   const wallet = {};
   for (const [name, fn] of Object.entries(methods)) {
+    // An override of undefined removes the method, as in a custom runtime.
+    if (fn === undefined) continue;
     wallet[name] = (...given) => {
       // beta.8 takes the VSS signing key as 32 bytes; the caller zeroes them
       // after the call. Tests see the key as hex, as they configure it.
@@ -292,8 +409,11 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       // Recorded as [WalletData, SinglesigKeys].
       create: async (data, keys) => {
         record('create', [data, keys]);
-        // rgb-lib's rule (src/wallet/offline.rs Wallet::new).
-        const reckless = data.supportedSchemas.find((s) => s !== 'Nia');
+        // rgb-lib's rule (src/wallet/offline.rs Wallet::new;
+        // AssetSchema::allowed_on_mainnet).
+        const reckless = data.supportedSchemas.find(
+          (s) => !['Nia', 'Uda', 'Cfa'].includes(s)
+        );
         if (
           data.bitcoinNetwork === 'Mainnet' &&
           reckless &&
@@ -333,6 +453,8 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       record('validateConsignment', args);
       return validateConsignment(...args);
     },
+    ...optional('checkProxyUrl', checkProxyUrl),
+    ...optional('fillSpvProofs', fillSpvProofs),
   };
   return runtime;
 }

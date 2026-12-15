@@ -131,6 +131,7 @@ const MANIFEST = {
   witnessVersion: 'Taproot',
   accountXpubVanilla: KEYS.accountXpubVanilla,
   accountXpubColored: KEYS.accountXpubColored,
+  addressReuseVanilla: true,
 };
 
 function backupFile(manifest = {}, password = PASSWORD, assets = ['rgb:a']) {
@@ -186,7 +187,11 @@ function withFileRestore(runtime) {
       );
     const { manifest } = JSON.parse(value);
     return {
-      getWalletData: () => ({ bitcoinNetwork: manifest.bitcoinNetwork }),
+      getWalletData: () => ({
+        bitcoinNetwork: manifest.bitcoinNetwork,
+        addressReuseVanilla: manifest.addressReuseVanilla,
+        addressReuseColoredAuto: manifest.addressReuseColoredAuto,
+      }),
       getKeys: () => ({
         accountXpubVanilla: manifest.accountXpubVanilla,
         accountXpubColored: manifest.accountXpubColored,
@@ -312,6 +317,21 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     ],
     ['witness version', { witnessVersion: 'SegWitV0' }, /SegWitV0 wallet/],
     ['account keys', { accountXpubColored: 'tpubOther' }, /other account keys/],
+    [
+      'address reuse',
+      { addressReuseVanilla: false },
+      /reuseAddresses: false, this config has true/,
+    ],
+    [
+      'address reuse (absent is false)',
+      { addressReuseVanilla: undefined },
+      /reuseAddresses: false, this config has true/,
+    ],
+    [
+      'colored address reuse',
+      { addressReuseColoredAuto: true },
+      /reuseColoredAddresses: true, this config has false/,
+    ],
   ];
   for (const [what, manifest, pattern] of cases)
     it(`another ${what} is INVALID_PARAMS and writes nothing`, async () => {
@@ -338,6 +358,37 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
       /Regtest wallet, this config is Testnet/
     );
     assert.equal(snapshots().size, 0);
+  });
+
+  it('a backup without address reuse restores with reuseAddresses: false', async () => {
+    const { config, snapshots } = setup();
+    await restore(config({ reuseAddresses: false }), {
+      bytes: backupFile({ addressReuseVanilla: false }),
+    });
+    assert.ok(snapshots().has(`:memory:/${KEYS.masterFingerprint}`));
+  });
+
+  it('a backup with colored address reuse restores with reuseColoredAddresses: true', async () => {
+    const { config, snapshots } = setup();
+    await restore(config({ reuseColoredAddresses: true }), {
+      bytes: backupFile({ addressReuseColoredAuto: true }),
+    });
+    assert.ok(snapshots().has(`:memory:/${KEYS.masterFingerprint}`));
+  });
+
+  it('reuseAddresses: true refuses to overwrite a saved wallet without it', async () => {
+    const { config, snapshots } = setup();
+    const saved = JSON.stringify({
+      manifest: { ...MANIFEST, addressReuseVanilla: false },
+      assets: ['rgb:old'],
+    });
+    snapshots().set(`:memory:/${KEYS.masterFingerprint}`, saved);
+    await rejects(
+      restore(config(), { overwrite: true }),
+      'INVALID_PARAMS',
+      /saved wallet has reuseAddresses: false/
+    );
+    assert.equal(snapshots().get(`:memory:/${KEYS.masterFingerprint}`), saved);
   });
 });
 

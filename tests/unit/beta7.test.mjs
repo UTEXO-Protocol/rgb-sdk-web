@@ -1,5 +1,6 @@
 // What rgb-lib-wasm 1.0.0-beta.7 changed in RgbLibWeb: the consignment of any
-// transfer (getConsignment), CONSIGNMENT_NOT_FOUND, and no address reuse.
+// transfer (getConsignment) and CONSIGNMENT_NOT_FOUND. Address reuse came
+// back with beta.8 (reuseAddresses).
 // getReceivedMint's assetId is in rgb-lib-web.test.mjs.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,27 +47,47 @@ async function rejects(promise, code, operation) {
   });
 }
 
-describe('reuseAddresses', () => {
-  it('refuses true at construction: the runtime has no address reuse', () => {
-    assert.throws(
-      () => create({ params: { reuseAddresses: true } }),
-      (error) =>
-        isEngineError(error, 'INVALID_CONFIG') &&
-        /reuseAddresses was removed/.test(error.message)
-    );
+describe('reuseAddresses (rgb-lib-wasm beta.8 addressReuseVanilla)', () => {
+  it('defaults to true, as in wdk-wallet-rgb', async () => {
+    const { args } = await ready();
+    assert.equal(args('create')[0].addressReuseVanilla, true);
+    assert.equal(args('create')[0].addressReuseColoredAuto, false);
   });
+
+  for (const value of [true, false])
+    it(`passes ${value} as addressReuseVanilla`, async () => {
+      const { args } = await ready({ params: { reuseAddresses: value } });
+      assert.equal(args('create')[0].addressReuseVanilla, value);
+      assert.equal('reuseAddresses' in args('create')[0], false);
+    });
 
   it('refuses a value that is not a boolean', () => {
     assert.throws(
       () => create({ params: { reuseAddresses: 'yes' } }),
-      (error) => isEngineError(error, 'INVALID_CONFIG')
+      (error) =>
+        isEngineError(error, 'INVALID_CONFIG') &&
+        /reuseAddresses must be a boolean/.test(error.message)
     );
   });
+});
 
-  it('accepts false and does not pass it to the runtime', async () => {
-    const { engine, args } = await ready({ params: { reuseAddresses: false } });
-    assert.ok(engine);
-    assert.equal('reuseAddresses' in args('create')[0], false);
+describe('reuseColoredAddresses (rgb-lib-wasm beta.8 addressReuseColoredAuto)', () => {
+  for (const value of [true, false])
+    it(`passes ${value} as addressReuseColoredAuto`, async () => {
+      const { args } = await ready({
+        params: { reuseColoredAddresses: value },
+      });
+      assert.equal(args('create')[0].addressReuseColoredAuto, value);
+      assert.equal('reuseColoredAddresses' in args('create')[0], false);
+    });
+
+  it('refuses a value that is not a boolean', () => {
+    assert.throws(
+      () => create({ params: { reuseColoredAddresses: 1 } }),
+      (error) =>
+        isEngineError(error, 'INVALID_CONFIG') &&
+        /reuseColoredAddresses must be a boolean/.test(error.message)
+    );
   });
 });
 

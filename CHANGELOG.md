@@ -1,6 +1,61 @@
 # Changelog
 
-## 1.0.0-beta.19 (unreleased)
+## 1.0.0-beta.20 (unreleased)
+
+### Breaking
+
+- `reuseAddresses` is back, default `true` (rgb-lib-wasm's
+  `addressReuseVanilla`): `getAddress()` returns the first vanilla address
+  and the bitcoin change goes to it, which links the wallet's bitcoin activity
+  on-chain. The value is fixed when the wallet is created; another value on a
+  stored wallet or a VSS backup fails with `WalletSettingMismatch`
+  (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file
+  (`INVALID_PARAMS`). Pass `reuseAddresses: false` for a new address each time.
+  **Upgrading from 1.0.0-beta.19:** its wallets were created without address
+  reuse, so pass `reuseAddresses: false` for them, their VSS backups and
+  their backup files; only a new wallet can use the default (README,
+  "Upgrading from 1.0.0-beta.19").
+- `onchainSend()` and `onchainSendBegin()` reject an invoice with no transport
+  endpoint with `UNSUPPORTED_CAPABILITY` instead of paying it out of band;
+  pass `outOfBand: true` to do so.
+- A send cancelled after its consignment post failed rejects with the new code
+  `SEND_CANCELLED` (was `NATIVE_ERROR`), and its reserved inputs are released
+  and the release is uploaded to VSS. If they could not be released, the error
+  is still `SEND_CANCELLED` and its message says to call `failTransfers()`.
+- A mainnet wallet opens with NIA, UDA and CFA (was NIA only) without
+  `allowRecklessSchemas`, as rgb-lib allows.
+
+### Added
+
+New `RgbLibWeb` methods (on `wallet.engine` with `UTEXOWallet`):
+
+- `provideOutOfBandAck()`, `provideOutOfBandConsignment()`
+- `issueAssetUdaFromBytes()`, `issueAssetCfaFromBytes()`, `issueAssetBfa()`
+- `exportContract()`, `importContract()`
+- `inspectPsbt()`, `getDescriptors()`
+- `drainWalletTo()`, `drainWalletBegin()`, `drainWalletEnd()`
+- `deleteFailedTransfers()`
+- `link()`, `linkBegin()`, `linkEnd()`
+- static `RgbLibWeb.checkProxyUrl()`, `RgbLibWeb.fillSpvProofs()`
+
+New options:
+
+- `outOfBand` on `onchainSend()`, `onchainSendBegin()` and the receives
+- `quota`, `receiveAmountPolicy`, `encryption` on the receives; `address` on
+  `witnessReceive()`
+- config `reuseColoredAddresses`
+
+### Fixed
+
+- `onchainSend()` pays a blank invoice with a UDA: rgb-lib makes every blank
+  invoice `Any`, which the SDK turned into a fungible amount. A UDA now moves
+  its token; an amount other than 1 rejects with `INVALID_PARAMS`.
+- A send to an invoice with several transport endpoints uses the first one
+  (rgb-lib-wasm takes one) instead of failing with `INVALID_PARAMS`.
+- The README no longer advises calling the end of a cancelled send again; it
+  says to begin a new send.
+
+## 1.0.0-beta.19
 
 ### Breaking
 

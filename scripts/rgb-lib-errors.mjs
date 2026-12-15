@@ -42,6 +42,9 @@ function codeOf(source, variant) {
   if (variant === 'Aborted') return 'ABORTED';
   if (variant === 'AssetNotFound') return 'ASSET_NOT_FOUND';
   if (variant === 'WatchOnly') return 'UNSUPPORTED_CAPABILITY';
+  // The send was revoked on the sender proxy and can never complete: the app
+  // must begin a new one, so it needs its own code (rgb-lib-wasm #279, #294).
+  if (variant === 'SendCancelled') return 'SEND_CANCELLED';
   // Kept from the earlier prefix rule; rgb-sdk-rn reports NATIVE_ERROR here.
   if (variant === 'Offline') return 'WALLET_OFFLINE';
   if (variant.startsWith('Invalid')) return 'INVALID_PARAMS';

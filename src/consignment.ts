@@ -12,11 +12,18 @@
  * `errors.ts`.
  */
 import type { Network, WalletAssignment } from '@utexo/rgb-sdk-core';
-import { NETWORKS, evmRpcUrl, resolveIndexer } from './config.js';
+import {
+  NETWORKS,
+  evmRpcUrl,
+  proxyEndpoint,
+  resolveIndexer,
+} from './config.js';
 import { RgbLibWebError, toPublicError, unsupported } from './errors.js';
 import {
   decodeConsignmentInspection,
   decodeConsignmentValidation,
+  decodeSpvProofFill,
+  type SpvProofFill,
 } from './runtime/codec.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import { WASM_NETWORKS } from './runtime/session.js';
@@ -135,7 +142,7 @@ export interface ValidatedConsignment {
   /** `false` for a contract consignment. */
   isTransfer: boolean;
   assetId: string;
-  assetSchema: 'Nia' | 'Ifa' | 'Bfa';
+  assetSchema: 'Nia' | 'Uda' | 'Cfa' | 'Ifa' | 'Bfa';
   /** With `minConfirmations`: the highest block a witness is safe in. */
   safeHeight?: number;
   /** The witness transactions, by txid. */
@@ -290,7 +297,7 @@ export interface ConsignmentInspection {
   /** `false` for a contract consignment. */
   isTransfer: boolean;
   assetId: string;
-  assetSchema: 'Nia' | 'Ifa' | 'Bfa';
+  assetSchema: 'Nia' | 'Uda' | 'Cfa' | 'Ifa' | 'Bfa';
   genesis: ConsignmentGenesis;
   /** The inspected witness transactions, in consignment order. */
   witnesses: ConsignmentWitness[];
@@ -323,7 +330,10 @@ const BASE64 =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 /** An owned copy of the bytes: the caller's buffer may change meanwhile. */
-function consignmentBytes(input: unknown, operation: string): Uint8Array {
+export function consignmentBytes(
+  input: unknown,
+  operation: string
+): Uint8Array {
   let bytes: Uint8Array;
   if (input instanceof Uint8Array) {
     bytes = new Uint8Array(input);
@@ -574,6 +584,107 @@ export async function validateConsignmentOffchain(
     throw unsupported(
       operation,
       'rgb-lib-wasm 1.0.0-beta.8 has no offchain validator; use validateConsignment(), which validates through an indexer (pass txid for an unbroadcast witness)'
+    );
+  } catch (error) {
+    throw toPublicError(error, operation);
+  }
+}
+
+// ── engine-only, no wallet ──────────────────────────────────────────────────
+
+export type { SpvProofFill };
+
+/** A runtime function a custom runtime may lack: UNSUPPORTED_CAPABILITY. */
+function runtimeFunction<K extends 'checkProxyUrl' | 'fillSpvProofs'>(
+  runtime: RgbLibWasmRuntime,
+  name: K,
+  operation: string
+): NonNullable<RgbLibWasmRuntime[K]> {
+  const fn = runtime[name];
+  if (typeof fn !== 'function')
+    throw unsupported(operation, `this runtime has no ${name}()`);
+  return fn.bind(runtime) as NonNullable<RgbLibWasmRuntime[K]>;
+}
+
+/** Options of `RgbLibWeb.checkProxyUrl()`. */
+export interface CheckProxyUrlOptions {
+  /** Stops the call: it rejects with `ABORTED`. */
+  signal?: AbortSignal;
+}
+
+/**
+ * `RgbLibWeb.checkProxyUrl()`: resolves when the URL is an RGB proxy of the
+ * protocol version rgb-lib supports. Takes the forms `proxyEndpoint` takes
+ * (`rpc(s)://` or `http(s)://`).
+ */
+export async function checkProxyUrl(
+  proxyUrl: string,
+  options?: CheckProxyUrlOptions & RgbLibWebRuntimeOptions
+): Promise<void> {
+  const operation = 'checkProxyUrl';
+  try {
+    if (typeof proxyUrl !== 'string')
+      fail('proxyUrl must be a string', operation);
+    // The proxy client takes the HTTP form; the wallet config the rpc form.
+    const http = proxyEndpoint(proxyUrl)
+      .replace(/^rpcs:/, 'https:')
+      .replace(/^rpc:/, 'http:');
+    const signal = signalOf(options?.signal, operation);
+    const runtime = await load(runtimeSource(options, operation), operation);
+    const check = runtimeFunction(runtime, 'checkProxyUrl', operation);
+    if (signal?.aborted)
+      throw new RgbLibWebError('ABORTED', 'Aborted', operation);
+    await check(http, signal);
+  } catch (error) {
+    throw toPublicError(error, operation);
+  }
+}
+
+export interface FillSpvProofsParams {
+  /** The network of the consignment, for the default indexer. */
+  network: Network;
+  /**
+   * Esplora server that gives the proofs. Default: the network's, as for
+   * `validateConsignment` (required where that one requires it).
+   */
+  indexerUrl?: string;
+  /** Stops the call: it rejects with `ABORTED`. */
+  signal?: AbortSignal;
+}
+
+/**
+ * `RgbLibWeb.fillSpvProofs()`: adds the SPV proofs a transfer consignment's
+ * witnesses miss, from an Esplora indexer. Existing proofs are kept; a
+ * witness the indexer gives no proof for is listed in `withoutProof`.
+ */
+export async function fillSpvProofs(
+  consignment: ConsignmentData,
+  params: FillSpvProofsParams & RgbLibWebRuntimeOptions
+): Promise<SpvProofFill> {
+  const operation = 'fillSpvProofs';
+  try {
+    const bytes = consignmentBytes(consignment, operation);
+    if (params === null || typeof params !== 'object')
+      fail('params must be an object with network', operation);
+    const { network, indexerUrl } = params;
+    if (typeof network !== 'string' || !NETWORKS.includes(network))
+      fail('Unsupported network', operation);
+    if (indexerUrl !== undefined && typeof indexerUrl !== 'string')
+      fail('indexerUrl must be a string', operation);
+    if (indexerUrl === undefined && network === 'regtest')
+      throw new RgbLibWebError(
+        'INVALID_CONFIG',
+        'An Esplora indexer is required on regtest',
+        operation
+      );
+    const indexer = resolveIndexer({ indexerUrl }, network, operation);
+    const signal = signalOf(params.signal, operation);
+    const runtime = await load(runtimeSource(params, operation), operation);
+    const fill = runtimeFunction(runtime, 'fillSpvProofs', operation);
+    if (signal?.aborted)
+      throw new RgbLibWebError('ABORTED', 'Aborted', operation);
+    return decodeSpvProofFill(
+      await fill(bytes, { Esplora: { url: indexer.url } }, signal)
     );
   } catch (error) {
     throw toPublicError(error, operation);

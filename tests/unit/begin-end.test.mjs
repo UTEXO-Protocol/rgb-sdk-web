@@ -61,7 +61,12 @@ const INVOICE = {
   unknownQueryParams: {},
 };
 
-async function ready({ keys = KEYS.mnemonic, overrides = {}, invoice } = {}) {
+async function ready({
+  keys = KEYS.mnemonic,
+  overrides = {},
+  invoice,
+  vssUrl = null,
+} = {}) {
   const runtime = createFakeRuntime({
     invoice,
     overrides: {
@@ -82,7 +87,7 @@ async function ready({ keys = KEYS.mnemonic, overrides = {}, invoice } = {}) {
   });
   const engine = new RgbLibWeb({
     network: 'regtest',
-    vssUrl: null,
+    vssUrl,
     ...ONLINE,
     keys,
     runtime,
@@ -334,6 +339,137 @@ describe('onchainSend in steps', () => {
       await engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
       { txid: TXID, batchTransferIdx: 9 }
     );
+  });
+
+  const cancelled = async () => {
+    const error = new Error('Send cancelled');
+    error.name = error.code = 'SendCancelled';
+    throw error;
+  };
+
+  it('a cancelled send is SEND_CANCELLED and its Initiated transfer is failed', async () => {
+    const { engine, runtime } = await ready({
+      overrides: {
+        sendEnd: cancelled,
+        listTransfers: () => [
+          transfer({ kind: 'Send', batchTransferIdx: 9, status: 'Initiated' }),
+        ],
+      },
+    });
+    await assert.rejects(
+      engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      (error) => {
+        assert.ok(isEngineError(error, 'SEND_CANCELLED'), error.message);
+        assert.equal(error.operation, 'onchainSendEnd');
+        assert.match(
+          error.message,
+          /Begin a new send; its inputs were released/
+        );
+        return true;
+      }
+    );
+    const fail = runtime.calls.find((c) => c.name === 'failTransfers');
+    assert.deepEqual(fail.args.slice(1, 4), [9, false, true]);
+  });
+
+  it('a cancelled send whose release fails names the batch transfer', async () => {
+    const { engine } = await ready({
+      overrides: {
+        sendEnd: cancelled,
+        failTransfers: async () => {
+          throw new Error('Indexer error: down');
+        },
+        listTransfers: () => [
+          transfer({ kind: 'Send', batchTransferIdx: 9, status: 'Initiated' }),
+        ],
+      },
+    });
+    await assert.rejects(
+      engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      (error) =>
+        isEngineError(error, 'SEND_CANCELLED') &&
+        /failTransfers\(\{ batchTransferIdx: 9 \}\)/.test(error.message)
+    );
+  });
+
+  it('a cancelled send whose failTransfers returns false says so', async () => {
+    const { engine } = await ready({
+      overrides: {
+        sendEnd: cancelled,
+        failTransfers: async () => false,
+        listTransfers: () => [
+          transfer({ kind: 'Send', batchTransferIdx: 9, status: 'Initiated' }),
+        ],
+      },
+    });
+    await assert.rejects(
+      engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      (error) =>
+        isEngineError(error, 'SEND_CANCELLED') &&
+        !/were released/.test(error.message) &&
+        /not released: call failTransfers\(\{ batchTransferIdx: 9 \}\)/.test(
+          error.message
+        )
+    );
+  });
+
+  it('a cleanup that fails before failTransfers keeps SEND_CANCELLED', async () => {
+    const { engine, names } = await ready({
+      overrides: {
+        sendEnd: cancelled,
+        listTransfers: () => {
+          throw new Error('Database error: closed');
+        },
+      },
+    });
+    await assert.rejects(
+      engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      (error) =>
+        isEngineError(error, 'SEND_CANCELLED') &&
+        /release its inputs with failTransfers\(\)/.test(error.message)
+    );
+    assert.ok(!names().includes('failTransfers'));
+  });
+
+  it('a cancelled send whose inputs were released queues a VSS upload', async () => {
+    const reserved = [
+      transfer({ kind: 'Send', batchTransferIdx: 9, status: 'Initiated' }),
+    ];
+    for (const [failTransfers, uploads] of [
+      [async () => true, 1],
+      [async () => false, 0],
+    ]) {
+      const { engine, runtime } = await ready({
+        vssUrl: 'http://127.0.0.1:8181/vss',
+        overrides: {
+          sendEnd: cancelled,
+          failTransfers,
+          listTransfers: () => reserved,
+        },
+      });
+      await assert.rejects(
+        engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+        (error) => isEngineError(error, 'SEND_CANCELLED')
+      );
+      await engine.getAddress(); // every queued task, the upload too, has run
+      const done = runtime.calls.filter(
+        (c) => c.name === 'ensureInitialBackup'
+      );
+      assert.equal(done.length, uploads, String(uploads));
+    }
+  });
+
+  it('a cancelled send with nothing reserved fails nothing', async () => {
+    const { engine, names } = await ready({
+      overrides: { sendEnd: cancelled, listTransfers: () => [] },
+    });
+    await assert.rejects(
+      engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      (error) =>
+        isEngineError(error, 'SEND_CANCELLED') &&
+        /nothing was reserved/.test(error.message)
+    );
+    assert.ok(!names().includes('failTransfers'));
   });
 });
 

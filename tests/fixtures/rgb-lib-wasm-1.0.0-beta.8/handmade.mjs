@@ -1,6 +1,7 @@
 // Handmade positive samples: shapes the stand could not produce, built from
 // captured samples and the beta.8 types at `meta.rustCommit`
-// (rgb_lib_wasm_bindings.d.ts: `Media`, `AssetBFA`, `PendingVanillaTx`,
+// (rgb_lib_wasm_bindings.d.ts: `Media`, `AssetUDA`, `TokenLight`,
+// `AssetCFA`, `AssetBFA`, `PendingVanillaTx`,
 // `RefreshedTransfer`, `ReceivedMint`, `RgbLibError`). Since beta.8 an rgb-lib
 // error is a JS `Error`: `code` and `name` hold the variant, its fields are own
 // properties in camelCase, `AssignmentsCollection` included. An absent Option
@@ -30,6 +31,56 @@ const validation = sample(
   validateConsignment,
   'receiver: received NIA consignment'
 );
+const { issuedSupply: _issued, ...niaBase } = assets.nia[0];
+void _issued;
+const media = (name) => ({
+  filePath: `/media/${name}`,
+  digest: name.padEnd(64, '0').slice(0, 64),
+  mime: 'image/png',
+});
+const uda = {
+  ...niaBase,
+  assetId: 'rgb:handmade-uda',
+  ticker: 'UDA',
+  name: 'Unique',
+  precision: 0,
+  balance: { settled: 1n, future: 1n, spendable: 1n },
+  media: media('a0'),
+  token: {
+    index: 0,
+    ticker: 'TKN',
+    name: 'Token',
+    details: 'the only token',
+    embeddedMedia: false,
+    media: media('a1'),
+    // A BTreeMap<u8, Media>, serialized as an object with string keys.
+    attachments: { 0: media('b0'), 1: media('b1') },
+    reserves: false,
+  },
+};
+const { ticker: _ticker, ...cfaBase } = niaBase;
+void _ticker;
+const cfa = {
+  ...cfaBase,
+  assetId: 'rgb:handmade-cfa',
+  name: 'Collectible',
+  issuedSupply: 1000n,
+  balance: { settled: 1000n, future: 1000n, spendable: 1000n },
+  media: media('c0'),
+};
+const bfa = {
+  ...niaBase,
+  assetId: 'rgb:handmade-bfa-issued',
+  ticker: 'BFA',
+  name: 'Bridged',
+  details: null,
+  precision: 6,
+  balance: { settled: 0n, future: 0n, spendable: 0n },
+  media: null,
+  knownCirculatingSupply: 0n,
+  bridgeLocation: { Evm: { chainId: 42161n, address: `0x${'e'.repeat(40)}` } },
+  rejectList: null,
+};
 const evm = { chainId: 42161n, address: `0x${'c'.repeat(40)}` };
 const output = (assignment, extra = {}) => ({
   txid: null,
@@ -115,6 +166,97 @@ export const cases = [
         Evm: { chainId: 1n, address: `0x${'f'.repeat(40)}` },
       };
     }),
+  },
+  {
+    method: 'listAssets',
+    label: 'UDA and CFA assets',
+    basedOn: 'src/wallet/offline.rs AssetUDA, TokenLight, AssetCFA',
+    value: variant(assets, (v) => {
+      v.uda = [uda, { ...uda, assetId: 'rgb:handmade-uda-2', token: null }];
+      v.cfa = [cfa, { ...cfa, assetId: 'rgb:handmade-cfa-2', media: null }];
+    }),
+  },
+  {
+    method: 'issueAssetUda',
+    label: 'issued UDA',
+    basedOn: 'src/wallet/offline.rs issue_asset_uda',
+    value: uda,
+  },
+  {
+    method: 'issueAssetCfa',
+    label: 'issued CFA',
+    basedOn: 'src/wallet/offline.rs issue_asset_cfa',
+    value: cfa,
+  },
+  {
+    method: 'issueAssetBfa',
+    label: 'issued BFA, no units yet',
+    basedOn: 'src/wallet/offline.rs issue_asset_bfa',
+    value: bfa,
+  },
+  {
+    method: 'inspectPsbt',
+    label: 'a send: one input, an OP_RETURN and change',
+    basedOn: 'src/utils.rs PsbtInspection',
+    value: {
+      txid: 'ab'.repeat(32),
+      inputs: [
+        {
+          outpoint: { txid: 'cd'.repeat(32), vout: 1 },
+          amountSat: 100_000n,
+          isMine: true,
+        },
+      ],
+      outputs: [
+        {
+          address: null,
+          scriptPubkeyHex: `6a20${'00'.repeat(32)}`,
+          amountSat: 0n,
+          isOpReturn: true,
+          isMine: false,
+        },
+        {
+          address: 'bcrt1qchange',
+          scriptPubkeyHex: `0014${'11'.repeat(20)}`,
+          amountSat: 99_000n,
+          isOpReturn: false,
+          isMine: true,
+        },
+      ],
+      totalInputSat: 100_000n,
+      totalOutputSat: 99_000n,
+      feeSat: 1_000n,
+      signatureCount: 0,
+      sizeVbytes: 150n,
+    },
+  },
+  {
+    method: 'getDescriptors',
+    label: 'watch-only descriptors (no private keys)',
+    basedOn: 'bindings/wasm/src/lib.rs WalletDescriptors',
+    value: {
+      colored: 'tr([00000000/86h/1h/0h]tpubCOLORED/0/*)',
+      vanilla: 'tr([00000000/86h/1h/1h]tpubVANILLA/0/*)',
+    },
+  },
+  {
+    method: 'exportContract',
+    label: 'contract with one media',
+    basedOn: 'bindings/wasm/src/lib.rs ExportedContract',
+    value: {
+      contract: new Uint8Array([1, 2, 3]),
+      media: [new Uint8Array([9, 9])],
+    },
+  },
+  {
+    method: 'fillSpvProofs',
+    label: 'one proof added, one witness without proof',
+    basedOn: 'src/no_wallet/spv.rs SpvProofFill',
+    value: {
+      withoutProof: [{ txid: 'ef'.repeat(32), details: 'not mined' }],
+      rewritten: true,
+      consignment: new Uint8Array([4, 5, 6]),
+    },
   },
   {
     method: 'listAssets',

@@ -175,8 +175,10 @@ describe('RgbLibWeb lifecycle', () => {
       databaseType: 'Sqlite',
       maxAllocationsPerUtxo: created.maxAllocationsPerUtxo,
       // rgb-lib-wasm rejects an empty list ("no supported schemas").
-      supportedSchemas: ['Nia', 'Ifa', 'Bfa'],
+      supportedSchemas: ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'],
       allowRecklessSchemas: false,
+      addressReuseVanilla: true,
+      addressReuseColoredAuto: false,
     });
     assert.equal(keys.accountXpubVanilla, KEYS.accountXpubVanilla);
     assert.equal(keys.accountXpubColored, KEYS.accountXpubColored);
@@ -604,15 +606,11 @@ describe('RgbLibWeb operations', () => {
 });
 
 describe('RgbLibWeb unsupported input (ADR-0001)', () => {
-  it('a CFA or UDA filter rejects with UNSUPPORTED_CAPABILITY and no WASM call', async () => {
-    const { engine, names } = await ready();
-    const before = names().length;
-    await rejects(
-      engine.listAssets({ filterAssetSchemas: ['Cfa'] }),
-      'UNSUPPORTED_CAPABILITY',
-      'listAssets'
-    );
-    assert.equal(names().length, before);
+  it('a CFA or UDA filter reaches listAssets (wasm beta.8 has both)', async () => {
+    const { engine, runtime } = await ready();
+    await engine.listAssets({ filterAssetSchemas: ['Cfa', 'Uda'] });
+    const call = runtime.calls.findLast((c) => c.name === 'listAssets');
+    assert.deepEqual(call.args[0], ['Cfa', 'Uda']);
   });
 
   it('an Electrum indexer on unlock rejects with UNSUPPORTED_CAPABILITY and no WASM call', async () => {

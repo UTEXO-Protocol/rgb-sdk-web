@@ -328,11 +328,10 @@ transfer history live only in its state. Keep a backup of that state.
   backup there; set `vssUrl` for another server.
 - The VSS signing key comes from the BIP-39 seed of the mnemonic, as in
   wdk-wallet-rgb: `HMAC-SHA256("utexo-vss-signing-key-v1", seed)`. Each
-  network and witness version has its own store. Backups made with the
-  earlier keys (the key from the phrase, and the store used before
-  1.0.0-beta.18) are still found by `restoreFromVss()`, and a wallet whose
-  own backup is there moves it on its first upload; see
-  [docs/backup.md](docs/backup.md#vss-backup).
+  network and witness version has its own store. **Earlier wallets and
+  backups are not read**: neither rgb-lib-wasm 1.0.0-beta.7 data nor VSS
+  backups made with the key from the phrase. Make a new backup after
+  upgrading; see [docs/backup.md](docs/backup.md#vss-backup).
 - **Restore before the first connection.** `restoreFromVss()` and
   `restoreBackup()` run only after `init()` and before the wallet connects.
   **On a new device, restore first**: create the wallet, `init()`, then

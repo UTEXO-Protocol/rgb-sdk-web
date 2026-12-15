@@ -12,19 +12,26 @@
   has `consignmentPath`. A custom `runtime` must have `Wallet` and `Invoice`
   (was `WasmWallet` and `WasmInvoice`).
 
-- **VSS store per network and witness version.** A derived identity now uses
-  `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` instead of
-  `wallet_<masterFingerprint>`, so a mnemonic's `utexo` and `signet`, or
-  Taproot and SegWit v0, wallets no longer share one backup. Existing
-  backups stay readable: when the new store has none, `restoreFromVss()`
-  restores from the old one, and the check for an unrestored backup looks
-  there too. A wallet moves to the new store only when the backup in the
-  old one is its own: before its first automatic upload, online or offline,
-  it uploads there once, over the version it saw last, then to its new
-  store. If another device wrote a newer one, automatic uploads are held
-  with a warning until a restore or an explicit `backupToVss()`.
-  `getVssBackupInfo()` reports the new store. An explicit `vss` config does
-  not change.
+- **Earlier wallets and backups are not read.** rgb-lib-wasm 1.0.0-beta.8
+  cannot read a wallet or backup written by beta.7, and VSS backups made
+  with the key from the phrase (or in the pre-beta.18 store
+  `wallet_<masterFingerprint>`) are not read either: `restoreFromVss()` and
+  the checks look only at the wallet's own identity. Make a new backup
+  after upgrading.
+
+- **VSS identity: own store, key from the seed.** A derived identity uses
+  the store `wallet_<masterFingerprint>_<network>_<witnessVersion>_web`, so
+  a mnemonic's `utexo` and `signet`, or Taproot and SegWit v0, wallets no
+  longer share one backup, and the signing key
+  `HMAC-SHA256("utexo-vss-signing-key-v1", BIP-39 seed)`, as in
+  wdk-wallet-rgb. An explicit `vss` config does not change.
+
+- **`getVssBackupInfo()`** also returns `knownVersion`, the server version
+  this wallet last uploaded or restored (type `RgbLibWebVssBackupInfo`).
+  `backupRequired` is now also true after an `exportBackup()` of a changed
+  wallet, when the server has no copy, or when it holds another version
+  than `knownVersion`; it and `lastBackupError` are kept in IndexedDB and
+  survive a reload.
 
 ### Changed
 

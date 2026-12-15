@@ -19,33 +19,13 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
   only; it is not kept, logged or put in errors. Each network and witness
   version has its own store, and React Native's (`…_rn`) are apart: the
   backup formats differ.
-- **Legacy identities.** The server keeps the data of each signing key apart,
-  so earlier backups sit under other identities, tried newest first:
-  1. the same store with the key from the phrase (core
-     `deriveVssSigningKeyFromMnemonic`), used from 1.0.0-beta.18 until the
-     seed key;
-  2. `wallet_<masterFingerprint>` with that key, one store for every network
-     and witness version, before 1.0.0-beta.18.
-
-  When the wallet's own identity has no backup, `restoreFromVss()` restores
-  from the newest legacy one that has, and the check for an unrestored
-  backup after the first connection looks at all of them. VSS points back at
-  the own identity afterwards, also on a failure.
-
-- A wallet moves to its own identity only when the backup in the newest
-  legacy identity that has one is its own. Before its first automatic upload
-  in a session, connected or not, while its own identity has no backup and a
-  legacy one does, it uploads there once; that write needs the version the
-  wallet saw last. When it passes, the wallet uploads to its own identity
-  right away. For a wallet that used the phrase key, this happens on the
-  first mutation after the upgrade; the old copies stay on the server. If another
-  device wrote a newer one (or the wallet never saw it), the write fails
-  with a version conflict, the wallet logs a warning and holds automatic
-  uploads: restore (`restoreFromVss({ overwrite: true })` before `unlock()`)
-  or call `backupToVss()` to keep this wallet's state. If the check fails,
-  that upload is skipped and the next one checks again. `init()` does not
-  check: a restore may still run before any upload. Automatic uploads then
-  go only to the new store. An explicit `vss` config has no such fallback.
+- **Earlier backups are not read.** Wallets and backups made with
+  `@utexo/rgb-lib-wasm` 1.0.0-beta.7 do not open with beta.8, so this
+  release reads no earlier VSS identity: not the same store with the key
+  from the phrase (core `deriveVssSigningKeyFromMnemonic`), and not the
+  store used before 1.0.0-beta.18 (`wallet_<masterFingerprint>`). Their
+  copies stay on the server, unused. After upgrading, make a new backup.
+  An explicit `vss` config is used as given.
 - Each successful mutation (create UTXOs, send, issue, inflate, burn, receive, fail
   transfers, abort a prepared BTC transaction, refresh) queues one upload. It runs as its own task after the
   mutation, uploads only when the wallet changed or an upload is marked due,

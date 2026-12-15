@@ -21,10 +21,8 @@
  */
 import {
   ValidationError,
-  deriveVssSigningKeyFromMnemonic,
   validateBurnParams,
   validateConsignmentLookup,
-  getBackupStoreId,
   seedFromMnemonic,
 } from '@utexo/rgb-sdk-core';
 import { hmac } from '@noble/hashes/hmac.js';
@@ -1213,82 +1211,6 @@ function configureVssBackup(
   }
 }
 
-/**
- * The identities a derived wallet used before its signing key came from the
- * seed, newest first. The server keeps the data of each signing key apart, so
- * the store id of the first one is the wallet's own store id:
- *
- * 1. its own store with the key from the phrase (1.0.0-beta.18 to this one:
- *    core `deriveVssSigningKeyFromMnemonic`);
- * 2. `wallet_<masterFingerprint>` with that key (before 1.0.0-beta.18, one
- *    store for every network and witness version).
- */
-function legacyVssIdentities(
-  masterFingerprint: string,
-  mnemonic: string,
-  profile: VssProfile
-): { storeId: string; key: string }[] {
-  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
-  return [
-    { storeId: webVssStoreId(masterFingerprint, profile), key },
-    { storeId: getBackupStoreId(masterFingerprint), key },
-  ];
-}
-
-/**
- * Runs `visit` with VSS on each legacy identity of a derived wallet, newest
- * first, until one returns a value; then points VSS back at the wallet's own
- * identity, also when `visit` fails. `visit` gets the identity's
- * `vssTargetId`. Automatic uploads use the own identity; the one write on a
- * legacy one is the move check, which passes only over this wallet's own
- * version.
- */
-export async function withLegacyVssStores<T>(
-  s: WasmSession,
-  serverUrl: string,
-  mnemonic: string,
-  profile: VssProfile,
-  visit: (target: string) => Promise<T | undefined>
-): Promise<T | undefined> {
-  try {
-    for (const { storeId, key } of legacyVssIdentities(
-      s.masterFingerprint,
-      mnemonic,
-      profile
-    )) {
-      configureVssBackup(s, serverUrl, storeId, key);
-      const result = await visit(vssTargetId(serverUrl, storeId, key));
-      if (result !== undefined) return result;
-    }
-    return undefined;
-  } finally {
-    configureVssBackup(
-      s,
-      serverUrl,
-      webVssStoreId(s.masterFingerprint, profile),
-      deriveVssSigningKey(mnemonic)
-    );
-  }
-}
-
-/**
- * rgb-lib's `BackupStoreVersionConflict`: the server has a version this
- * wallet did not see.
- */
-export function isVssVersionConflict(error: unknown): boolean {
-  return (
-    (error as { code?: unknown } | null)?.code === 'BackupStoreVersionConflict'
-  );
-}
-
-/**
- * `withLegacyVssStores` bound to the wallet: visits the legacy identities,
- * newest first, until `visit` returns a value.
- */
-export type LegacyVss = <T>(
-  visit: (target: string) => Promise<T | undefined>
-) => Promise<T | undefined>;
-
 export const backupToVss = {
   /** Uploads now; the new server version. */
   execute: async (s: WasmSession) =>
@@ -1321,29 +1243,16 @@ export const restoreFromVss = {
    * Replaces the local state with the server copy. Unless `overwrite`, a
    * wallet with local data is refused, so a restore never wipes newer local
    * state by accident. The runtime flushes the restored state to IndexedDB
-   * before it resolves. With `legacy`, a wallet whose own identity has no
-   * backup is restored from the newest legacy one that has.
-   *
-   * Resolves with the identity restored from (`target`, undefined for the
-   * own one) and the server version read right after (null when that read
-   * failed: the restore itself is done).
+   * before it resolves. Resolves with the server version read right after
+   * (null when that read failed: the restore itself is done).
    */
   async execute(
     s: WasmSession,
-    prepared: { overwrite: boolean },
-    legacy?: LegacyVss
-  ): Promise<{ target: string | undefined; version: number | null }> {
+    prepared: { overwrite: boolean }
+  ): Promise<{ version: number | null }> {
     await refuseLocalData(s, prepared.overwrite, 'restoreFromVss');
-    if (legacy && !(await vssBackupInfo.execute(s)).backupExists) {
-      const restored = await legacy(async (target) => {
-        if (!(await vssBackupInfo.execute(s)).backupExists) return undefined;
-        await s.wallet.restoreFromStore();
-        return { target, version: await restoredVersion(s) };
-      });
-      if (restored) return restored;
-    }
     await s.wallet.restoreFromStore();
-    return { target: undefined, version: await restoredVersion(s) };
+    return { version: await restoredVersion(s) };
   },
 };
 

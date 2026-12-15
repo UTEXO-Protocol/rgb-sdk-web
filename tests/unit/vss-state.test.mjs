@@ -1,5 +1,5 @@
 // The SDK's own VSS state (src/vss-state.ts), as wdk-wallet-rgb keeps it:
-// the signing key from the seed and the identity that used the phrase key,
+// the signing key from the seed (earlier identities are not read),
 // the "due" mark around file backups (revision), the server version this
 // wallet knows per identity, `backupRequired`, and `lastBackupError` across
 // reloads. rgb-lib-wasm is faked; IndexedDB is faked where a test needs the
@@ -265,23 +265,18 @@ describe('VSS signing key from the seed', () => {
   });
 });
 
-describe('the identity with the phrase key', () => {
-  it('restores from it when the seed identity has no backup, before the pre-beta.18 store', async () => {
+describe('identities before the seed key', () => {
+  it('a backup made with the phrase key is not restored, nor moved', async () => {
     const vss = walletAndServer({
       versions: { [PHRASE]: 4, [LEGACY]: 2 },
+      seen: { [PHRASE]: 4, [LEGACY]: 2 },
       empty: true,
     });
     const { engine, args } = await ready({ overrides: vss.overrides });
-    await engine.restoreFromVss();
-    assert.deepEqual(vss.restoredFrom, [PHRASE]);
-    const last = args('configureVssBackup').at(-1).args;
-    assert.equal(identity(last[1], last[2]), OWN, 'VSS points back');
-    // The seed identity has no copy yet: an upload is due.
-    const info = await engine.getVssBackupInfo();
-    assert.equal(info.backupExists, false);
-    assert.equal(info.knownVersion, null);
-    assert.equal(info.backupRequired, true);
-    // The first mutation uploads with the seed key; the old copies stay.
+    await assert.rejects(engine.restoreFromVss(), /backup not found/i);
+    assert.deepEqual(vss.restoredFrom, []);
+    assert.equal(args('configureVssBackup').length, 1);
+    // A new backup goes to the seed identity only; the old copies stay.
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
@@ -290,66 +285,15 @@ describe('the identity with the phrase key', () => {
     assert.equal(vss.state.versions[LEGACY], 2);
   });
 
-  it('first unlock after the upgrade: its own backup there moves to the seed identity', async () => {
-    // The wallet uploaded version 4 with the phrase key; the pre-beta.18
-    // store has an older copy, which is not touched.
-    const vss = walletAndServer({
-      versions: { [PHRASE]: 4, [LEGACY]: 2 },
-      seen: { [PHRASE]: 4, [LEGACY]: 2 },
-      changed: false,
-    });
-    const { engine } = await ready({ overrides: vss.overrides });
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await drained(engine);
-    assert.deepEqual(vss.uploads, [PHRASE, OWN]);
-    assert.equal(vss.state.versions[LEGACY], 2);
-    const info = await engine.getVssBackupInfo();
-    assert.deepEqual(info, {
-      backupExists: true,
-      serverVersion: 1,
-      knownVersion: 1,
-      backupRequired: false,
-      lastBackupError: null,
-    });
-  });
-
-  it('a newer backup there from another device: uploads held', async (t) => {
+  it('an empty wallet that skipped the restore of its own backup: uploads held', async (t) => {
     const warn = t.mock.method(logger, 'warn', () => undefined);
-    const vss = walletAndServer({
-      versions: { [PHRASE]: 7 },
-      seen: { [PHRASE]: 5 },
-    });
-    const { engine, args } = await ready({ overrides: vss.overrides });
-    await engine.issueAssetNia(NIA);
-    await drained(engine);
-    assert.deepEqual(vss.uploads, []);
-    assert.equal(args('ensureInitialBackup').length, 0);
-    assert.match(warn.mock.calls[0].arguments[0], /newer backup/);
-    // An explicit upload is the user's choice: it goes to the seed identity.
-    assert.equal(await engine.backupToVss(), 1);
-    assert.deepEqual(vss.uploads, [OWN]);
-  });
-
-  it('an empty wallet that skipped the restore: a backup there holds uploads', async (t) => {
-    const warn = t.mock.method(logger, 'warn', () => undefined);
-    const vss = walletAndServer({ versions: { [PHRASE]: 3 }, empty: true });
+    const vss = walletAndServer({ versions: { [OWN]: 3 }, empty: true });
     const { engine, args } = await ready({ overrides: vss.overrides });
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
     assert.equal(args('ensureInitialBackup').length, 0);
     assert.match(warn.mock.calls[0].arguments[0], /was not restored/);
-  });
-
-  it('an explicit vss identity has no legacy identities', async () => {
-    const vss = walletAndServer({ versions: { [PHRASE]: 3 }, empty: true });
-    const { engine, args } = await ready({
-      params: { vss: EXPLICIT },
-      overrides: vss.overrides,
-    });
-    await assert.rejects(engine.restoreFromVss(), /backup not found/i);
-    assert.equal(args('configureVssBackup').length, 1);
   });
 });
 

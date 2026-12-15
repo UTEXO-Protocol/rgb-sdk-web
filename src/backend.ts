@@ -230,19 +230,13 @@ export class RgbLibWebBackend {
   /** An automatic upload is queued and has not started yet. */
   private backupWaiting = false;
   /**
-   * Automatic uploads are held: the server has a backup this wallet did not
-   * restore (the first connection of an empty wallet found one, or the
-   * newest legacy identity has a newer one), and an upload would replace it.
-   * Cleared by `restoreFromVss()` or an explicit `backupToVss()`.
+   * Automatic uploads are held: the first connection of an empty wallet
+   * found a server backup it did not restore, and an upload would replace
+   * it. Cleared by `restoreFromVss()` or an explicit `backupToVss()`.
    */
   private backupHeld = false;
   /** The unrestored-backup check ran or is queued (once per session). */
   private cloudChecked = false;
-  /**
-   * The move to the wallet's own store (from the pre-beta.18 one) was checked
-   * this session, or needs no check: before it, no automatic upload runs.
-   */
-  private moveChecked = false;
 
   constructor(
     params: RgbLibWebParams,
@@ -437,23 +431,6 @@ export class RgbLibWebBackend {
         this.backupWaiting = false;
         const s = this.session;
         if (!s || this.backupHeld) return;
-        // Before the first upload of the session, connected or not: an
-        // offline mutation uploads too.
-        if (!this.moveChecked) {
-          try {
-            await this.checkMove(s);
-          } catch (error) {
-            // Skipped, not held: the next upload checks again.
-            const e = toBackendError(error, 'vssBackup');
-            logger.warn(
-              'RgbLibWeb: could not check the VSS store used before 1.0.0-beta.18; this automatic backup is skipped, the next one checks again',
-              { code: e.code, message: e.message }
-            );
-            return;
-          }
-          this.moveChecked = true;
-          if (this.backupHeld) return;
-        }
         await this.upload(s, false);
       })
       .catch((error: unknown) => {
@@ -1211,7 +1188,6 @@ export class RgbLibWebBackend {
       const version = (await this.upload(s, true))!;
       // An explicit upload replaces the cloud copy on purpose.
       this.backupHeld = false;
-      this.moveChecked = true;
       return version;
     });
   }
@@ -1273,14 +1249,6 @@ export class RgbLibWebBackend {
         message: error instanceof Error ? error.message : String(error),
       });
     }
-  }
-
-  /** Records a server version of `target`, uploaded or restored. */
-  private recordVssVersion(target: string, version: number): Promise<void> {
-    return this.updateVssState((state) => ({
-      ...state,
-      versions: { ...state.versions, [target]: version },
-    }));
   }
 
   /**
@@ -1358,15 +1326,10 @@ export class RgbLibWebBackend {
       // In the task: a connect queued ahead of this one (unlock() called
       // first, without awaiting) has finished by now and counts too.
       if (this.online) throw this.restoreTooLate('restoreFromVss');
-      const restored = await ops.restoreFromVss.execute(
-        s,
-        prepared,
-        this.legacyVss(s, 'restoreFromVss')
-      );
-      // The local state is the server copy now: nothing is due, except an
-      // upload to the own identity after a restore from a legacy one.
-      // A version that could not be read is unknown, not the old one.
-      const target = restored.target ?? this.vssTarget!;
+      const restored = await ops.restoreFromVss.execute(s, prepared);
+      // The local state is the server copy now: nothing is due. A version
+      // that could not be read is unknown, not the old one.
+      const target = this.vssTarget!;
       await this.updateVssState((state) => {
         const { [target]: _old, ...versions }: Record<string, number> =
           state.versions;
@@ -1375,7 +1338,6 @@ export class RgbLibWebBackend {
       });
       // The local state is now the server copy: nothing to protect.
       this.cloudChecked = true;
-      this.moveChecked = true;
       this.backupHeld = false;
     });
   }
@@ -1385,29 +1347,6 @@ export class RgbLibWebBackend {
       network: this.params.network,
       witnessVersion: this.params.witnessVersion ?? 'taproot',
     };
-  }
-
-  /**
-   * Visits the legacy identities of a derived wallet (`withLegacyVssStores`):
-   * its own store with the key from the phrase, then the pre-beta.18 store
-   * `wallet_<fp>`. The mnemonic is read again for the keys, which are not
-   * kept.
-   */
-  private legacyVss(
-    s: WasmSession,
-    operation: string
-  ): ops.LegacyVss | undefined {
-    const setting = this.vss;
-    const read = this.keys.readMnemonic;
-    if (setting.kind !== 'derived' || !read) return undefined;
-    return async (visit) =>
-      ops.withLegacyVssStores(
-        s,
-        setting.serverUrl,
-        await readMnemonic(read, operation),
-        this.vssProfile(),
-        visit
-      );
   }
 
   private restoreTooLate(operation: string): RgbLibWebError {
@@ -1479,9 +1418,8 @@ export class RgbLibWebBackend {
 
   /**
    * Once, after the first connection of a wallet that was empty before it
-   * (checked by the caller) and was not restored: if the server has a backup,
-   * in the wallet's store or in the pre-beta.18 one, it belongs to this
-   * mnemonic from another device. Warn, and hold automatic uploads so the
+   * (checked by the caller) and was not restored: if the server has a backup
+   * for its identity, it belongs to this mnemonic from another device. Warn, and hold automatic uploads so the
    * first mutation does not replace it. A failed check is logged and holds
    * nothing.
    */
@@ -1492,20 +1430,7 @@ export class RgbLibWebBackend {
       .run(async () => {
         const s = this.session;
         if (!s) return;
-        let exists = (await ops.vssBackupInfo.execute(s)).backupExists;
-        const legacy = exists ? undefined : this.legacyVss(s, 'vssBackupInfo');
-        if (legacy)
-          exists =
-            (await legacy(async () =>
-              (await ops.vssBackupInfo.execute(s)).backupExists
-                ? true
-                : undefined
-            )) ?? false;
-        // Every identity looked at: no backup to move over.
-        if (!exists) {
-          this.moveChecked = true;
-          return;
-        }
+        if (!(await ops.vssBackupInfo.execute(s)).backupExists) return;
         this.backupHeld = true;
         logger.warn(
           'RgbLibWeb: a VSS backup exists for this wallet but was not restored; automatic backups are held. Restore it (destroy, create again, restoreFromVss() before unlock()) or call backupToVss() to replace it with this wallet'
@@ -1519,45 +1444,6 @@ export class RgbLibWebBackend {
         });
       });
     this.track(check);
-  }
-
-  /**
-   * Before the first automatic upload of a session, online or offline: a
-   * derived identity with no backup of its own, while a legacy identity has
-   * one (the newest that has: its own store with the phrase key, else the
-   * pre-beta.18 store), uploads there first. That write needs the version
-   * this wallet saw last, so it passes only when the backup there is its
-   * own; then the move to the own identity is safe, and the wallet uploads
-   * there at once (the automatic upload would see nothing changed since the
-   * write to the legacy one). A version conflict means another device wrote
-   * a newer one (or this wallet never saw it): warn and hold. On a failure
-   * the caller skips the upload and checks again next time.
-   */
-  private async checkMove(s: WasmSession): Promise<void> {
-    const legacy = this.legacyVss(s, 'vssBackup');
-    if (!legacy) return;
-    if ((await ops.vssBackupInfo.execute(s)).backupExists) return;
-    const outcome = await legacy(async (target) => {
-      if (!(await ops.vssBackupInfo.execute(s)).backupExists) return undefined;
-      try {
-        await this.recordVssVersion(target, await ops.backupToVss.execute(s));
-        return 'own' as const;
-      } catch (error) {
-        if (ops.isVssVersionConflict(error)) return 'newer' as const;
-        throw error;
-      }
-    });
-    if (outcome === undefined) return;
-    if (outcome === 'own') {
-      // That write cleared the wallet's changed flag, so the automatic
-      // upload would skip the own identity: upload there now.
-      await this.upload(s, true);
-      return;
-    }
-    this.backupHeld = true;
-    logger.warn(
-      'RgbLibWeb: an older VSS identity of this wallet (the key from the phrase, or the store used before 1.0.0-beta.18) has a newer backup from another device; automatic backups are held. Restore it (destroy, create again, restoreFromVss({ overwrite: true }) before unlock()) or call backupToVss() to replace it with this wallet'
-    );
   }
 
   /** Read inside a queued task of an online operation: the connection is set. */

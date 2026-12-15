@@ -19,8 +19,8 @@ mock.module('@utexo/rgb-lib-wasm', {
     return initImpl(arg);
   },
   namedExports: {
-    WasmWallet: fake.WasmWallet,
-    WasmInvoice: fake.WasmInvoice,
+    Wallet: fake.Wallet,
+    Invoice: fake.Invoice,
     restoreKeys: fake.restoreKeys,
   },
 });

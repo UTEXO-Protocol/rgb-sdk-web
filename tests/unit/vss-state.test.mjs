@@ -16,7 +16,7 @@ import {
   logger,
 } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
-import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
+import { KEYS, createFakeRuntime, rgbLibError } from '../fake-rgb-lib-wasm.mjs';
 
 const ONLINE = {
   indexerUrl: 'http://127.0.0.1:3002',
@@ -71,7 +71,11 @@ function walletAndServer({
     const id = state.current;
     const now = versions[id];
     if (now !== undefined && seen[id] !== now)
-      throw new Error(`VSS version conflict: ${id}`);
+      throw rgbLibError(
+        'BackupStoreVersionConflict',
+        `Backup store version conflict: ${id}`,
+        { details: id }
+      );
     versions[id] = (now ?? 0) + 1;
     seen[id] = versions[id];
     state.changed = false;
@@ -116,21 +120,24 @@ function walletAndServer({
         state.changed = false;
         return new TextEncoder().encode(`backup:${password}`);
       },
-      vssBackupInfo: async () => ({
-        backup_exists: versions[state.current] !== undefined,
-        server_version:
+      backupStoreInfo: async () => ({
+        backupExists: versions[state.current] !== undefined,
+        serverVersion:
           versions[state.current] === undefined
             ? null
             : BigInt(versions[state.current]),
-        backup_required: state.changed,
-        last_backup_error: null,
+        backupRequired: state.changed,
+        lastBackupError: null,
       }),
-      vssBackup: async () => write(),
+      backupToStore: async () => write(),
       ensureInitialBackup: async () => (state.changed ? write() : null),
-      vssRestoreBackup: async () => {
+      restoreFromStore: async () => {
         const id = state.current;
         if (versions[id] === undefined)
-          throw new Error('VSS error: backup not found');
+          throw rgbLibError(
+            'BackupNotFound',
+            'Backup not found in the backup store'
+          );
         seen[id] = versions[id];
         state.changed = false;
         restoredFrom.push(id);
@@ -341,7 +348,7 @@ describe('the identity with the phrase key', () => {
       params: { vss: EXPLICIT },
       overrides: vss.overrides,
     });
-    await assert.rejects(engine.restoreFromVss(), /backup not found/);
+    await assert.rejects(engine.restoreFromVss(), /backup not found/i);
     assert.equal(args('configureVssBackup').length, 1);
   });
 });
@@ -361,7 +368,7 @@ describe('the "due" mark around file backups', () => {
     // The next automatic upload is a full one, then the mark is cleared.
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    assert.equal(args('vssBackup').length, 2);
+    assert.equal(args('backupToStore').length, 2);
     assert.equal(args('ensureInitialBackup').length, 0);
     assert.equal((await engine.getVssBackupInfo()).backupRequired, false);
     await engine.issueAssetNia(NIA);
@@ -492,7 +499,7 @@ describe('VSS state across reloads (IndexedDB)', () => {
     // The marked upload is a full one.
     await next.engine.issueAssetNia(NIA);
     await drained(next.engine);
-    assert.equal(next.args('vssBackup').length, 1);
+    assert.equal(next.args('backupToStore').length, 1);
     assert.equal(next.args('ensureInitialBackup').length, 0);
     assert.deepEqual(vss.uploads, [OWN, OWN]);
     const after = await next.engine.getVssBackupInfo();

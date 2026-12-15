@@ -1,21 +1,18 @@
 /**
  * Consignments without a wallet: `RgbLibWeb.inspectConsignment()` and
- * `RgbLibWeb.validateConsignmentOffchain()`, over the rgb-lib-wasm functions
- * of the same names. Neither opens a wallet, needs keys or touches the
- * network; both load the WASM runtime once per page, as `init()` does.
+ * `RgbLibWeb.validateConsignmentOffchain()`. Neither opens a wallet, needs
+ * keys or touches the network. The inspection loads the WASM runtime once per
+ * page, as `init()` does; the offchain validation is gone with rgb-lib-wasm
+ * 1.0.0-beta.8 and only checks its arguments.
  *
  * Called by: `rgb-lib-web.ts`. Depends on: `runtime/load.ts`,
  * `runtime/codec.ts`, `runtime/session.ts` (network names), `errors.ts`.
  */
 import type { Network, WalletAssignment } from '@utexo/rgb-sdk-core';
 import { NETWORKS } from './config.js';
-import { RgbLibWebError, toPublicError } from './errors.js';
-import {
-  decodeConsignmentInspection,
-  decodeConsignmentValidation,
-} from './runtime/codec.js';
+import { RgbLibWebError, toPublicError, unsupported } from './errors.js';
+import { decodeConsignmentInspection } from './runtime/codec.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
-import { WASM_NETWORKS } from './runtime/session.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
 
 // ── public types ────────────────────────────────────────────────────────────
@@ -305,14 +302,19 @@ export async function inspectConsignment(
   }
 }
 
-/** `RgbLibWeb.validateConsignmentOffchain()`. */
+/**
+ * `RgbLibWeb.validateConsignmentOffchain()`. rgb-lib-wasm 1.0.0-beta.8 removed
+ * the offchain validator: its `validateConsignment()` resolves the witnesses
+ * through an indexer. After the arguments are checked, this rejects with
+ * UNSUPPORTED_CAPABILITY.
+ */
 export async function validateConsignmentOffchain(
   consignment: ConsignmentData,
   params: ValidateConsignmentOffchainParams & RgbLibWebRuntimeOptions
 ): Promise<ConsignmentValidation> {
   const operation = 'validateConsignmentOffchain';
   try {
-    const bytes = consignmentBytes(consignment, operation);
+    consignmentBytes(consignment, operation);
     if (params === null || typeof params !== 'object')
       fail('params must be { txid, network }', operation);
     const { txid, network } = params;
@@ -320,13 +322,10 @@ export async function validateConsignmentOffchain(
       fail('txid must be 64 hex characters', operation);
     if (typeof network !== 'string' || !NETWORKS.includes(network))
       fail('Unsupported network', operation);
-    const runtime = await load(runtimeSource(params, operation), operation);
-    return decodeConsignmentValidation(
-      runtime.validateConsignmentOffchain(
-        bytes,
-        txid.toLowerCase(),
-        WASM_NETWORKS[network]
-      )
+    runtimeSource(params, operation);
+    throw unsupported(
+      operation,
+      'rgb-lib-wasm 1.0.0-beta.8 has no offchain validator; it validates through an indexer'
     );
   } catch (error) {
     throw toPublicError(error, operation);

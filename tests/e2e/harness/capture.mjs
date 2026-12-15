@@ -1,7 +1,7 @@
 /**
  * Raw capture for fixtures (ADR-0002 step 0): a runtime that forwards to the
- * real `@utexo/rgb-lib-wasm` and records each `WasmWallet` result, each
- * `WasmInvoice.invoiceData()` and the wallet-less consignment functions
+ * real `@utexo/rgb-lib-wasm` and records each `Wallet` result, each
+ * `Invoice.invoiceData()` and the wallet-less consignment functions
  * before RgbLibWeb decodes them — so before any
  * JSON step. Values are kept as source text (`toSource`), with their types.
  */
@@ -82,13 +82,13 @@ export function recordingRuntime(mod, sink) {
     });
 
   return {
-    WasmWallet: {
-      create: async (walletDataJson, keysJson) =>
-        wrapWallet(await mod.WasmWallet.create(walletDataJson, keysJson)),
+    Wallet: {
+      create: async (walletData, keys) =>
+        wrapWallet(await mod.Wallet.create(walletData, keys)),
     },
     // Called with `new`; returning an object replaces the instance.
-    WasmInvoice: function WasmInvoice(invoice) {
-      const real = new mod.WasmInvoice(invoice);
+    Invoice: function Invoice(invoice) {
+      const real = new mod.Invoice(invoice);
       return {
         invoiceData() {
           try {
@@ -108,10 +108,6 @@ export function recordingRuntime(mod, sink) {
     inspectConsignment: (bytes, bundleFilter) =>
       recordSync('inspectConsignment', () =>
         mod.inspectConsignment(bytes, bundleFilter)
-      ),
-    validateConsignmentOffchain: (bytes, txid, network) =>
-      recordSync('validateConsignmentOffchain', () =>
-        mod.validateConsignmentOffchain(bytes, txid, network)
       ),
     checkIndexerUrl: async (indexerUrl, network) => {
       try {

@@ -1,6 +1,7 @@
 // RgbLibWeb.inspectConsignment() and validateConsignmentOffchain(): the
 // arguments they pass to rgb-lib-wasm, the checks before it, and how its
 // results and errors come back. The decoded shapes are in the golden file.
+// The offchain validation is gone with rgb-lib-wasm 1.0.0-beta.8.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isEngineError } from '@utexo/rgb-sdk-core';
@@ -17,7 +18,6 @@ function fake(overrides = {}) {
   return createFakeRuntime({
     overrides: {
       inspectConsignment: () => structuredClone(INSPECTION),
-      validateConsignmentOffchain: () => ({ valid: true, warnings: [] }),
       ...overrides,
     },
   });
@@ -125,52 +125,17 @@ describe('RgbLibWeb.inspectConsignment', () => {
 });
 
 describe('RgbLibWeb.validateConsignmentOffchain', () => {
-  it('passes the bytes, the txid in lower case and the wasm network', async () => {
-    const { calls } = await validate(BASE64, { txid: TXID.toUpperCase() });
-    assert.deepEqual(calls[0].args, [BYTES, TXID, 'Regtest']);
-    const utexo = await validate(BYTES, { network: 'utexo' });
-    assert.equal(utexo.calls[0].args[2], 'Signet');
-  });
-
-  it('gives valid with its warnings, an empty list when none', async () => {
-    assert.deepEqual((await validate(BYTES)).value, {
-      valid: true,
-      warnings: [],
-    });
-    const none = fake({
-      validateConsignmentOffchain: () => ({ valid: true }),
-    });
-    assert.deepEqual((await validate(BYTES, {}, none)).value, {
-      valid: true,
-      warnings: [],
-    });
-  });
-
-  for (const error of ['invalid', 'resolver', 'external_anchors', 'unexpected'])
-    it(`gives valid: false for "${error}", not a rejection`, async () => {
-      const runtime = fake({
-        validateConsignmentOffchain: () => ({
-          valid: false,
-          error,
-          details: 'why',
-        }),
-      });
-      assert.deepEqual((await validate(BYTES, {}, runtime)).value, {
-        valid: false,
-        error,
-        details: 'why',
-      });
-    });
-
-  it('rejects an unknown error kind as INVALID_NATIVE_RESPONSE', async () => {
-    const runtime = fake({
-      validateConsignmentOffchain: () => ({
-        valid: false,
-        error: 'imaginary',
-        details: 'why',
-      }),
-    });
-    await rejects(validate(BYTES, {}, runtime), 'INVALID_NATIVE_RESPONSE');
+  // rgb-lib-wasm 1.0.0-beta.8 removed the offchain validator: after the
+  // arguments are checked, the call is UNSUPPORTED_CAPABILITY.
+  it('is UNSUPPORTED_CAPABILITY with valid arguments, with no runtime call', async () => {
+    for (const input of [BYTES, BASE64]) {
+      const runtime = fake();
+      const error = await validate(input, {}, runtime).catch((e) => e);
+      assert.ok(isEngineError(error), String(error));
+      assert.equal(error.code, 'UNSUPPORTED_CAPABILITY');
+      assert.equal(error.operation, 'validateConsignmentOffchain');
+      assert.equal(runtime.calls.length, 0);
+    }
   });
 
   for (const [label, params] of [
@@ -192,14 +157,7 @@ describe('RgbLibWeb.validateConsignmentOffchain', () => {
     );
   });
 
-  it('maps a runtime error to its code', async () => {
-    const runtime = fake({
-      validateConsignmentOffchain: () => {
-        throw new Error('Invalid TXID');
-      },
-    });
-    const error = await validate(BYTES, {}, runtime).catch((e) => e);
-    assert.ok(isEngineError(error));
-    assert.equal(error.operation, 'validateConsignmentOffchain');
+  it('rejects empty bytes', async () => {
+    await rejects(validate(new Uint8Array(0)), 'INVALID_PARAMS');
   });
 });

@@ -178,6 +178,10 @@ export class RgbLibWeb
   }
 
   /**
+   * Unsupported since `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the
+   * offchain validator: after the arguments are checked it rejects with
+   * `UNSUPPORTED_CAPABILITY`. What it did before:
+   *
    * Validates a consignment with the witnesses it bundles, before or after
    * the witness transaction `txid` is broadcast. Needs no wallet, indexer or
    * network, so it does not show that the transaction is (or will be)
@@ -519,6 +523,10 @@ export class RgbLibWeb
   }
 
   /**
+   * Unsupported since `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which restores a
+   * backup file only into a data directory without the wallet: after the
+   * params and the local-data check it rejects with `UNSUPPORTED_CAPABILITY`.
+   * Use `restoreFromVss()`. Before:
    * Restores from `exportBackup()` bytes. Call it after `init()` and before
    * `unlock()` or any online operation; a wallet with local data is refused
    * unless `overwrite: true`. The restored state is saved before it resolves.

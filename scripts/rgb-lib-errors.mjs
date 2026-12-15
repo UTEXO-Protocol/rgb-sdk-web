@@ -16,8 +16,8 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '1.0.0-beta.7';
-const RUST_COMMIT = 'dedab0f043e6c82da19eef2b8faebbdc52bac1db'; // tag v1.0.0-beta.7
+const VERSION = '1.0.0-beta.8';
+const RUST_COMMIT = 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693'; // tag v1.0.0-beta.8
 
 /**
  * Texts that several sources produce with different codes. Each needs a
@@ -94,11 +94,14 @@ function publicErrors() {
         if (i >= end) fail(`${file}:${at + 1}: unterminated #[error(`);
         parts.push(lines[i].trim());
       }
-      if (parts.length !== 1)
-        fail(
-          `${file}:${at + 1}: unsupported #[error] form: ${parts.join(' ')}`
-        );
-      line = `#[error(${parts[0]})]`;
+      // A string continued with `\` at the end of a line goes on after the
+      // next line's leading whitespace.
+      const joined = parts.reduce((all, part) =>
+        all.endsWith('\\') ? all.slice(0, -1) + part : `${all} ${part}`
+      );
+      if (!/^"(?:[^"\\]|\\.)*"$/.test(joined))
+        fail(`${file}:${at + 1}: unsupported #[error] form: ${joined}`);
+      line = `#[error(${joined})]`;
       i = at + parts.length + 1;
     }
     if (line.startsWith('#[error')) {
@@ -133,14 +136,13 @@ function publicErrors() {
 }
 
 /**
- * The binding's own error texts: `JsValue::from_str(&format!("…", …))`, and
- * `Err(JsValue::from_str("…"))` (other `from_str("…")` calls are object keys).
+ * The binding's own error texts, which it throws with code `InvalidArgument`:
+ * `arg_err(format!("…", …))` and `arg_err("…".to_string())`.
  */
 function bindingErrors() {
   const file = 'bindings/wasm/src/lib.rs';
   const text = readFileSync(join(source, file), 'utf8');
-  const re =
-    /(?:JsValue::from_str\(\s*&format!\(|Err\(JsValue::from_str\()\s*"((?:[^"\\]|\\.)*)"/g;
+  const re = /arg_err\(\s*(?:format!\(\s*)?"((?:[^"\\]|\\.)*)"/g;
   const seen = new Map();
   for (const m of text.matchAll(re)) {
     const message = unescape(m[1]);

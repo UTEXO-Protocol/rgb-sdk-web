@@ -1,5 +1,6 @@
-// rgb-lib-wasm rejects with the error's display text only. RgbLibWeb finds
-// the rgb-lib variant from the beta.7 texts and gives the rgb-sdk-rn code
+// rgb-lib-wasm rejects with an Error whose message is the display text.
+// RgbLibWeb finds the rgb-lib variant from the beta.8 texts and gives the
+// rgb-sdk-rn code
 // (Invalid* → INVALID_PARAMS, Insufficient* → INSUFFICIENT_FUNDS, …), and
 // ABORTED for a call whose AbortSignal fired.
 // fixtures/error-texts/ is generated from the pinned Rust source with
@@ -13,13 +14,13 @@ import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.7/error
 import {
   meta,
   texts,
-} from '../fixtures/error-texts/rgb-lib-wasm-1.0.0-beta.7.mjs';
+} from '../fixtures/error-texts/rgb-lib-wasm-1.0.0-beta.8.mjs';
 
 async function codeFor(message) {
   const runtime = createFakeRuntime({
     overrides: {
       getFeeEstimation: async () => {
-        throw message;
+        throw new Error(message);
       },
     },
   });
@@ -65,11 +66,11 @@ const CASES = [
   ['Internal error: Invalid backup path', 'NATIVE_ERROR'],
 ];
 
-describe('rgb-lib-wasm beta.7 error texts', () => {
+describe('rgb-lib-wasm beta.8 error texts', () => {
   it('lists the pinned source', () => {
-    assert.equal(meta.version, '1.0.0-beta.7');
-    assert.equal(meta.rustCommit, 'dedab0f043e6c82da19eef2b8faebbdc52bac1db');
-    assert.equal(texts.filter((t) => t.source === 'error').length, 155);
+    assert.equal(meta.version, '1.0.0-beta.8');
+    assert.equal(meta.rustCommit, 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693');
+    assert.equal(texts.filter((t) => t.source === 'error').length, 167);
   });
 
   for (const t of texts) {

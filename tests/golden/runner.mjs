@@ -1,6 +1,6 @@
 /**
  * Golden cases (ADR-0002 step 0): every fixture sample goes into the fake
- * runtime as the result of its WasmWallet method; the matching public method
+ * runtime as the result of its Wallet method; the matching public method
  * runs on the built engine (a static one, such as `inspectConsignment`, runs
  * without a wallet). A case records the public result (or the error's
  * code, operation and message) and the runtime calls the method made, flush
@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
 import { copy } from '../fixtures/lib.mjs';
+import { adaptFixtures } from '../fixtures/beta8.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = path.resolve(
@@ -28,8 +29,12 @@ const ASSET = 'rgb:golden';
 /** Consignment bytes for the static calls; the fake runtime ignores them. */
 const CONSIGNMENT = 'AQID';
 
-/** Loads every fixture module of the directory, by file name. */
-export async function loadFixtures(dir = FIXTURES) {
+/**
+ * Loads every fixture module of the directory, by file name. The beta.7
+ * captures come in their beta.8 shapes (`tests/fixtures/beta8.mjs`) unless
+ * `adapt` is false.
+ */
+export async function loadFixtures(dir = FIXTURES, { adapt = true } = {}) {
   const mods = {};
   for (const f of fs.readdirSync(dir).sort()) {
     if (f.endsWith('.mjs')) {
@@ -38,7 +43,7 @@ export async function loadFixtures(dir = FIXTURES) {
       );
     }
   }
-  return mods;
+  return adapt ? adaptFixtures(mods) : mods;
 }
 
 const first = (mods, method) => mods[method]?.samples?.[0]?.value;
@@ -103,14 +108,6 @@ function plan(mods) {
     inspectConsignment: {
       static: (runtime) =>
         RgbLibWeb.inspectConsignment(CONSIGNMENT, { runtime }),
-    },
-    validateConsignmentOffchain: {
-      static: (runtime) =>
-        RgbLibWeb.validateConsignmentOffchain(CONSIGNMENT, {
-          txid: 'ab'.repeat(32),
-          network: 'regtest',
-          runtime,
-        }),
     },
     createUtxosEnd: {
       with: { createUtxosBegin: first(mods, 'createUtxosBegin') },

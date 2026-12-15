@@ -1,5 +1,5 @@
 /**
- * Decoding of rgb-lib-wasm 1.0.0-beta.7 results (ADR-0002, "Rules for
+ * Decoding of rgb-lib-wasm 1.0.0-beta.8 results (ADR-0002, "Rules for
  * codec.ts"). Pure functions, in two stages:
  *
  * - `decode*`: raw `unknown` → an internal value with exact numbers (u64 and
@@ -13,7 +13,7 @@
  * so an additive runtime release keeps working. Tests use `unknownFields()`
  * to fail on a field the table does not know.
  *
- * `operations.ts` calls both stages on every WasmWallet result, inside the
+ * `operations.ts` calls both stages on every Wallet result, inside the
  * queued task. `encodeAssignment` is the one encoder: it turns a decoded
  * invoice assignment back into a WASM argument.
  *
@@ -49,7 +49,6 @@ import type {
   ConsignmentOutput,
   ConsignmentRejectList,
   ConsignmentTransition,
-  ConsignmentValidation,
   ConsignmentWitness,
 } from '../consignment.js';
 import { RgbLibWebError } from '../errors.js';
@@ -76,6 +75,8 @@ export interface StructTable {
 }
 
 const NOT_IN_CORE = 'core has no field for it';
+/** UDA and CFA: the wallet opens without these schemas (`session.ts`). */
+const NO_UDA_CFA = 'the wallet opens without the UDA and CFA schemas';
 /** `rejectList`: its `Url` variant becomes `rejectListUrl`; an EVM reject list has no core field. */
 const REJECT_LIST = 'mapped';
 
@@ -130,7 +131,6 @@ export const FIELDS = {
       sent: 'mapped',
       fee: 'mapped',
       confirmationTime: 'mapped',
-      pending: NOT_IN_CORE,
     },
     nested: { confirmationTime: 'BlockTime' },
   },
@@ -207,6 +207,7 @@ export const FIELDS = {
       precision: 'mapped',
       ticker: 'mapped',
       details: 'mapped',
+      token: NO_UDA_CFA,
       bridgeLocation: NOT_IN_CORE,
       rejectList: REJECT_LIST,
       linkedFromContract: 'mapped',
@@ -215,7 +216,13 @@ export const FIELDS = {
   },
   Assets: {
     rust: 'src/wallet/offline.rs Assets',
-    fields: { nia: 'mapped', ifa: 'mapped', bfa: 'mapped' },
+    fields: {
+      nia: 'mapped',
+      uda: NO_UDA_CFA,
+      cfa: NO_UDA_CFA,
+      ifa: 'mapped',
+      bfa: 'mapped',
+    },
     nested: { nia: 'AssetNIA', ifa: 'AssetIFA', bfa: 'AssetBFA' },
   },
   TransferTransportEndpoint: {
@@ -231,6 +238,7 @@ export const FIELDS = {
       updatedAt: 'mapped',
       status: 'mapped',
       requestedAssignment: 'mapped',
+      receiveAmountPolicy: NOT_IN_CORE,
       assignments: 'mapped',
       kind: 'mapped',
       txid: 'mapped',
@@ -241,7 +249,6 @@ export const FIELDS = {
       transportEndpoints: 'mapped',
       senderTransportEndpoint: NOT_IN_CORE,
       invoiceString: 'mapped',
-      consignmentPath: 'mapped',
       psbt: NOT_IN_CORE,
       burnReason: NOT_IN_CORE,
     },
@@ -259,6 +266,7 @@ export const FIELDS = {
       expirationTimestamp: 'mapped',
       batchTransferIdx: 'mapped',
       publicKey: 'mapped',
+      address: 'for a later witness receive to reuse; core has no field for it',
     },
   },
   InvoiceData: {
@@ -311,8 +319,9 @@ export const FIELDS = {
   },
   RefreshedTransfer: {
     rust: 'src/wallet/online.rs RefreshedTransfer',
-    // `failure` is an `Error`: its variants and their fields come from
-    // RGB_LIB_ERROR_VARIANTS (generated from src/error.rs).
+    // `failure` is a JS `Error`: its `code` is the variant, from
+    // RGB_LIB_ERROR_VARIANTS (generated from src/error.rs), and its other
+    // properties are the variant fields in camelCase.
     fields: { updatedStatus: 'mapped', failure: 'mapped' },
   },
   ReceivedMint: {
@@ -383,6 +392,7 @@ export const FIELDS = {
       committedTransitionCount: 'mapped',
       committedInputCount: 'mapped',
       transitions: 'mapped',
+      checkedSchema: 'always null: only inspectFascia checks a schema',
     },
     nested: { transitions: 'RgbTransitionInfo' },
   },
@@ -420,21 +430,12 @@ export const FIELDS = {
       isTerminal: 'mapped',
     },
   },
-  ValidateConsignmentResult: {
-    rust: 'src/wallet/rust_only.rs ValidateConsignmentResult',
-    fields: {
-      valid: 'mapped',
-      warnings: 'mapped',
-      error: 'mapped',
-      details: 'mapped',
-    },
-  },
   AssignmentsCollection: {
-    // No rename_all: snake_case. Only inside the InsufficientAssignments error.
+    // Only inside the InsufficientAssignments error.
     rust: 'src/wallet/online.rs AssignmentsCollection',
     fields: {
       fungible: 'mapped',
-      non_fungible: 'mapped',
+      nonFungible: 'mapped',
       inflation: 'mapped',
       link: 'mapped',
       mint: 'mapped',
@@ -444,7 +445,7 @@ export const FIELDS = {
 
 export type StructName = keyof typeof FIELDS;
 
-/** The struct each WasmWallet result holds (alone, in a list, or as Map values). */
+/** The struct each Wallet result holds (alone, in a list, or as Map values). */
 export const RESULTS: Readonly<Record<string, StructName | null>> = {
   getAddress: null,
   getBtcBalance: 'BtcBalance',
@@ -478,7 +479,6 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   getAssetMetadata: 'Metadata',
   checkIndexerUrl: null,
   inspectConsignment: 'ConsignmentInspection',
-  validateConsignmentOffchain: 'ValidateConsignmentResult',
 };
 
 /**
@@ -516,30 +516,35 @@ export function unknownFields(
   return out;
 }
 
+/** Properties of every error the runtime throws, besides the variant fields. */
+const ERROR_KEYS = ['code', 'name', 'message', 'stack'];
+
+/** snake_case → camelCase, as the binding names the fields of an error. */
+function camel(name: string): string {
+  return name.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+}
+
 /** The same for an `Error` value: an unknown variant or field. */
 function unknownErrorFields(value: unknown, path: string): string[] {
-  if (value === null || value === undefined) return [];
-  if (typeof value === 'string')
-    return Object.hasOwn(RGB_LIB_ERROR_VARIANTS, value)
-      ? []
-      : [`${path}.${value}`];
-  if (typeof value !== 'object') return [];
+  if (value === null || typeof value !== 'object') return [];
+  const variant = (value as { code?: unknown }).code;
+  if (
+    typeof variant !== 'string' ||
+    !Object.hasOwn(RGB_LIB_ERROR_VARIANTS, variant)
+  )
+    return [`${path}.${String(variant)}`];
+  const at = `${path}.${variant}`;
+  const known = Object.fromEntries(
+    Object.entries(RGB_LIB_ERROR_VARIANTS[variant] ?? {}).map(
+      ([name, type]) => [camel(name), type]
+    )
+  );
   const out: string[] = [];
-  for (const [variant, fields] of Object.entries(value)) {
-    const at = `${path}.${variant}`;
-    if (!Object.hasOwn(RGB_LIB_ERROR_VARIANTS, variant)) {
-      out.push(at);
-      continue;
-    }
-    const known = RGB_LIB_ERROR_VARIANTS[variant] ?? {};
-    if (fields === null || typeof fields !== 'object') continue;
-    for (const [key, item] of Object.entries(fields)) {
-      if (!Object.hasOwn(known, key)) out.push(`${at}.${key}`);
-      else if (known[key] === 'AssignmentsCollection')
-        out.push(
-          ...unknownFields('AssignmentsCollection', item, `${at}.${key}`)
-        );
-    }
+  for (const [key, item] of Object.entries(value)) {
+    if (ERROR_KEYS.includes(key)) continue;
+    if (!Object.hasOwn(known, key)) out.push(`${at}.${key}`);
+    else if (known[key] === 'AssignmentsCollection')
+      out.push(...unknownFields('AssignmentsCollection', item, `${at}.${key}`));
   }
   return out;
 }
@@ -1165,7 +1170,6 @@ export interface Transfer {
     used: boolean;
   }[];
   invoiceString: string | null;
-  consignmentPath: string | null;
 }
 
 export function decodeTransferStatus(value: unknown, field: string) {
@@ -1204,7 +1208,6 @@ export function decodeTransfers(value: unknown): Transfer[] {
         }
       ),
       invoiceString: optStr(v.invoiceString, 'invoice string'),
-      consignmentPath: optStr(v.consignmentPath, 'consignment path'),
     };
     return {
       ...transfer,
@@ -1258,7 +1261,6 @@ export function publicTransfer(value: Transfer): WalletTransfer {
         : toNumber(value.expiration, 'expiration'),
     transportEndpoints: value.transportEndpoints,
     invoiceString: value.invoiceString ?? undefined,
-    consignmentPath: value.consignmentPath ?? undefined,
   };
 }
 
@@ -1300,10 +1302,16 @@ const INVOICE_NETWORKS: Readonly<Record<string, BitcoinNetwork>> = {
   SignetCustom: 'signet_custom',
   Regtest: 'regtest',
 };
-/** beta.7 `TransportType` (`src/database/enums.rs`): its only variant. */
+/** beta.8 `TransportType` (`src/database/enums.rs`): its only variant. */
 const TRANSPORT_TYPES = ['JsonRpc'] as const;
-/** beta.7 `AssetSchema` (`src/database/enums.rs`): its only variants. */
+/**
+ * The `AssetSchema` variants this engine handles. beta.8 also has `Uda` and
+ * `Cfa`; the wallet opens without them, and an invoice or consignment of
+ * those schemas is an unknown value here.
+ */
 const ASSET_SCHEMAS = [AssetSchema.Nia, AssetSchema.Ifa, 'Bfa'] as const;
+/** Every beta.8 `AssetSchema`, for the fields of an error. */
+const RUNTIME_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'] as const;
 const ENCRYPTIONS = ['Required', 'Unsupported', 'Optional'] as const;
 
 export interface Invoice {
@@ -1394,9 +1402,19 @@ export interface Operation {
   txid: string;
   batchTransferIdx: number;
 }
-/** `getReceivedMint`: `null` (no checked mint) or the lock terms, u64 as decimal strings. */
-export function decodeReceivedMint(value: unknown): ReceivedMint | undefined {
-  if (absent(value)) return undefined;
+/**
+ * `getReceivedMint`: the checked mints of the recipient, one per transfer.
+ * An invoice of this engine takes one transfer, so there is none (undefined)
+ * or one: its lock terms, u64 as decimal strings. More than one is refused.
+ */
+export function decodeReceivedMints(value: unknown): ReceivedMint | undefined {
+  const mints = list(value, 'received mints');
+  if (mints.length === 0) return undefined;
+  if (mints.length > 1) rejected('More than one received mint');
+  return decodeReceivedMint(mints[0]);
+}
+
+function decodeReceivedMint(value: unknown): ReceivedMint {
   const v = record(value, 'received mint');
   return {
     opid: str(v.opid, 'opid'),
@@ -1421,13 +1439,16 @@ export function publicOperation(value: Operation) {
 }
 
 /**
- * `vssBackup` / `ensureInitialBackup`: the server version, an i64 the binding
- * sends as an f64. A non-negative safe integer, or INVALID_NATIVE_RESPONSE.
+ * `backupToStore` / `ensureInitialBackup`: the server version, an i64 the
+ * binding sends as a BigInt (a number is accepted too). A non-negative safe
+ * integer, or INVALID_NATIVE_RESPONSE.
  */
 export function decodeVssVersion(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+  // Number() of a bigint above 2^53 is not a safe integer, so it is refused.
+  const n = typeof value === 'bigint' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0)
     rejected('Invalid VSS backup version');
-  return value;
+  return n;
 }
 
 /** `backup`: the encrypted backup, copied so the caller owns it. */
@@ -1438,20 +1459,25 @@ export function decodeBackupBytes(value: unknown): Uint8Array {
 }
 
 /**
- * `vssBackupInfo`: `{ backup_exists, server_version, backup_required,
- * last_backup_error }`. The version is an i64 the binding sends as a bigint
- * (a number is accepted too), absent or null when the server has none.
+ * `backupStoreInfo`: `{ backupExists, serverVersion, backupRequired,
+ * lastBackupError }`. The version is an i64 the binding sends as a bigint
+ * (a number is accepted too), absent or null when the server has none. The
+ * error is a JS `Error`; its message is kept.
  */
 export function decodeVssBackupInfo(value: unknown): VssBackupInfo {
   if (typeof value !== 'object' || value === null)
     rejected('Invalid VSS backup info');
   const v = value as Record<string, unknown>;
-  const version = v.server_version;
-  const error = v.last_backup_error;
+  const version = v.serverVersion;
+  const failure = v.lastBackupError;
+  const error =
+    failure instanceof Error
+      ? failure.message
+      : (failure as { message?: unknown } | null | undefined)?.message;
   if (
-    typeof v.backup_exists !== 'boolean' ||
-    typeof v.backup_required !== 'boolean' ||
-    (error != null && typeof error !== 'string')
+    typeof v.backupExists !== 'boolean' ||
+    typeof v.backupRequired !== 'boolean' ||
+    (failure != null && typeof error !== 'string')
   )
     rejected('Invalid VSS backup info');
   let serverVersion: number | null = null;
@@ -1463,10 +1489,10 @@ export function decodeVssBackupInfo(value: unknown): VssBackupInfo {
     serverVersion = n;
   }
   return {
-    backupExists: v.backup_exists,
+    backupExists: v.backupExists,
     serverVersion,
-    backupRequired: v.backup_required,
-    lastBackupError: (error as string | null | undefined) ?? null,
+    backupRequired: v.backupRequired,
+    lastBackupError: failure == null ? null : (error as string),
   };
 }
 
@@ -1542,12 +1568,6 @@ const GLOBALS = [
   'LinkedToContract',
 ] as const;
 const TRANSITION_METADATA = ['AllowedInflation', 'BeforeBlock'] as const;
-const VALIDATION_ERRORS = [
-  'invalid',
-  'resolver',
-  'external_anchors',
-  'unexpected',
-] as const;
 
 /** One variant of an externally tagged enum: `{ Variant: inner }`. */
 function tagged(value: unknown, field: string): [string, unknown] {
@@ -1758,30 +1778,6 @@ export function decodeConsignmentInspection(
   };
 }
 
-/** `validateConsignmentOffchain`: valid with its warnings, or why not. */
-export function decodeConsignmentValidation(
-  value: unknown
-): ConsignmentValidation {
-  const v = record(value, 'consignment validation');
-  if (bool(v.valid, 'valid')) {
-    return {
-      valid: true,
-      warnings: absent(v.warnings)
-        ? []
-        : list(v.warnings, 'warnings').map((w) => str(w, 'warning')),
-    };
-  }
-  return {
-    valid: false,
-    error: known(
-      str(v.error, 'validation error'),
-      VALIDATION_ERRORS,
-      'validation error'
-    ),
-    details: str(v.details, 'validation details'),
-  };
-}
-
 /** Standard base64 with padding, as the React Native bridge returns bytes. */
 export function encodeBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -1838,7 +1834,7 @@ const BITCOIN_NETWORKS = [
   'Regtest',
 ] as const;
 
-/** The Rust field types of the beta.7 `Error` variants, as text. */
+/** The Rust field types of the beta.8 `Error` variants, as text. */
 const ERROR_FIELD = {
   'String': (v: unknown, f: string) => str(v, f),
   'Vec<String>': (v: unknown, f: string) =>
@@ -1849,13 +1845,13 @@ const ERROR_FIELD = {
     known(str(v, 'refresh failure details'), BITCOIN_NETWORKS, 'network'),
   // An enum with unit variants only, serialized as its name.
   'AssetSchema': (v: unknown, _f: string) =>
-    known(str(v, 'refresh failure details'), ASSET_SCHEMAS, 'asset schema'),
+    known(str(v, 'refresh failure details'), RUNTIME_SCHEMAS, 'asset schema'),
   'u64': (v: unknown, f: string) => big(v, f).toString(),
   'i32': (v: unknown, f: string) => String(int(v, f, 'i32')),
   'u16': (v: unknown, f: string) => String(int(v, f, 'u16')),
   'AssignmentsCollection': (v: unknown, f: string) => {
     const a = record(v, f);
-    return `{fungible: ${big(a.fungible, f)}, non_fungible: ${bool(a.non_fungible, f)}, inflation: ${big(a.inflation, f)}, link: ${bool(a.link, f)}, mint: ${big(a.mint, f)}}`;
+    return `{fungible: ${big(a.fungible, f)}, non_fungible: ${bool(a.nonFungible, f)}, inflation: ${big(a.inflation, f)}, link: ${bool(a.link, f)}, mint: ${big(a.mint, f)}}`;
   },
 } as const;
 
@@ -1863,33 +1859,29 @@ const ERROR_FIELD = {
 export const ERROR_FIELD_TYPES: readonly string[] = Object.keys(ERROR_FIELD);
 
 /**
- * A failure: an `Error`, externally tagged — `"Variant"` for a unit variant,
- * `{ Variant: { field: … } }` for a struct variant. The variant must be one of
- * beta.7; a struct variant's message lists its fields in Rust order, exact.
- * Fields the variant does not have are ignored.
+ * A failure: a JS `Error` whose `code` is the variant and whose other
+ * properties are its fields in camelCase. The variant must be one of beta.8.
+ * The message is the one of the earlier runtimes: the variant, then for a
+ * struct variant its fields by their Rust names, in Rust order, exact.
+ * Fields a struct variant does not have are ignored; a unit variant with
+ * fields is malformed.
  */
 function decodeFailure(value: unknown): RefreshFailure {
-  let variant: string;
-  let fields: unknown;
-  if (typeof value === 'string') {
-    variant = value;
-  } else {
-    const entries = Object.entries(record(value, 'refresh failure'));
-    if (entries.length !== 1) invalid('refresh failure');
-    [variant, fields] = entries[0]!;
-  }
+  if (value === null || typeof value !== 'object') invalid('refresh failure');
+  const v = value as Record<string, unknown>;
+  const variant = str(v.code, 'refresh failure');
   if (!Object.hasOwn(RGB_LIB_ERROR_VARIANTS, variant))
     rejected('Unknown rgb-lib-wasm refresh failure');
   const known = RGB_LIB_ERROR_VARIANTS[variant] ?? null;
-  if ((known === null) !== (typeof value === 'string'))
+  // A unit variant has no fields: any other property is a malformed failure.
+  if (known === null && Object.keys(v).some((k) => !ERROR_KEYS.includes(k)))
     invalid('refresh failure');
   let message = variant;
   if (known !== null) {
-    const v = record(fields, 'refresh failure fields');
     const details = Object.entries(known).map(([name, type]) => {
       const text = ERROR_FIELD[type as keyof typeof ERROR_FIELD];
       if (!text) invalid('refresh failure fields');
-      return `${name}: ${text(v[name], 'refresh failure details')}`;
+      return `${name}: ${text(v[camel(name)], 'refresh failure details')}`;
     });
     message = `${variant} (${details.join(', ')})`;
   }

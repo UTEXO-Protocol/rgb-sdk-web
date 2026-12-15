@@ -397,7 +397,7 @@ export const golden = {
       },
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "invoiceData[1] sender: decode named invoice": {
@@ -425,7 +425,7 @@ export const golden = {
       },
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "invoiceData[2] sender: send to witness": {
@@ -451,7 +451,7 @@ export const golden = {
       },
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "issueAssetIfa[0] sender: issue IFA": {
@@ -800,7 +800,6 @@ export const golden = {
           expiration: undefined,
           transportEndpoints: [],
           invoiceString: undefined,
-          consignmentPath: "e2e-1a21cde1b4c/1cb3f4f3/assets/rgb:cbWkA8nC-~OCjkGA-qb3wll4-YTqCa_b-PmAxlEG-2qvBl7c.rgb",
         },
         {
           idx: 4,
@@ -845,7 +844,6 @@ export const golden = {
             },
           ],
           invoiceString: undefined,
-          consignmentPath: "e2e-1a21cde1b4c/1cb3f4f3/transfers/7f0afc8d655119a919fe219ff873e847fbe102ad8bfda4ace3c07b998b2991e5/cbWkA8nC-~OCjkGA-qb3wll4-YTqCa_b-PmAxlEG-2qvBl7c/consignment_out.rgb",
         },
         {
           idx: 5,
@@ -890,7 +888,6 @@ export const golden = {
             },
           ],
           invoiceString: undefined,
-          consignmentPath: "e2e-1a21cde1b4c/1cb3f4f3/transfers/42dbf8b47ef1a13f2618d73c154e839adbb9f075f6e4256bcde00fea62f214f4/cbWkA8nC-~OCjkGA-qb3wll4-YTqCa_b-PmAxlEG-2qvBl7c/consignment_out.rgb",
         },
       ],
     },
@@ -932,7 +929,6 @@ export const golden = {
           expiration: undefined,
           transportEndpoints: [],
           invoiceString: undefined,
-          consignmentPath: "e2e-1a21cde1b4c/1cb3f4f3/assets/rgb:vSFSawOt-09avgLm-eUp5mBd-r38gOtI-8WZtlGn-5IMHo~4.rgb",
         },
         {
           idx: 3,
@@ -979,7 +975,6 @@ export const golden = {
           expiration: undefined,
           transportEndpoints: [],
           invoiceString: undefined,
-          consignmentPath: "e2e-1a21cde1b4c/1cb3f4f3/transfers/e092c2db342da26afade11621f60953d0e7d638b2505313eb66726e962accec1/vSFSawOt-09avgLm-eUp5mBd-r38gOtI-8WZtlGn-5IMHo~4/consignment_out.rgb",
         },
       ],
     },
@@ -1019,7 +1014,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:~/~/~/bcrt:utxob:Oplk6rvF-4Z4jrMA-3n80sPj-UWl5rrq-RcIYEAw-VETkZms-I4_Pt?expiry=1795784252&pk=50cdb53e4534460b4a20c0a99aa64242874a1b5f1da6d849bfceb4e1c4b006a7&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: undefined,
         },
         {
           idx: 2,
@@ -1046,7 +1040,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:~/~/~/bcrt:wvout:BdUOz_8t-vHyk7Do-Ff1GNi9-tlclLBA-QvuU3rM-4vzrGd_-WpCUlsA?expiry=1795784252&pk=d39cef4f2a99b851249c0490f897898052f1dba1b75d87a1381d446af0434418&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: undefined,
         },
       ],
     },
@@ -1094,7 +1087,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:~/~/~/bcrt:utxob:Oplk6rvF-4Z4jrMA-3n80sPj-UWl5rrq-RcIYEAw-VETkZms-I4_Pt?expiry=1795784252&pk=50cdb53e4534460b4a20c0a99aa64242874a1b5f1da6d849bfceb4e1c4b006a7&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: "e2e-1a21cde1c9d/f2a5b34d/transfers/bcrt_utxob_Oplk6rvF-4Z4jrMA-3n80sPj-UWl5rrq-RcIYEAw-VETkZms-I4_Pt/rcv_compose.rgb",
         },
         {
           idx: 2,
@@ -1132,7 +1124,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:~/~/~/bcrt:wvout:BdUOz_8t-vHyk7Do-Ff1GNi9-tlclLBA-QvuU3rM-4vzrGd_-WpCUlsA?expiry=1795784252&pk=d39cef4f2a99b851249c0490f897898052f1dba1b75d87a1381d446af0434418&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: "e2e-1a21cde1c9d/f2a5b34d/transfers/bcrt_wvout_BdUOz_8t-vHyk7Do-Ff1GNi9-tlclLBA-QvuU3rM-4vzrGd_-WpCUlsA/rcv_compose.rgb",
         },
       ],
     },
@@ -1180,7 +1171,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:~/~/~/bcrt:utxob:Oplk6rvF-4Z4jrMA-3n80sPj-UWl5rrq-RcIYEAw-VETkZms-I4_Pt?expiry=1795784252&pk=50cdb53e4534460b4a20c0a99aa64242874a1b5f1da6d849bfceb4e1c4b006a7&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: "e2e-1a21cde1c9d/f2a5b34d/transfers/bcrt_utxob_Oplk6rvF-4Z4jrMA-3n80sPj-UWl5rrq-RcIYEAw-VETkZms-I4_Pt/rcv_compose.rgb",
         },
         {
           idx: 2,
@@ -1218,7 +1208,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:~/~/~/bcrt:wvout:BdUOz_8t-vHyk7Do-Ff1GNi9-tlclLBA-QvuU3rM-4vzrGd_-WpCUlsA?expiry=1795784252&pk=d39cef4f2a99b851249c0490f897898052f1dba1b75d87a1381d446af0434418&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: "e2e-1a21cde1c9d/f2a5b34d/transfers/bcrt_wvout_BdUOz_8t-vHyk7Do-Ff1GNi9-tlclLBA-QvuU3rM-4vzrGd_-WpCUlsA/rcv_compose.rgb",
         },
         {
           idx: 3,
@@ -1249,7 +1238,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:cbWkA8nC-~OCjkGA-qb3wll4-YTqCa_b-PmAxlEG-2qvBl7c/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aW/bcrt:wvout:BebI4BWC-UBAA8Q0-PYEzgR5-33wfNcL-rXZkmRR-FwSdwvU-bURMTng?assignment_name=assetOwner&expiry=1795867056&pk=f57aa96db1404aa156d684ea90a45351312ec9dfb632e5736584c48cca2945f7&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: undefined,
         },
         {
           idx: 4,
@@ -1283,7 +1271,6 @@ export const golden = {
             },
           ],
           invoiceString: "rgb:cbWkA8nC-~OCjkGA-qb3wll4-YTqCa_b-PmAxlEG-2qvBl7c/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/aB/bcrt:utxob:aiLGs_J_-bMTNvQo-BxtB1TX-17bOFtG-tr1PkzZ-dvSCT5d-Fmpo7?assignment_name=assetOwner&expiry=1795867056&pk=8c0595c17ac6961635bdc53aee7d341581d113484326c5be55dae0aaef8fcee1&endpoints=rpc://127.0.0.1:3002/json-rpc",
-          consignmentPath: "e2e-1a21cde1c9d/f2a5b34d/transfers/bcrt_utxob_aiLGs_J_-bMTNvQo-BxtB1TX-17bOFtG-tr1PkzZ-dvSCT5d-Fmpo7/rcv_compose.rgb",
         },
       ],
     },
@@ -1891,7 +1878,7 @@ export const golden = {
       },
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
       "sendBegin",
       "signPsbt",
       "sendEnd",
@@ -1906,22 +1893,10 @@ export const golden = {
       },
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
       "sendBegin",
       "signPsbt",
       "sendEnd",
-    ],
-  },
-  "validateConsignmentOffchain[0] receiver: received NIA consignment": {
-    result: {
-      ok: true,
-      value: {
-        valid: true,
-        warnings: [],
-      },
-    },
-    calls: [
-      "validateConsignmentOffchain",
     ],
   },
   "witnessReceive[0] receiver: blank witness invoice": {
@@ -2463,46 +2438,6 @@ export const golden = {
       "inspectConsignment",
     ],
   },
-  "handmade: validateConsignmentOffchain — invalid": {
-    result: {
-      ok: true,
-      value: {
-        valid: false,
-        error: "invalid",
-        details: "the consignment breaks a rule",
-      },
-    },
-    calls: [
-      "validateConsignmentOffchain",
-    ],
-  },
-  "handmade: validateConsignmentOffchain — BFA mint: checked only online": {
-    result: {
-      ok: true,
-      value: {
-        valid: false,
-        error: "external_anchors",
-        details: "1 mint claim(s) to check online",
-      },
-    },
-    calls: [
-      "validateConsignmentOffchain",
-    ],
-  },
-  "handmade: validateConsignmentOffchain — valid with a warning": {
-    result: {
-      ok: true,
-      value: {
-        valid: true,
-        warnings: [
-          "a warning",
-        ],
-      },
-    },
-    calls: [
-      "validateConsignmentOffchain",
-    ],
-  },
   "negative: listAssets — NIA without assetId": {
     result: {
       ok: false,
@@ -2924,7 +2859,7 @@ export const golden = {
       message: "Invalid rgb-lib-wasm query params",
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: invoiceData — unknownQueryParams null": {
@@ -2935,7 +2870,7 @@ export const golden = {
       message: "Invalid rgb-lib-wasm query params",
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: invoiceData — unknownQueryParams as a Map": {
@@ -2946,7 +2881,7 @@ export const golden = {
       message: "Invalid rgb-lib-wasm query params",
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: refresh — nested failure u64 = 2^64": {
@@ -2968,7 +2903,7 @@ export const golden = {
       message: "Invalid rgb-lib-wasm invoice network",
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: invoiceData — invoice network \"__proto__\"": {
@@ -2979,7 +2914,7 @@ export const golden = {
       message: "Invalid rgb-lib-wasm invoice network",
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: invoiceData — invoice network \"toString\"": {
@@ -2990,7 +2925,7 @@ export const golden = {
       message: "Invalid rgb-lib-wasm invoice network",
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: invoiceData — query params out of key order (valid)": {
@@ -3021,7 +2956,7 @@ export const golden = {
       },
     },
     calls: [
-      "WasmInvoice",
+      "Invoice",
     ],
   },
   "negative: refresh — unknown failure variant": {
@@ -3040,7 +2975,7 @@ export const golden = {
       ok: false,
       code: "INVALID_NATIVE_RESPONSE",
       operation: "refresh",
-      message: "Invalid rgb-lib-wasm refresh failure",
+      message: "Invalid rgb-lib-wasm refresh failure details",
     },
     calls: [
       "refresh",

@@ -254,8 +254,8 @@ export class RgbLibWebBackend {
     if (
       runtime !== undefined &&
       (!runtime ||
-        typeof runtime.WasmWallet?.create !== 'function' ||
-        typeof runtime.WasmInvoice !== 'function' ||
+        typeof runtime.Wallet?.create !== 'function' ||
+        typeof runtime.Invoice !== 'function' ||
         typeof runtime.restoreKeys !== 'function')
     ) {
       throw new RgbLibWebError(

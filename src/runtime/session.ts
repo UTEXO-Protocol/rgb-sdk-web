@@ -23,7 +23,10 @@ import { acquireWalletLock, walletLockName } from './lock.js';
 import type { WalletLease } from './lock.js';
 import type { RgbLibWasmRuntime, RgbLibWasmWallet } from './types.js';
 
-/** rgb-lib-wasm's `BitcoinNetwork` serde names. `utexo` is a signet. */
+/**
+ * rgb-lib-wasm's `BitcoinNetwork` serde names, which every runtime call that
+ * takes a network reads exactly. `utexo` is a signet.
+ */
 export const WASM_NETWORKS: Readonly<Record<Network, string>> = {
   mainnet: 'Mainnet',
   testnet: 'Testnet',
@@ -44,13 +47,6 @@ const BRIDGE_NETWORKS: Readonly<Record<Network, string>> = {
   utexo: 'signet',
   regtest: 'regtest',
 };
-
-/**
- * The name the runtime functions that parse a network take. They take the
- * bridge names, but SignetCustom only as `signetcustom`.
- */
-const parsedNetwork = (bridgeNetwork: string): string =>
-  bridgeNetwork === 'signet_custom' ? 'signetcustom' : bridgeNetwork;
 
 /** rgb-lib's `WitnessVersion` serde names, by the React Native option values. */
 const WITNESS_VERSIONS: Readonly<Record<RgbLibWebWitnessVersion, string>> = {
@@ -136,11 +132,7 @@ export class WasmSession {
     let keys: RgbLibWebPublicKeys | undefined;
     if (mnemonic !== null) {
       const derived = record(
-        runtime.restoreKeys(
-          parsedNetwork(bridgeNetwork),
-          mnemonic,
-          witnessVersion
-        ),
+        runtime.restoreKeys(wasmNetwork, mnemonic, witnessVersion),
         'keys'
       );
       keys = {
@@ -180,26 +172,26 @@ export class WasmSession {
     );
     let wallet: RgbLibWasmWallet;
     try {
-      wallet = await runtime.WasmWallet.create(
-        JSON.stringify({
+      // No address reuse: its flags stay at their default, off.
+      wallet = await runtime.Wallet.create(
+        {
           dataDir: options.dataDir,
           bitcoinNetwork: wasmNetwork,
           databaseType: 'Sqlite',
           maxAllocationsPerUtxo: options.maxAllocationsPerUtxo,
-          supportedSchemas: supportedSchemas(
-            options.network,
-            options.allowRecklessSchemas
-          ),
+          supportedSchemas: [
+            ...supportedSchemas(options.network, options.allowRecklessSchemas),
+          ],
           allowRecklessSchemas: options.allowRecklessSchemas,
-        }),
-        JSON.stringify({
+        },
+        {
           accountXpubVanilla: keys.accountXpubVanilla,
           accountXpubColored: keys.accountXpubColored,
           masterFingerprint: keys.masterFingerprint,
           vanillaKeychain: null,
           witnessVersion,
           mnemonic,
-        })
+        }
       );
     } catch (error) {
       release();
@@ -256,9 +248,10 @@ export class WasmSession {
         failedWitnessReceiveGraceSecs: FAILED_WITNESS_RECEIVE_GRACE_SECS,
         vanillaSyncLookback: VANILLA_SYNC_LOOKBACK,
         proxyAuthKeys: { ...config.proxyAuthKeys },
-        evmChains: Object.fromEntries(
+        // A Map by chain ID; the config keys are decimal strings.
+        evmChains: new Map(
           ids.map((id) => [
-            id,
+            BigInt(id),
             {
               rpcUrl: config.evmRpcUrls[id]!,
               minMintLockBlocks: BigInt(config.evmMintLockBlocks[id]!.min),
@@ -308,10 +301,7 @@ export class WasmSession {
 
   /** The raw `checkIndexerUrl()` result (`"Esplora"`) for this wallet's network. */
   checkIndexerUrl(url: string): Promise<unknown> {
-    return this.runtime.checkIndexerUrl(
-      url,
-      parsedNetwork(this.identity.network)
-    );
+    return this.runtime.checkIndexerUrl(url, this.wasmNetwork);
   }
 
   /** The raw `inspectConsignment()` of consignment bytes (no wallet needed). */
@@ -321,7 +311,7 @@ export class WasmSession {
 
   /** The raw `invoiceData()` of an invoice string; the handle is freed. */
   invoiceData(invoice: string): unknown {
-    const parsed = new this.runtime.WasmInvoice(invoice);
+    const parsed = new this.runtime.Invoice(invoice);
     try {
       return parsed.invoiceData();
     } finally {

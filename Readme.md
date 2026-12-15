@@ -283,7 +283,9 @@ const result = await RgbLibWeb.validateConsignmentOffchain(consignment, {
 - `inspectConsignment` reads what the consignment holds; it does not validate
   it. `bundleFilter` picks the bundles: `'terminals'` (default), `'all'` or
   `{ witness: txid }`.
-- `validateConsignmentOffchain` uses the witnesses the consignment bundles,
+- `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
+  `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator.
+  Before, it used the witnesses the consignment bundles,
   so it works before the transaction is broadcast and does not show that it
   is confirmed. `valid: true` does not show that the consignment proves
   `txid`: compare it with the inspected witnesses.
@@ -359,7 +361,10 @@ await wallet.unlock(); // online
 ```
 
 - **Byte backup**, with no server: export the encrypted state and store it
-  where you want. Restore it into a new wallet profile:
+  where you want. Restore it into a new wallet profile. Since
+  `@utexo/rgb-lib-wasm` 1.0.0-beta.8, `restoreBackup()` rejects with
+  `UNSUPPORTED_CAPABILITY` (the runtime restores a file only into a data
+  directory without the wallet); `exportBackup()` still works:
 
 ```ts
 const bytes = await wallet.exportBackup({ password }); // Uint8Array

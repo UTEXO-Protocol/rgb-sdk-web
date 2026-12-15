@@ -20,7 +20,7 @@ src/
     lock.ts           the Web Lock on an open wallet (WALLET_STORAGE_IN_USE)
     psbt.ts           fee, size and txid of a PSBT before approval
     codec.ts          decoding of every WasmWallet result to the core types
-    rgb-lib-messages.generated.ts   beta.7 error table (generated)
+    rgb-lib-messages.generated.ts   beta.8 error table (generated)
 ```
 
 ## Rules
@@ -47,9 +47,11 @@ goOnline), so an end step that broadcast is never reported as aborted.
 
 ## Decoding rules
 
-The runtime is `@utexo/rgb-lib-wasm` 1.0.0-beta.7; the normative source is its
-tag `v1.0.0-beta.7` (`dedab0f`). Wallet state saved by beta.5 opens with
-beta.7; state saved by beta.4 does not.
+The runtime is `@utexo/rgb-lib-wasm` 1.0.0-beta.8; the normative source is its
+tag `v1.0.0-beta.8` (`b99ebfb`). Whether wallet state saved by beta.7 opens
+with beta.8 is not verified (beta.8 changed the stored snapshot). The
+fixtures are still the beta.7 captures, converted to the beta.8 shapes by
+`tests/fixtures/beta8.mjs` until they are captured again.
 
 - Each result is decoded in two stages. `decode*` checks the raw value and
   keeps numbers exact (u64 and i64 stay `BigInt`); a value that breaks the
@@ -60,15 +62,17 @@ beta.7; state saved by beta.4 does not.
   (`refresh`), a plain object for `unknownQueryParams`, `undefined` for an
   absent `Option`.
 - Integers are checked by their Rust type (`u8`, `u32`, `i32`, `u64`, `i64`);
-  enum variants must be ones beta.7 has.
-- `FIELDS` in `src/runtime/codec.ts` lists every field of the 24 beta.7 structs
+  enum variants must be ones beta.8 has.
+- `FIELDS` in `src/runtime/codec.ts` lists every field of the beta.8 structs
   the adapter reads, each `mapped` (public), `internal` (used, not public) or
   dropped with the reason. Only `mapped` and `internal` fields are read;
   unknown fields are ignored at runtime, so an additive runtime release keeps
   working, and fail the fixture schema test (`tests/unit/codec.test.mjs`).
-- Inputs go in the wire form beta.7 takes: `BigInt` for u64 amounts, expiry
-  and fee rates; decimal strings for `WitnessData`.
-- Runtime errors map to public codes by the table in
+- Inputs go in the wire form beta.8 takes: `BigInt` for u64 amounts, expiry,
+  fee rates and `WitnessData`; objects, not JSON strings, for `Wallet.create`;
+  a `Map` by chain ID for `evmChains`; the VSS key as 32 bytes.
+- Runtime errors (JS `Error`s with the variant in `code`) map to public codes
+  by their message, with the table in
   `src/runtime/rgb-lib-messages.generated.ts`, generated from the Rust source;
   other messages are `NATIVE_ERROR`.
 

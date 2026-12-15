@@ -4,6 +4,14 @@
 
 ### Breaking
 
+- **Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.8** (was 1.0.0-beta.7).
+  `restoreBackup()` (file bytes) and `RgbLibWeb.validateConsignmentOffchain()`
+  now reject with `UNSUPPORTED_CAPABILITY` after their argument checks:
+  beta.8 restores a backup file only into a data directory without the
+  wallet, and removed the offchain validator. `listTransfers()` no longer
+  has `consignmentPath`. A custom `runtime` must have `Wallet` and `Invoice`
+  (was `WasmWallet` and `WasmInvoice`).
+
 - **VSS store per network and witness version.** A derived identity now uses
   `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` instead of
   `wallet_<masterFingerprint>`, so a mnemonic's `utexo` and `signet`, or

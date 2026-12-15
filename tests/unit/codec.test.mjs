@@ -11,6 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { isEngineError } from '@utexo/rgb-sdk-core';
 import { collectCases, loadFixtures } from '../golden/runner.mjs';
+import { rgbLibError } from '../fake-rgb-lib-wasm.mjs';
+import { copy } from '../fixtures/lib.mjs';
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -44,7 +46,7 @@ after(() => fs.rmSync(outDir, { recursive: true, force: true }));
 const mods = await loadFixtures();
 const cases = collectCases(mods);
 
-/** Per WasmWallet method: decode, then project, as the public call does. */
+/** Per Wallet method: decode, then project, as the public call does. */
 const PROJECT = {
   getBtcBalance: (c, v) => c.publicBtcBalance(c.decodeBtcBalance(v)),
   getAssetBalance: (c, v) => c.publicBalance(c.decodeBalance(v)),
@@ -53,7 +55,7 @@ const PROJECT = {
   listTransactions: (c, v) => c.decodeTransactions(v).map(c.publicTransaction),
   listPendingVanillaTxs: (c, v) => c.decodePendingVanillaTxs(v),
   listTransfers: (c, v) => c.decodeTransfers(v).map(c.publicTransfer),
-  getReceivedMint: (c, v) => c.decodeReceivedMint(v),
+  getReceivedMint: (c, v) => c.decodeReceivedMints(v),
   issueAssetNia: (c, v) => c.publicNia(c.decodeNia(v)),
   issueAssetIfa: (c, v) => c.publicIfa(c.decodeIfa(v)),
   blindReceive: (c, v) => c.publicReceive(c.decodeReceive(v)),
@@ -67,7 +69,6 @@ const PROJECT = {
   checkIndexerUrl: (c, v) => c.decodeIndexerProtocol(v),
   getAssetMetadata: (c, v) => c.decodeAssetMetadata(v),
   inspectConsignment: (c, v) => c.decodeConsignmentInspection(v),
-  validateConsignmentOffchain: (c, v) => c.decodeConsignmentValidation(v),
 };
 /** Scalar results the codec does not decode: a string, a count, a flag. */
 const SCALARS = new Set([
@@ -271,31 +272,52 @@ describe('codec field tables', () => {
   });
 
   it('find an unknown refresh failure variant', () => {
-    const value = new Map([[1, { failure: 'ImaginaryVariant' }]]);
+    const value = new Map([
+      [1, { failure: rgbLibError('ImaginaryVariant', 'x') }],
+    ]);
     assert.deepEqual(codec.unknownFields('RefreshedTransfer', value), [
       '${0}.failure.ImaginaryVariant',
     ]);
   });
 
-  it('accept each beta.5 AssetSchema in a failure, and only those', () => {
+  it('find an unknown field of a refresh failure', () => {
+    const value = new Map([
+      [
+        1,
+        {
+          failure: rgbLibError('AssetNotFound', 'x', {
+            assetId: 'rgb:x',
+            newField: 1,
+          }),
+        },
+      ],
+    ]);
+    assert.deepEqual(codec.unknownFields('RefreshedTransfer', value), [
+      '${0}.failure.AssetNotFound.newField',
+    ]);
+  });
+
+  it('accept each beta.8 AssetSchema in a failure, and only those', () => {
     const failure = (schema) =>
       new Map([
         [
           1,
           {
             updatedStatus: 'Failed',
-            failure: { UnsupportedSchema: { asset_schema: schema } },
+            failure: rgbLibError('UnsupportedSchema', 'x', {
+              assetSchema: schema,
+            }),
           },
         ],
       ]);
-    for (const schema of ['Nia', 'Ifa', 'Bfa']) {
+    for (const schema of ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa']) {
       const [entry] = codec.decodeRefresh(failure(schema));
       assert.equal(
         entry.failure.message,
         `UnsupportedSchema (asset_schema: ${schema})`
       );
     }
-    for (const schema of ['Cfa', 'Uda', 'nia']) {
+    for (const schema of ['nia', 'Imaginary']) {
       const result = outcome(() => codec.decodeRefresh(failure(schema)));
       assert.equal(result.code, 'INVALID_NATIVE_RESPONSE', schema);
     }
@@ -311,7 +333,7 @@ describe('codec field tables', () => {
       [...types].filter((t) => !codec.ERROR_FIELD_TYPES.includes(t)),
       []
     );
-    assert.equal(Object.keys(generated.RGB_LIB_ERROR_VARIANTS).length, 155);
+    assert.equal(Object.keys(generated.RGB_LIB_ERROR_VARIANTS).length, 167);
   });
 
   /**
@@ -374,7 +396,7 @@ describe('codec field tables', () => {
       const struct = codec.RESULTS[method];
       if (!struct) continue;
       const result = outcome(() =>
-        PROJECT[method](codec, wrap(struct, structuredClone(value)))
+        PROJECT[method](codec, wrap(struct, copy(value)))
       );
       assert.ok(result.ok, `${method}: ${result.message}`);
     }

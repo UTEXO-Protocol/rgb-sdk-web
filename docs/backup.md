@@ -37,7 +37,8 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
   upload (automatic or `backupToVss()`) is a full one, and it clears the mark
   only if no newer one came while it ran. The SDK also keeps the server
   version it last uploaded or restored per identity (`knownVersion`, read
-  again after a restore, which downloads the backup once more) and the error
+  before and after a restore, which downloads the backup twice more;
+  null if the version changes or cannot be read) and the error
   of the last failed upload. It is stored in IndexedDB (database
   `@utexo/rgb-sdk-web`, keyed like the wallet snapshot), with the identity
   named by a hash, not the key. A state that cannot be read counts as an

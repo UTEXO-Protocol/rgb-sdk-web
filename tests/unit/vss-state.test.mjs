@@ -383,6 +383,21 @@ describe('known version and backupRequired', () => {
     });
   });
 
+  it('does not claim a version uploaded while the restore finishes', async () => {
+    const vss = walletAndServer({ versions: { [OWN]: 9 } });
+    const restore = vss.overrides.restoreFromStore;
+    vss.overrides.restoreFromStore = async () => {
+      await restore();
+      vss.state.versions[OWN] = 10;
+    };
+    const { engine } = await ready({ overrides: vss.overrides });
+    await engine.restoreFromVss({ overwrite: true });
+    const info = await engine.getVssBackupInfo();
+    assert.equal(info.serverVersion, 10);
+    assert.equal(info.knownVersion, null);
+    assert.equal(info.backupRequired, true);
+  });
+
   it('another device uploaded since: required, though nothing changed here', async () => {
     const vss = walletAndServer();
     const { engine } = await ready({ overrides: vss.overrides });

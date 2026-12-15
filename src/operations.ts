@@ -1243,21 +1243,25 @@ export const restoreFromVss = {
    * Replaces the local state with the server copy. Unless `overwrite`, a
    * wallet with local data is refused, so a restore never wipes newer local
    * state by accident. The runtime flushes the restored state to IndexedDB
-   * before it resolves. Resolves with the server version read right after
-   * (null when that read failed: the restore itself is done).
+   * before it resolves. Resolves with the server version if stable across the
+   * restore. An unavailable or changing version is unknown.
    */
   async execute(
     s: WasmSession,
     prepared: { overwrite: boolean }
   ): Promise<{ version: number | null }> {
     await refuseLocalData(s, prepared.overwrite, 'restoreFromVss');
+    // beta.8 returns no version. A concurrent writer can advance the store
+    // after the download, so the post-restore version alone is not proof.
+    const before = await storeVersion(s);
     await s.wallet.restoreFromStore();
-    return { version: await restoredVersion(s) };
+    const after = before === null ? null : await storeVersion(s);
+    return { version: before === after ? after : null };
   },
 };
 
-/** The server version right after a restore; null when it cannot be read. */
-async function restoredVersion(s: WasmSession): Promise<number | null> {
+/** The current server version; null when it cannot be read. */
+async function storeVersion(s: WasmSession): Promise<number | null> {
   try {
     return (await vssBackupInfo.execute(s)).serverVersion ?? null;
   } catch {

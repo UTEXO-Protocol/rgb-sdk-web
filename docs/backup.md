@@ -115,7 +115,8 @@ wallet settings, keys and runtime options are read; nothing connects).
 - **Existing wallet.** If the profile already has this wallet saved, the
   restore is `WALLET_INVALID_STATE` unless `overwrite: true`, which
   replaces only this wallet's snapshot, in one IndexedDB transaction.
-  Other wallets and data directories are not touched. The restore holds the
+  The saved wallet must also match the config. Use separate directories
+  for different networks or witness versions with the same fingerprint. The restore holds the
   wallet's Web Lock: a wallet open in this or another tab is
   `WALLET_STORAGE_IN_USE` (destroy it first).
 - **Errors.** A wrong password is `INVALID_PARAMS` ("Wrong backup

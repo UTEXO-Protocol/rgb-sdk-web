@@ -365,6 +365,25 @@ describe('RgbLibWeb.restoreBackup(): a wallet already saved there', () => {
     assert.equal(snapshots().size, 1);
   });
 
+  it('overwrite preserves a different wallet sharing the snapshot key', async () => {
+    const { config, snapshots } = setup();
+    const target = `:memory:/${KEYS.masterFingerprint}`;
+    for (const other of [
+      { bitcoinNetwork: 'Signet' },
+      { witnessVersion: 'SegWitV0' },
+      { accountXpubVanilla: 'other' },
+    ]) {
+      const old = JSON.stringify({ manifest: { ...MANIFEST, ...other } });
+      snapshots().set(target, old);
+      await rejects(
+        restore(config(), { overwrite: true }),
+        'INVALID_PARAMS',
+        /saved wallet/
+      );
+      assert.deepEqual([...snapshots()], [[target, old]]);
+    }
+  });
+
   it('another wallet of the same data directory is no conflict', async () => {
     const { config, snapshots } = setup();
     snapshots().set(':memory:/0badf00d', OLD);

@@ -132,19 +132,32 @@ async function checkOwner(
     throw invalid(
       `The backup belongs to another wallet: master fingerprint ${found[0]}, this config has ${fingerprint}`
     );
-  const wallet = await runtime.Wallet.load!(dataDir, found[0]!, null);
+  await checkProfile(runtime, dataDir, found[0]!, profile, 'backup');
+  return found[0]!;
+}
+
+// The snapshot key has neither network nor witness version. Even an explicit
+// overwrite must not replace a different wallet sharing that key.
+async function checkProfile(
+  runtime: RgbLibWasmRuntime,
+  dataDir: string,
+  fingerprint: string,
+  profile: WalletProfile,
+  source: 'backup' | 'saved wallet'
+): Promise<void> {
+  const wallet = await runtime.Wallet.load!(dataDir, fingerprint, null);
   try {
     const data = record(wallet.getWalletData(), 'wallet data');
     const saved = record(wallet.getKeys(), 'keys');
     const network = str(data.bitcoinNetwork, 'network');
     if (network !== profile.wasmNetwork)
       throw invalid(
-        `The backup is of a ${network} wallet, this config is ${profile.wasmNetwork}`
+        `The ${source} is of a ${network} wallet, this config is ${profile.wasmNetwork}`
       );
     const witness = str(saved.witnessVersion, 'witness version');
     if (witness !== profile.witnessVersion)
       throw invalid(
-        `The backup is of a ${witness} wallet, this config is ${profile.witnessVersion}`
+        `The ${source} is of a ${witness} wallet, this config is ${profile.witnessVersion}`
       );
     if (
       str(saved.accountXpubVanilla, 'vanilla xpub') !==
@@ -152,11 +165,10 @@ async function checkOwner(
       str(saved.accountXpubColored, 'colored xpub') !==
         profile.keys.accountXpubColored
     )
-      throw invalid('The backup has other account keys than this config');
+      throw invalid(`The ${source} has other account keys than this config`);
   } finally {
     wallet.free();
   }
-  return found[0]!;
 }
 
 /** The state after a file restore: due, no version known, a new revision. */
@@ -222,7 +234,16 @@ export async function restoreFromFile(
       const restored = snapshotKey(scratch, saved);
       let previous: Previous;
       if (overwrite) {
-        previous = await copySnapshot(restored, target, true, OPERATION);
+        const exists = await snapshotExists(target, OPERATION);
+        if (exists)
+          await checkProfile(
+            runtime,
+            profile.dataDir,
+            profile.keys.masterFingerprint,
+            profile,
+            'saved wallet'
+          );
+        previous = await copySnapshot(restored, target, exists, OPERATION);
       } else {
         previous = undefined;
         try {

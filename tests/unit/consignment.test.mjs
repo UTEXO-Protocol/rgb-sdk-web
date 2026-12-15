@@ -479,6 +479,8 @@ describe('RgbLibWeb.validateConsignment', () => {
       [BYTES, { evmRpcUrls: { x: 'https://x' } }],
       [BYTES, { evmRpcUrls: { 1: 'ws://x' } }],
       [BYTES, { evmRpcUrls: 'https://x' }],
+      [BYTES, { evmRpcUrls: [] }],
+      [BYTES, { evmRpcUrls: new Map([[1n, 'https://x']]) }],
       [BYTES, { minConfirmations: 256 }],
       [BYTES, { minConfirmations: 1.5 }],
       [BYTES, { txid: 'ab' }],

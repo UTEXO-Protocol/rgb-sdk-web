@@ -493,7 +493,11 @@ export async function validateConsignment(
     const indexer = resolveIndexer({ indexerUrl }, network, operation);
     const evm = new Map<bigint, string>();
     if (evmRpcUrls !== undefined) {
-      if (evmRpcUrls === null || typeof evmRpcUrls !== 'object')
+      if (
+        evmRpcUrls === null ||
+        typeof evmRpcUrls !== 'object' ||
+        Object.prototype.toString.call(evmRpcUrls) !== '[object Object]'
+      )
         fail('evmRpcUrls must map EVM chain IDs to URLs', operation);
       for (const [chainId, endpoint] of Object.entries(evmRpcUrls)) {
         const checked = evmRpcUrl(chainId, endpoint);

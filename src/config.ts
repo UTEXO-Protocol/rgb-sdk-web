@@ -62,9 +62,11 @@ export interface RgbLibWebOptions {
    * is off unless this or `vss` is set; `null` turns VSS off. The identity is
    * derived from the mnemonic on `init()`: store
    * `wallet_<masterFingerprint>_<network>_<witnessVersion>_web`, signing key
-   * from the mnemonic. `restoreFromVss()` also reads the store used before
-   * 1.0.0-beta.18, `wallet_<masterFingerprint>`. A watch-only wallet has no
-   * mnemonic, so it gets VSS only with `vss`.
+   * HMAC-SHA256("utexo-vss-signing-key-v1", BIP-39 seed), as in
+   * wdk-wallet-rgb. `restoreFromVss()` also reads the identities used before:
+   * that store with the key from the phrase, then `wallet_<masterFingerprint>`
+   * (before 1.0.0-beta.18). A watch-only wallet has no mnemonic, so it gets
+   * VSS only with `vss`.
    */
   vssUrl?: string | null;
   /** An explicit VSS identity instead of the derived one; not with `vssUrl`. */

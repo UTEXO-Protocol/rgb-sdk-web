@@ -324,11 +324,28 @@ transfer history live only in its state. Keep a backup of that state.
   `https://dev.vss-server.mint.utexo.com/vss` (`DEFAULT_VSS_SERVER_URL`), on
   `mainnet` too, until there is a production one. Do not keep your only
   backup there; set `vssUrl` for another server.
-- Each network and witness version has its own store. A backup made before
-  1.0.0-beta.18 (one store for all) is still found by `restoreFromVss()`;
-  see [docs/backup.md](docs/backup.md#vss-backup).
+- The VSS signing key comes from the BIP-39 seed of the mnemonic, as in
+  wdk-wallet-rgb: `HMAC-SHA256("utexo-vss-signing-key-v1", seed)`. Each
+  network and witness version has its own store. Backups made with the
+  earlier keys (the key from the phrase, and the store used before
+  1.0.0-beta.18) are still found by `restoreFromVss()`, and a wallet whose
+  own backup is there moves it on its first upload; see
+  [docs/backup.md](docs/backup.md#vss-backup).
 - **Restore before the first connection.** `restoreFromVss()` and
   `restoreBackup()` run only after `init()` and before the wallet connects.
+  **On a new device, restore first**: create the wallet, `init()`, then
+  `restoreFromVss()`, and only then `unlock()`. A wallet that connects
+  empty and finds a backup it did not restore holds its automatic uploads.
+- `getVssBackupInfo()` returns `backupExists`, `serverVersion`,
+  `knownVersion`, `backupRequired` and `lastBackupError`. `knownVersion` is
+  the server version this wallet last uploaded or restored.
+  `backupRequired` is true when the wallet changed since its last upload
+  (also when `exportBackup()` took the change over), when the server has no
+  copy, or when it holds another version than `knownVersion`. These and `lastBackupError` are kept in
+  IndexedDB and survive a reload.
+- `getAddress()` changes the wallet state in rgb-lib, even when it returns
+  the same address: afterwards `backupRequired` is true, and the next upload
+  sends a new backup.
 
 ```ts
 const wallet = new RgbLibWeb({
@@ -360,6 +377,25 @@ await restored.unlock();
 A wallet with local data is not overwritten unless you pass
 `{ overwrite: true }`. A backup restores only with this engine. All the rules
 are in [docs/backup.md](docs/backup.md).
+
+### VSS limitations of this engine
+
+These come from `@utexo/rgb-lib-wasm`, which does the uploads, and are not
+fixed in this SDK:
+
+- **A lost response can leave a lasting conflict.** If an upload reaches the
+  server but its response is lost (a network drop, a closed tab), the wallet
+  does not know the new server version. Its next uploads fail with
+  `VSS version conflict`, against its own copy. There is no
+  `backupToVss({ replaceVersion })` to overwrite that version: the only way
+  out is `restoreFromVss({ overwrite: true })` (destroy, create again,
+  restore before `unlock()`), which takes the server copy. Check
+  `getVssBackupInfo()`: `serverVersion !== knownVersion` after your own
+  upload points to this case.
+- **`getVssBackupInfo()` downloads the whole backup** to read its version.
+  Do not poll it.
+- `restoreFromVss({ overwrite: true })` replaces the local state and does
+  not keep the old one. Call `exportBackup()` first if you may need it.
 
 ## Configuration
 

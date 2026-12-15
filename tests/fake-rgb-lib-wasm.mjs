@@ -226,6 +226,7 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     disableVssBackup: () => undefined,
     vssBackup: async () => 3,
     ensureInitialBackup: async () => 4,
+    backupInfo: () => false,
     backup: (password) => new TextEncoder().encode(`backup:${password}`),
     restoreBackup: () => undefined,
     vssRestoreBackup: async () => undefined,

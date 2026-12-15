@@ -25,7 +25,11 @@ import {
   validateBurnParams,
   validateConsignmentLookup,
   getBackupStoreId,
+  seedFromMnemonic,
 } from '@utexo/rgb-sdk-core';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
   BurnParams,
   BurnResult,
@@ -51,6 +55,7 @@ import { integer } from './config.js';
 import type { VssSetting } from './config.js';
 import { RgbLibWebError, isCannotEndTransfer } from './errors.js';
 import { summarizePsbt } from './runtime/psbt.js';
+import { vssTargetId } from './vss-state.js';
 import type { WasmSession } from './runtime/session.js';
 
 /** What `execute` needs from the backend's connection. */
@@ -1139,60 +1144,101 @@ export function webVssStoreId(
 }
 
 /**
+ * The VSS signing key of a derived identity, as in wdk-wallet-rgb:
+ * HMAC-SHA256(key = "utexo-vss-signing-key-v1", message = the 64-byte BIP-39
+ * seed). The seed is the one rgb-lib derives the wallet keys from: the English
+ * mnemonic, words joined by one space, and an empty passphrase. 64 hex chars.
+ */
+export function deriveVssSigningKey(mnemonic: string): string {
+  const seed = seedFromMnemonic(mnemonic.trim().split(/\s+/).join(' '));
+  try {
+    return bytesToHex(hmac(sha256, utf8ToBytes(VSS_SIGNING_KEY_DOMAIN), seed));
+  } finally {
+    seed.fill(0);
+  }
+}
+
+const VSS_SIGNING_KEY_DOMAIN = 'utexo-vss-signing-key-v1';
+
+/**
  * Configures VSS on the opened wallet, inside the open task. The derived
- * signing key goes straight to the runtime and is not kept here. Returns
- * whether VSS is on: a derived identity needs the mnemonic, so a watch-only
- * wallet stays off unless it has an explicit `vss` config.
+ * signing key goes straight to the runtime and is not kept here. Returns the
+ * identity's `vssTargetId`, or undefined when VSS is off: a derived identity
+ * needs the mnemonic, so a watch-only wallet stays off unless it has an
+ * explicit `vss` config.
  */
 export function configureVss(
   s: WasmSession,
   setting: VssSetting,
   mnemonic: string | null,
   profile: VssProfile
-): boolean {
-  if (setting.kind === 'off') return false;
+): string | undefined {
+  if (setting.kind === 'off') return undefined;
   if (setting.kind === 'explicit') {
     const c = setting.config;
     s.wallet.configureVssBackup(c.serverUrl, c.storeId, c.signingKey);
-    return true;
+    return vssTargetId(c.serverUrl, c.storeId, c.signingKey);
   }
-  if (mnemonic === null) return false;
-  s.wallet.configureVssBackup(
-    setting.serverUrl,
-    webVssStoreId(s.masterFingerprint, profile),
-    deriveVssSigningKeyFromMnemonic(mnemonic)
-  );
-  return true;
+  if (mnemonic === null) return undefined;
+  const storeId = webVssStoreId(s.masterFingerprint, profile);
+  const key = deriveVssSigningKey(mnemonic);
+  s.wallet.configureVssBackup(setting.serverUrl, storeId, key);
+  return vssTargetId(setting.serverUrl, storeId, key);
 }
 
 /**
- * Runs `task` with VSS on the store derived identities used before
- * 1.0.0-beta.18 (`wallet_<masterFingerprint>`, one for every network and
- * witness version), then points VSS back at the wallet's own store, also when
- * `task` fails. Automatic uploads use the new store; the one write there is
- * the move check after the first connection, which passes only over this
- * wallet's own version.
+ * The identities a derived wallet used before its signing key came from the
+ * seed, newest first. The server keeps the data of each signing key apart, so
+ * the store id of the first one is the wallet's own store id:
+ *
+ * 1. its own store with the key from the phrase (1.0.0-beta.18 to this one:
+ *    core `deriveVssSigningKeyFromMnemonic`);
+ * 2. `wallet_<masterFingerprint>` with that key (before 1.0.0-beta.18, one
+ *    store for every network and witness version).
  */
-export async function withLegacyVssStore<T>(
+function legacyVssIdentities(
+  masterFingerprint: string,
+  mnemonic: string,
+  profile: VssProfile
+): { storeId: string; key: string }[] {
+  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
+  return [
+    { storeId: webVssStoreId(masterFingerprint, profile), key },
+    { storeId: getBackupStoreId(masterFingerprint), key },
+  ];
+}
+
+/**
+ * Runs `visit` with VSS on each legacy identity of a derived wallet, newest
+ * first, until one returns a value; then points VSS back at the wallet's own
+ * identity, also when `visit` fails. `visit` gets the identity's
+ * `vssTargetId`. Automatic uploads use the own identity; the one write on a
+ * legacy one is the move check, which passes only over this wallet's own
+ * version.
+ */
+export async function withLegacyVssStores<T>(
   s: WasmSession,
   serverUrl: string,
   mnemonic: string,
   profile: VssProfile,
-  task: () => Promise<T>
-): Promise<T> {
-  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
-  s.wallet.configureVssBackup(
-    serverUrl,
-    getBackupStoreId(s.masterFingerprint),
-    key
-  );
+  visit: (target: string) => Promise<T | undefined>
+): Promise<T | undefined> {
   try {
-    return await task();
+    for (const { storeId, key } of legacyVssIdentities(
+      s.masterFingerprint,
+      mnemonic,
+      profile
+    )) {
+      s.wallet.configureVssBackup(serverUrl, storeId, key);
+      const result = await visit(vssTargetId(serverUrl, storeId, key));
+      if (result !== undefined) return result;
+    }
+    return undefined;
   } finally {
     s.wallet.configureVssBackup(
       serverUrl,
       webVssStoreId(s.masterFingerprint, profile),
-      key
+      deriveVssSigningKey(mnemonic)
     );
   }
 }
@@ -1208,8 +1254,13 @@ export function isVssVersionConflict(error: unknown): boolean {
   );
 }
 
-/** Runs a task on the legacy store; undefined when there is none to read. */
-export type LegacyVss = <T>(task: () => Promise<T>) => Promise<T>;
+/**
+ * `withLegacyVssStores` bound to the wallet: visits the legacy identities,
+ * newest first, until `visit` returns a value.
+ */
+export type LegacyVss = <T>(
+  visit: (target: string) => Promise<T | undefined>
+) => Promise<T | undefined>;
 
 export const backupToVss = {
   /** Uploads now; the new server version. */
@@ -1243,26 +1294,40 @@ export const restoreFromVss = {
    * Replaces the local state with the server copy. Unless `overwrite`, a
    * wallet with local data is refused, so a restore never wipes newer local
    * state by accident. The runtime flushes the restored state to IndexedDB
-   * before it resolves. With `legacy`, a wallet whose own store has no
-   * backup is restored from the pre-beta.18 store, if that has one.
+   * before it resolves. With `legacy`, a wallet whose own identity has no
+   * backup is restored from the newest legacy one that has.
+   *
+   * Resolves with the identity restored from (`target`, undefined for the
+   * own one) and the server version read right after (null when that read
+   * failed: the restore itself is done).
    */
   async execute(
     s: WasmSession,
     prepared: { overwrite: boolean },
     legacy?: LegacyVss
-  ) {
+  ): Promise<{ target: string | undefined; version: number | null }> {
     await refuseLocalData(s, prepared.overwrite, 'restoreFromVss');
     if (legacy && !(await vssBackupInfo.execute(s)).backupExists) {
-      const restored = await legacy(async () => {
-        if (!(await vssBackupInfo.execute(s)).backupExists) return false;
+      const restored = await legacy(async (target) => {
+        if (!(await vssBackupInfo.execute(s)).backupExists) return undefined;
         await s.wallet.vssRestoreBackup();
-        return true;
+        return { target, version: await restoredVersion(s) };
       });
-      if (restored) return;
+      if (restored) return restored;
     }
     await s.wallet.vssRestoreBackup();
+    return { target: undefined, version: await restoredVersion(s) };
   },
 };
+
+/** The server version right after a restore; null when it cannot be read. */
+async function restoredVersion(s: WasmSession): Promise<number | null> {
+  try {
+    return (await vssBackupInfo.execute(s)).serverVersion ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * True when the local wallet has anything a restore would replace: assets,
@@ -1312,6 +1377,11 @@ function backupParams(params: unknown, operation: string): object {
       operation
     );
   return params;
+}
+
+/** rgb-lib's "changed since the last backup" flag (`backupInfo()`). */
+export function backupChanged(s: WasmSession): boolean {
+  return s.wallet.backupInfo() === true;
 }
 
 /** `BackupExportApi.exportBackup`: the encrypted backup, as an owned copy. */

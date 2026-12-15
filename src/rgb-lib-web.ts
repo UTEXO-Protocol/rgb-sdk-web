@@ -9,6 +9,7 @@
 // Called by: apps and the UTEXOWallet facade. Depends on: `backend.ts`,
 // `config.ts`, `consignment.ts`.
 
+import type { RgbLibWebVssBackupInfo } from './vss-state.js';
 import type {
   AssetMetadata,
   AssetMetadataApi,
@@ -39,7 +40,6 @@ import type {
   BackupRestoreApi,
   SharedWalletApi,
   VssBackupApi,
-  VssBackupInfo,
   VssBackupInfoApi,
   VssRestoreApi,
 } from '@utexo/rgb-sdk-core';
@@ -495,10 +495,14 @@ export class RgbLibWeb
 
   /**
    * What the VSS server holds for this wallet: whether a backup exists, its
-   * version, whether local changes wait for upload, and the last upload
-   * error. Rejects with `INVALID_CONFIG` when VSS is off.
+   * version, the version this wallet last uploaded or restored
+   * (`knownVersion`), whether an upload is due (`backupRequired`: local
+   * changes, also ones a file backup took over, no server copy, or another
+   * server version than `knownVersion`), and the last upload error, kept
+   * across reloads. rgb-lib-wasm downloads the whole backup to answer.
+   * Rejects with `INVALID_CONFIG` when VSS is off.
    */
-  getVssBackupInfo(): Promise<VssBackupInfo> {
+  getVssBackupInfo(): Promise<RgbLibWebVssBackupInfo> {
     return this.backend.guarded('getVssBackupInfo', () =>
       this.backend.getVssBackupInfo()
     );

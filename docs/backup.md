@@ -13,19 +13,32 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
 
 - `init()` derives the identity from the mnemonic: store
   `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` (for example
-  `wallet_73c5da0a_utexo_taproot_web`), signing key from the mnemonic with
-  the core helper. The key goes to the runtime only; it is not kept, logged
-  or put in errors. Each network and witness version has its own store, and
-  React Native's (`…_rn`) are apart: the backup formats differ.
-- Before 1.0.0-beta.18 the store was `wallet_<masterFingerprint>` for every
-  network and witness version. When the wallet's own store has no backup,
-  `restoreFromVss()` restores from that one, and the check for an
-  unrestored backup after the first connection looks there too.
-- A wallet moves to the new store only when the backup in the old one is its
-  own. Before its first automatic upload in a session, connected or not,
-  while its new store is empty and the old one has a backup, it uploads
-  there once; that write needs the version the wallet saw last. When it
-  passes, the wallet uploads to its new store right away. If another
+  `wallet_73c5da0a_utexo_taproot_web`), signing key
+  `HMAC-SHA256("utexo-vss-signing-key-v1", seed)` of the 64-byte BIP-39 seed
+  (empty passphrase), as in wdk-wallet-rgb. The key goes to the runtime
+  only; it is not kept, logged or put in errors. Each network and witness
+  version has its own store, and React Native's (`…_rn`) are apart: the
+  backup formats differ.
+- **Legacy identities.** The server keeps the data of each signing key apart,
+  so earlier backups sit under other identities, tried newest first:
+  1. the same store with the key from the phrase (core
+     `deriveVssSigningKeyFromMnemonic`), used from 1.0.0-beta.18 until the
+     seed key;
+  2. `wallet_<masterFingerprint>` with that key, one store for every network
+     and witness version, before 1.0.0-beta.18.
+
+  When the wallet's own identity has no backup, `restoreFromVss()` restores
+  from the newest legacy one that has, and the check for an unrestored
+  backup after the first connection looks at all of them. VSS points back at
+  the own identity afterwards, also on a failure.
+
+- A wallet moves to its own identity only when the backup in the newest
+  legacy identity that has one is its own. Before its first automatic upload
+  in a session, connected or not, while its own identity has no backup and a
+  legacy one does, it uploads there once; that write needs the version the
+  wallet saw last. When it passes, the wallet uploads to its own identity
+  right away. For a wallet that used the phrase key, this happens on the
+  first mutation after the upgrade; the old copies stay on the server. If another
   device wrote a newer one (or the wallet never saw it), the write fails
   with a version conflict, the wallet logs a warning and holds automatic
   uploads: restore (`restoreFromVss({ overwrite: true })` before `unlock()`)
@@ -35,13 +48,28 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
   go only to the new store. An explicit `vss` config has no such fallback.
 - Each successful mutation (create UTXOs, send, issue, inflate, burn, receive, fail
   transfers, abort a prepared BTC transaction, refresh) queues one upload. It runs as its own task after the
-  mutation, uploads only when the wallet changed, and a failure is logged
-  (`logger.warn`) without failing anything. `destroy()` waits for it.
+  mutation, uploads only when the wallet changed or an upload is marked due,
+  and a failure is logged (`logger.warn`) without failing anything.
+  `destroy()` waits for it.
+- **The SDK's VSS state.** rgb-lib-wasm has one "changed since the last
+  backup" flag, and `exportBackup()` clears it too. So before an export of a
+  changed wallet the SDK marks an upload due, as a new revision; the next
+  upload (automatic or `backupToVss()`) is a full one, and it clears the mark
+  only if no newer one came while it ran. The SDK also keeps the server
+  version it last uploaded or restored per identity (`knownVersion`, read
+  again after a restore, which downloads the backup once more) and the error
+  of the last failed upload. It is stored in IndexedDB (database
+  `@utexo/rgb-sdk-web`, keyed like the wallet snapshot), with the identity
+  named by a hash, not the key. A state that cannot be read counts as an
+  upload due.
 - Nothing is uploaded on `init()`: a restore may still run before the wallet
   connects.
 - `backupToVss()` uploads now and returns the server version.
-- `getVssBackupInfo()` reads the server state: `{ backupExists,
-serverVersion, backupRequired, lastBackupError }`.
+- `getVssBackupInfo()` reads the server state (rgb-lib-wasm downloads the
+  whole backup for it): `backupExists`, `serverVersion`, `knownVersion`,
+  `backupRequired` and `lastBackupError`. `backupRequired` is rgb-lib's
+  flag, or an upload marked due, or no server copy, or a server version
+  other than `knownVersion`.
 - A watch-only wallet has no mnemonic, so it gets VSS only with `vss`.
 
 ## Restore from VSS

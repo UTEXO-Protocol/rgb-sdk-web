@@ -230,6 +230,62 @@ test('G: a backup in the pre-beta.18 store restores, and new uploads go to the o
   }
 });
 
+test('G: a backup made with the phrase key restores, and the first upload uses the seed key', async ({
+  browser,
+}) => {
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  try {
+    // Device A, before the seed key: its own store, the key from the phrase.
+    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
+    const a = await ctxA.newPage();
+    wirePageLogging(a);
+    await bootWallet(a, {
+      mnemonic,
+      vss: {
+        serverUrl: VSS_URL,
+        storeId: `wallet_${masterFingerprint}_regtest_taproot_web`,
+        signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
+      },
+    });
+    await fundAndCreateUtxos(a, 2);
+    const { assetId } = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EP',
+      name: 'E2E Phrase Key',
+      precision: 0,
+      amounts: [8],
+    });
+    await wcall(a, 'backupToVss');
+    await wcall(a, 'destroy');
+
+    // Device B: derived identity, the seed key; nothing there yet.
+    const b = await ctxB.newPage();
+    wirePageLogging(b);
+    await bootWallet(b, { mnemonic, vssUrl: VSS_URL, unlock: false });
+    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(false);
+    await wcall(b, 'restoreFromVss');
+    const restored = await wcall(b, 'listAssets');
+    expect(restored.nia.map((x) => x.assetId)).toEqual([assetId]);
+    const before = await wcall(b, 'getVssBackupInfo');
+    expect(before.backupExists).toBe(false);
+    expect(before.backupRequired).toBe(true);
+    const version = await wcall(b, 'backupToVss');
+    expect(version).toBeGreaterThan(0);
+    const after = await wcall(b, 'getVssBackupInfo');
+    expect(after.backupExists).toBe(true);
+    expect(after.knownVersion).toBe(version);
+    expect(after.backupRequired).toBe(false);
+    report('phrase-key VSS backup', {
+      restored: assetId,
+      seedKeyVersion: version,
+    });
+    await wcall(b, 'destroy');
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+  }
+});
+
 test('G: an older device does not move its state over a newer backup in the pre-beta.18 store', async ({
   browser,
 }) => {

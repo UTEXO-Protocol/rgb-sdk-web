@@ -68,7 +68,9 @@ export interface RgbLibWasmWallet {
   vssBackup(): Promise<unknown>;
   /** Uploads only when the wallet changed since the last backup; else null. */
   ensureInitialBackup(): Promise<unknown>;
-  /** Encrypted backup of the wallet state. */
+  /** The wallet changed since the last backup (file or VSS). */
+  backupInfo(): boolean;
+  /** Encrypted backup of the wallet state; records the backup time. */
   backup(password: string): Uint8Array;
   /** Replaces the local state; only queues its save. */
   restoreBackup(bytes: Uint8Array, password: string): void;

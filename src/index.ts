@@ -61,6 +61,7 @@ export type {
   RgbLibWebMnemonicResult,
   RgbLibWebPublicKeys,
 } from './keys.js';
+export type { RgbLibWebVssBackupInfo } from './vss-state.js';
 export type {
   RgbLibWasmInvoice,
   RgbLibWasmRuntime,

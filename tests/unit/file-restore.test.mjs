@@ -270,6 +270,21 @@ describe('RgbLibWeb.restoreBackup(): where', () => {
     );
   });
 
+  it('keeps the checked bytes when the caller reuses a Buffer during restore', async () => {
+    const { config, runtime, snapshots } = setup();
+    const bytes = Buffer.from(backupFile());
+    const load = runtime.Wallet.load;
+    runtime.Wallet.load = async (...args) => {
+      bytes.set(backupFile({ masterFingerprint: 'ffffffff' }));
+      return load(...args);
+    };
+    await restore(config(), { bytes });
+    assert.deepEqual(
+      [...snapshots().keys()],
+      [`:memory:/${KEYS.masterFingerprint}`]
+    );
+  });
+
   it('checks the backup in a scratch directory, then writes with the runtime', async () => {
     const { runtime, config } = setup();
     await restore(config({ dataDir: 'app' }));

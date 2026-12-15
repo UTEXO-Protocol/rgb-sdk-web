@@ -1363,7 +1363,11 @@ export const restoreBackup = {
     if (overwrite !== undefined && typeof overwrite !== 'boolean')
       throw new ValidationError('overwrite must be a boolean', 'overwrite');
     // An owned copy: the caller's buffer may change before the task runs.
-    return { bytes: bytes.slice(), password, overwrite: overwrite === true };
+    return {
+      bytes: new Uint8Array(bytes),
+      password,
+      overwrite: overwrite === true,
+    };
   },
   /**
    * rgb-lib-wasm 1.0.0-beta.8 has no restore into an open wallet: its

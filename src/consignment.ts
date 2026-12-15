@@ -326,7 +326,7 @@ const BASE64 =
 function consignmentBytes(input: unknown, operation: string): Uint8Array {
   let bytes: Uint8Array;
   if (input instanceof Uint8Array) {
-    bytes = input.slice();
+    bytes = new Uint8Array(input);
   } else if (typeof input === 'string') {
     if (!BASE64.test(input))
       fail('consignment must be bytes or a base64 string', operation);

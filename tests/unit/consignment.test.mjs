@@ -200,6 +200,17 @@ describe('RgbLibWeb.validateConsignment', () => {
       (c) => c.name === 'validateConsignment'
     ).args;
 
+  it('validates the original bytes if the caller reuses a Buffer', async () => {
+    const bytes = Buffer.from(BYTES);
+    const pending = run(bytes, {});
+    bytes.fill(0);
+    const { calls } = await pending;
+    assert.deepEqual(
+      calls.find((c) => c.name === 'validateConsignment').args[0],
+      BYTES
+    );
+  });
+
   it('passes the bytes, the Esplora indexer and the defaults', async () => {
     const [bytes, indexer, evm, minConf, options, signal] = await sent({});
     assert.deepEqual(bytes, BYTES);

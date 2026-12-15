@@ -261,10 +261,9 @@ const mint = await wallet.getReceivedMint(recipientId, {
   in that consignment; otherwise, or when the receive has no single
   consignment, the call rejects with `CONSIGNMENT_NOT_FOUND`.
 
-## Inspect or validate a consignment
+## Inspect a consignment
 
-Both are static: they need no wallet, keys or network, only the runtime
-(loaded once per page, as `init()` does). Pass the consignment bytes or the
+Inspection needs no wallet, keys or network. Pass the consignment bytes or the
 base64 string `getConsignment()` returns.
 
 ```ts
@@ -272,12 +271,6 @@ const consignment = await wallet.getConsignment(assetId, txid);
 
 const inspection = await RgbLibWeb.inspectConsignment(consignment);
 // { consignmentId, assetId, assetSchema, isTransfer, genesis, witnesses }
-
-const result = await RgbLibWeb.validateConsignmentOffchain(consignment, {
-  txid,
-  network: 'regtest',
-});
-// { valid: true, warnings } or { valid: false, error, details }
 ```
 
 - `inspectConsignment` reads what the consignment holds; it does not validate
@@ -285,13 +278,6 @@ const result = await RgbLibWeb.validateConsignmentOffchain(consignment, {
   `{ witness: txid }`.
 - `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
   `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator.
-  Before, it used the witnesses the consignment bundles,
-  so it works before the transaction is broadcast and does not show that it
-  is confirmed. `valid: true` does not show that the consignment proves
-  `txid`: compare it with the inspected witnesses.
-- `error` is `invalid`, `resolver`, `external_anchors` (a BFA history with a
-  mint, checked only online) or `unexpected`. Bad arguments reject with
-  `INVALID_PARAMS`; bytes that are not a consignment reject too.
 - Amounts and other 64-bit integers are decimal strings, as elsewhere.
 - Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
   in the wallet config.
@@ -332,14 +318,14 @@ transfer history live only in its state. Keep a backup of that state.
   backups are not read**: neither rgb-lib-wasm 1.0.0-beta.7 data nor VSS
   backups made with the key from the phrase. Make a new backup after
   upgrading; see [docs/backup.md](docs/backup.md#vss-backup).
-- **Restore before the first connection.** `restoreFromVss()` and
-  `restoreBackup()` run only after `init()` and before the wallet connects.
+- **Restore before the first connection.** `restoreFromVss()` runs only after `init()` and before the wallet connects.
   **On a new device, restore first**: create the wallet, `init()`, then
   `restoreFromVss()`, and only then `unlock()`. A wallet that connects
   empty and finds a backup it did not restore holds its automatic uploads.
 - `getVssBackupInfo()` returns `backupExists`, `serverVersion`,
   `knownVersion`, `backupRequired` and `lastBackupError`. `knownVersion` is
-  the server version this wallet last uploaded or restored.
+  the server version this wallet last uploaded or restored. It is
+  null if the version changes during restore or cannot be read.
   `backupRequired` is true when the wallet changed since its last upload
   (also when `exportBackup()` took the change over), when the server has no
   copy, or when it holds another version than `knownVersion`. These and `lastBackupError` are kept in
@@ -359,28 +345,13 @@ await wallet.restoreFromVss(); // the VSS backup of this mnemonic
 await wallet.unlock(); // online
 ```
 
-- **Byte backup**, with no server: export the encrypted state and store it
-  where you want. Restore it into a new wallet profile. Since
-  `@utexo/rgb-lib-wasm` 1.0.0-beta.8, `restoreBackup()` rejects with
-  `UNSUPPORTED_CAPABILITY` (the runtime restores a file only into a data
-  directory without the wallet); `exportBackup()` still works:
+- **Byte backup** works for export only. In beta.8, `restoreBackup()` rejects
+  with `UNSUPPORTED_CAPABILITY` after argument and local-state checks. Use
+  `restoreFromVss()` for recovery. See [backup details](docs/backup.md).
 
 ```ts
 const bytes = await wallet.exportBackup({ password }); // Uint8Array
-
-const restored = new RgbLibWeb({
-  network: 'utexo',
-  mnemonic,
-  dataDir: 'restored',
-});
-await restored.init();
-await restored.restoreBackup({ bytes, password });
-await restored.unlock();
 ```
-
-A wallet with local data is not overwritten unless you pass
-`{ overwrite: true }`. A backup restores only with this engine. All the rules
-are in [docs/backup.md](docs/backup.md).
 
 ### VSS limitations of this engine
 

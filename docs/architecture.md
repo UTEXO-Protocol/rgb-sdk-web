@@ -86,7 +86,7 @@ fixtures are still the beta.7 captures, converted to the beta.8 shapes by
 | 4. One-call start: `RgbLibWeb.create()`, `generateKeys`, one config object                              | done  |
 | VSS backup: zero config, `backupToVss()`, automatic upload                                              | done  |
 | VSS restore before connect, unrestored-backup hold                                                      | done  |
-| Byte backup: `exportBackup()`, `restoreBackup()`, with e2e                                              | done  |
+| Byte backup: `exportBackup()` only (byte restore unavailable in beta.8)                                              | done  |
 | VSS backup and restore e2e against a local VSS server                                                   | done  |
 | Burn: `burn()`, `getBfaCapabilities()`, `getConsignment()`                                              | done  |
 | Prepare, approve, submit: `beginEnd` and `psbt` carriers, with e2e                                      | done  |

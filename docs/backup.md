@@ -86,19 +86,7 @@ await wallet.unlock(); // online
 
 ## Byte backup
 
-`exportBackup()` and `restoreBackup()` (`BackupExportApi` and
-`BackupRestoreApi` from core) move an encrypted backup as bytes, with no
-server.
-
-- `exportBackup()` works offline, on any wallet, watch-only included.
-- `restoreBackup()` follows the rules of `restoreFromVss()`: only between
-  `init()` and the first connection, and `{ overwrite: true }` for a wallet
-  with local data. The restored state is saved to IndexedDB before it
-  resolves.
-- A missing or empty password, or `bytes` that are not a nonempty
-  `Uint8Array`, is `INVALID_CONFIG`. Damaged bytes are `INVALID_PARAMS`; a
-  wrong password is `NATIVE_ERROR` ("Wrong password"). A failed restore
-  changes nothing.
-- A backup restores only with this engine; backups made by other engines do
-  not open here.
-- The `UTEXOWallet` facade forwards all backup methods.
+`exportBackup()` works offline, including for watch-only wallets. It requires
+a nonempty password. In beta.8, `restoreBackup()` rejects with
+`UNSUPPORTED_CAPABILITY` after argument, connection and local-data checks.
+Use `restoreFromVss()` for recovery.

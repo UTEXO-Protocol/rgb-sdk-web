@@ -211,7 +211,7 @@ describe('RgbLibWeb lifecycle', () => {
     );
     assert.deepEqual(
       runtime.calls.find((c) => c.name === 'restoreKeys').args[0],
-      'signet'
+      'Signet'
     );
   });
 
@@ -224,9 +224,9 @@ describe('RgbLibWeb lifecycle', () => {
     await engine.checkIndexerUrl('http://esplora.test/api');
     const args = (name) => runtime.calls.find((c) => c.name === name).args;
     assert.equal(args('create')[0].bitcoinNetwork, 'SignetCustom');
-    // The runtime does not parse "signet_custom".
-    assert.equal(args('restoreKeys')[0], 'signetcustom');
-    assert.equal(args('checkIndexerUrl')[1], 'signetcustom');
+    // The runtime reads the exact BitcoinNetwork name.
+    assert.equal(args('restoreKeys')[0], 'SignetCustom');
+    assert.equal(args('checkIndexerUrl')[1], 'SignetCustom');
     assert.equal(engine.getNetwork(), 'signet_custom');
     assert.deepEqual(await engine.getWalletIdentity(), {
       id: createHash('sha256')
@@ -320,7 +320,7 @@ describe('RgbLibWeb lifecycle', () => {
     await engine.unlock({ indexerUrl: 'https://esplora.example/signet/api' });
     await engine.blindReceive({ assetId: 'rgb:fake-asset', amount: 1 });
     const receive = runtime.calls.find((c) => c.name === 'blindReceive');
-    assert.deepEqual(receive.args[4], [
+    assert.deepEqual(receive.args[5], [
       'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc',
     ]);
   });
@@ -502,8 +502,9 @@ describe('RgbLibWeb operations', () => {
     const data = await engine.blindReceive({ assetId: ASSET_ID, amount: 10 });
     const args = runtime.calls.find((c) => c.name === 'blindReceive').args;
     assert.deepEqual(args[2], { Fungible: 10n });
-    assert.ok(args[3] >= BigInt(before + 86400));
-    assert.deepEqual(args[4], [ONLINE.proxyEndpoint]);
+    assert.equal(args[3], 'Whatever');
+    assert.ok(args[4] >= BigInt(before + 86400));
+    assert.deepEqual(args[5], [ONLINE.proxyEndpoint]);
     assert.equal(data.batchTransferIdx, 4);
     assert.equal(typeof data.expirationTimestamp, 'number');
   });
@@ -757,6 +758,7 @@ describe('RgbLibWeb getReceivedMint', () => {
         updatedAt: 1700000001n,
         status: 'WaitingCounterparty',
         requestedAssignment: { Fungible: 10n },
+        receiveAmountPolicy: null,
         assignments: [],
         kind: 'ReceiveWitness',
         txid: null,
@@ -767,7 +769,6 @@ describe('RgbLibWeb getReceivedMint', () => {
         transportEndpoints: [],
         senderTransportEndpoint: null,
         invoiceString: 'rgb:invoice',
-        consignmentPath: null,
         psbt: null,
         burnReason: null,
       },
@@ -790,7 +791,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     const { engine, names, runtime } = await ready({
       overrides: {
         ...receiveOn(1),
-        getReceivedMint: () => mint,
+        getReceivedMint: () => [mint],
         inspectConsignment: () => inspection(mint.opid),
       },
     });
@@ -818,7 +819,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     const { engine } = await ready({
       overrides: {
         ...receiveOn(1),
-        getReceivedMint: () => mint,
+        getReceivedMint: () => [mint],
         inspectConsignment: () => inspection('e'.repeat(64)),
       },
     });
@@ -833,7 +834,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     const { engine } = await ready({
       overrides: {
         ...receiveOn(1),
-        getReceivedMint: () => mint,
+        getReceivedMint: () => [mint],
         inspectConsignment: () => ({
           ...inspection(mint.opid),
           witnesses: [
@@ -857,7 +858,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     const { engine, names } = await ready({
       overrides: {
         ...receiveOn(1),
-        getReceivedMint: () => mint,
+        getReceivedMint: () => [mint],
         getConsignment: () => null,
       },
     });
@@ -873,7 +874,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     const { engine } = await ready({
       overrides: {
         ...receiveOn(1),
-        getReceivedMint: () => mint,
+        getReceivedMint: () => [mint],
         inspectConsignment: () => ({ assetId: 'rgb:minted' }),
       },
     });
@@ -1123,11 +1124,14 @@ describe('RgbLibWeb pending vanilla transactions', () => {
         'abortPendingVanillaTx'
       );
     assert.equal(names().length, before);
-    await rejects(
-      engine.beginEnd.abortPendingVanillaTx(ID),
-      'NATIVE_ERROR',
-      'abortPendingVanillaTx'
-    );
+    // A missing txid must not turn into a successful flush-only retry.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await rejects(
+        engine.beginEnd.abortPendingVanillaTx(ID),
+        'NATIVE_ERROR',
+        'abortPendingVanillaTx'
+      );
+    }
   });
 
   it('after a failed save, a retry only saves, and works once', async () => {

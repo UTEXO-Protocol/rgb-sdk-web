@@ -110,25 +110,25 @@ describe('exportBackup()', () => {
 });
 
 describe('restoreBackup()', () => {
-  it('restores an empty wallet and saves it before resolving', async () => {
-    const { engine, names, args } = await ready({ overrides: EMPTY });
-    const bytes = BYTES();
-    await engine.restoreBackup({ bytes, password: 'pw' });
-    assert.deepEqual([...args('restoreBackup')[0].args[0]], [...bytes]);
-    assert.equal(args('restoreBackup')[0].args[1], 'pw');
-    const calls = names();
-    assert.ok(calls.indexOf('restoreBackup') < calls.lastIndexOf('flush'));
-    assert.ok(!calls.includes('goOnline'));
-  });
-
-  it('passes its own copy of the bytes', async () => {
-    const { engine, args } = await ready({ overrides: EMPTY });
-    const bytes = BYTES();
-    const restoring = engine.restoreBackup({ bytes, password: 'pw' });
-    bytes[0] = 0;
-    await restoring;
-    assert.equal(args('restoreBackup')[0].args[0][0], 1);
-    assert.notEqual(args('restoreBackup')[0].args[0], bytes);
+  // rgb-lib-wasm 1.0.0-beta.8 restores a backup file only into a data
+  // directory without the wallet, and opening the wallet saved it there: the
+  // restore is unsupported once the params and the local data are checked.
+  it('is UNSUPPORTED_CAPABILITY on an empty wallet, with no restore and no connection', async () => {
+    const { engine, names } = await ready({ overrides: EMPTY });
+    await rejects(
+      engine.restoreBackup({ bytes: BYTES(), password: 'secret-pw' }),
+      'UNSUPPORTED_CAPABILITY',
+      'secret-pw'
+    );
+    // The message names the way that works.
+    await assert.rejects(
+      engine.restoreBackup({ bytes: BYTES(), password: 'pw' }),
+      /RgbLibWeb\.restoreBackup\(\{ bytes, password \}, config\)/
+    );
+    assert.ok(names().includes('listAssets'), 'local data checked first');
+    assert.ok(!names().includes('restoreBackup'));
+    assert.ok(!names().includes('goOnline'));
+    assert.ok(!names().includes('free'));
   });
 
   for (const source of Object.keys(EMPTY))
@@ -142,14 +142,12 @@ describe('restoreBackup()', () => {
       assert.ok(!names().includes('restoreBackup'));
     });
 
-  it('overwrite: true replaces local data', async () => {
+  it('overwrite: true skips the local-data check, then is unsupported', async () => {
     const { engine, names } = await ready();
-    await engine.restoreBackup({
-      bytes: BYTES(),
-      password: 'pw',
-      overwrite: true,
-    });
-    assert.ok(names().includes('restoreBackup'));
+    await rejects(
+      engine.restoreBackup({ bytes: BYTES(), password: 'pw', overwrite: true }),
+      'UNSUPPORTED_CAPABILITY'
+    );
     assert.ok(!names().includes('listAssets'), 'no local-data check');
   });
 
@@ -183,13 +181,12 @@ describe('restoreBackup()', () => {
     );
   });
 
-  it('works on a watch-only wallet', async () => {
-    const { engine, names } = await ready({
-      keys: WATCH_ONLY,
-      overrides: EMPTY,
-    });
-    await engine.restoreBackup({ bytes: BYTES(), password: 'pw' });
-    assert.ok(names().includes('restoreBackup'));
+  it('is unsupported on a watch-only wallet too', async () => {
+    const { engine } = await ready({ keys: WATCH_ONLY, overrides: EMPTY });
+    await rejects(
+      engine.restoreBackup({ bytes: BYTES(), password: 'pw' }),
+      'UNSUPPORTED_CAPABILITY'
+    );
   });
 
   const invalid = [
@@ -214,44 +211,4 @@ describe('restoreBackup()', () => {
       await rejects(engine.restoreBackup(params), code);
       assert.deepEqual(names(), []);
     });
-
-  it('a runtime failure holds no password, frees nothing, and can be retried', async () => {
-    let attempts = 0;
-    const { engine, names } = await ready({
-      overrides: {
-        ...EMPTY,
-        restoreBackup: () => {
-          attempts += 1;
-          if (attempts === 1) throw new Error('Invalid backup data');
-        },
-      },
-    });
-    await rejects(
-      engine.restoreBackup({ bytes: BYTES(), password: 'secret-pw' }),
-      'INVALID_PARAMS',
-      'secret-pw'
-    );
-    assert.ok(!names().includes('free'));
-    await engine.restoreBackup({ bytes: BYTES(), password: 'secret-pw' });
-    assert.equal(attempts, 2);
-  });
-
-  it('a failed save fails the restore', async () => {
-    let restored = false;
-    const { engine } = await ready({
-      overrides: {
-        ...EMPTY,
-        restoreBackup: () => {
-          restored = true;
-        },
-        flush: async () => {
-          if (restored) throw new Error('Persistence error: quota exceeded');
-        },
-      },
-    });
-    await rejects(
-      engine.restoreBackup({ bytes: BYTES(), password: 'pw' }),
-      'NATIVE_ERROR'
-    );
-  });
 });

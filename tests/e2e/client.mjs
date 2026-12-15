@@ -46,6 +46,14 @@ export async function bootWallet(page, opts = {}) {
   return unwrap(res, 'boot');
 }
 
+/** Opens the harness page without a wallet, for the static methods. */
+export async function openHarness(page) {
+  await page.goto('/');
+  await page.waitForFunction(() => window.harness?.ready === true, undefined, {
+    timeout: 60_000,
+  });
+}
+
 /** Opens the harness and runs the one-call start (harness `start`). */
 export async function startWallet(page, opts = {}) {
   await page.goto('/');

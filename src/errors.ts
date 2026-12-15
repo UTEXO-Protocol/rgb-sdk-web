@@ -57,7 +57,7 @@ export class RgbLibWebError extends SDKError implements EngineError {
   }
 }
 
-/** A rejection value that is not an `Error` (rgb-lib-wasm throws strings), kept whole. */
+/** A rejection value that is not an `Error` (rgb-lib-wasm before beta.8 threw strings), kept whole. */
 export class WasmRejection extends Error {
   constructor(readonly rejection: unknown) {
     super(typeof rejection === 'string' ? rejection : messageOf(rejection));
@@ -77,7 +77,7 @@ export function asCause(value: unknown): Error | undefined {
 }
 
 /**
- * The code of a beta.7 error message: the rgb-sdk-rn variant rules, applied
+ * The code of a beta.8 error message: the rgb-sdk-rn variant rules, applied
  * by scripts/rgb-lib-errors.mjs. A text the table does not know, such as a
  * changed text in another runtime version, is NATIVE_ERROR.
  */
@@ -89,7 +89,7 @@ export function rgbLibWasmErrorCode(message: string): RgbLibWebErrorCode {
 /**
  * The runtime refused to end a transfer that is no longer waiting for it. The
  * generated table lists only variants with their own public code, so this is
- * the beta.7 text of `CannotEndTransfer` (pinned by `tests/fixtures/error-texts`).
+ * the beta.8 text of `CannotEndTransfer` (pinned by `tests/fixtures/error-texts`).
  */
 export function isCannotEndTransfer(error: unknown): boolean {
   return /^Transfer cannot be ended: /.test(messageOf(error));

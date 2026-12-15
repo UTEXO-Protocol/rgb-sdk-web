@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { toSource } from '../fixtures/source.mjs';
-import { golden } from '../golden/rgb-lib-wasm-1.0.0-beta.7.golden.mjs';
+import { golden } from '../golden/rgb-lib-wasm-1.0.0-beta.8.golden.mjs';
 import { collectCases, loadFixtures, runCase } from '../golden/runner.mjs';
 
 const mods = await loadFixtures();
@@ -45,6 +45,7 @@ describe('golden RgbLibWeb results for rgb-lib-wasm fixtures', () => {
   it('shows every nested refresh failure field, numbers exact', () => {
     // Independent of the golden file: every key and every BigInt of a
     // failure in the fixture must appear in the public message as is.
+    const snake = (key) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
     const leaves = (value, out = { keys: [], bigints: [] }) => {
       if (typeof value === 'bigint') out.bigints.push(value.toString());
       else if (value && typeof value === 'object')
@@ -62,13 +63,15 @@ describe('golden RgbLibWeb results for rgb-lib-wasm fixtures', () => {
       const outcome = outcomes[c.name];
       if (!outcome?.result.ok) continue;
       for (const [idx, item] of c.value) {
-        if (item.failure === undefined || typeof item.failure === 'string')
-          continue;
-        const [variant, fields] = Object.entries(item.failure)[0];
+        // A beta.8 failure: an Error with the variant in `code` and its
+        // fields (camelCase) as properties; the message names them in Rust.
+        if (!item.failure) continue;
+        const { code: variant, name: _, ...fields } = item.failure;
+        if (Object.keys(fields).length === 0) continue;
         const { message } = outcome.result.value.transfers[idx].failure;
         assert.ok(message.startsWith(`${variant} (`), message);
         const { keys, bigints } = leaves(fields);
-        for (const k of keys)
+        for (const k of keys.map(snake))
           assert.ok(message.includes(`${k}: `), `${k} in ${message}`);
         for (const n of bigints)
           assert.ok(message.includes(`: ${n}`), `${n} in ${message}`);

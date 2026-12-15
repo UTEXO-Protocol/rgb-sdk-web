@@ -1,26 +1,51 @@
 /**
- * The part of `@utexo/rgb-lib-wasm` (1.0.0-beta.7) this engine calls,
+ * The part of `@utexo/rgb-lib-wasm` (1.0.0-beta.8) this engine calls,
  * described by shape. `init()` loads the real module (`load.ts`); tests and
  * custom builds can pass their own as the `runtime` constructor argument.
  *
  * Used by: `load.ts`, `session.ts`, `config.ts` (the `runtime` option).
  * `tests/types/` checks that the real module matches.
  * Values typed `unknown` are JS objects built by serde-wasm-bindgen; u64
- * values in them arrive as `bigint`.
+ * values in them arrive as `bigint`. Every call throws a JS `Error` whose
+ * `code` (and `name`) is the rgb-lib variant and whose other properties are
+ * the variant fields in camelCase; `message` is rgb-lib's text.
+ * A `network` is a `BitcoinNetwork` name (`Regtest`, `SignetCustom`, …).
  *
  * `signal` is the optional `AbortSignal` of the long calls: when it fires,
  * the call stops its requests and rejects with `Aborted`, after the wallet
  * is restored as on any failure.
  */
 export interface RgbLibWasmRuntime {
-  readonly WasmWallet: {
+  readonly Wallet: {
     /**
-     * Opens the wallet and restores its IndexedDB snapshot, if any.
-     * `walletDataJson` is a `WalletData`, `keysJson` a `SinglesigKeys`.
+     * Opens the wallet stored under `<dataDir>/<masterFingerprint>`, or
+     * creates and saves one. `walletData` is a `WalletData`, `keys` a
+     * `SinglesigKeys`.
      */
-    create(walletDataJson: string, keysJson: string): Promise<RgbLibWasmWallet>;
+    create(walletData: unknown, keys: unknown): Promise<RgbLibWasmWallet>;
+    /**
+     * Opens the saved wallet under `<dataDir>/<masterFingerprint>` with its
+     * saved settings; a null `mnemonic` opens it watch-only. Rejects with
+     * `InexistentWalletManifest` when there is none. Used by
+     * `RgbLibWeb.restoreBackup()` only.
+     */
+    load?(
+      dataDir: string,
+      masterFingerprint: string,
+      mnemonic: string | null
+    ): Promise<RgbLibWasmWallet>;
   };
-  readonly WasmInvoice: new (invoice: string) => RgbLibWasmInvoice;
+  /**
+   * Restores an `exportBackup()` file into `<dataDir>/<its fingerprint>`;
+   * rejects with `WalletDirAlreadyExists` when that key holds a snapshot.
+   * Used by `RgbLibWeb.restoreBackup()` only.
+   */
+  restoreBackup?(
+    backupBytes: Uint8Array,
+    password: string,
+    dataDir: string
+  ): Promise<void>;
+  readonly Invoice: new (invoice: string) => RgbLibWasmInvoice;
   /** `witnessVersion` is `Taproot` or `SegWitV0`. */
   restoreKeys(
     network: string,
@@ -32,14 +57,18 @@ export interface RgbLibWasmRuntime {
   /** A `ConsignmentInspection`; `bundleFilter` is `"All"`, `"Terminals"` or `{ Witness }`. */
   inspectConsignment(consignment: Uint8Array, bundleFilter: unknown): unknown;
   /**
-   * A `ValidateConsignmentResult`, from the witnesses bundled in the
-   * consignment (no indexer). `network` is a `BitcoinNetwork` name.
+   * A `ConsignmentValidation` of a valid consignment; an invalid one rejects.
+   * `indexerConfig` is `{ Esplora: { url } }`, `evmRpcUrls` a Map keyed by
+   * BigInt chain ID, `options` the `ValidationOptions`.
    */
-  validateConsignmentOffchain(
+  validateConsignment(
     consignment: Uint8Array,
-    txid: string,
-    network: string
-  ): unknown;
+    indexerConfig: unknown,
+    evmRpcUrls: Map<bigint, string>,
+    minConfirmations: number | null,
+    options: unknown,
+    signal?: AbortSignal | null
+  ): Promise<unknown>;
 }
 
 export interface RgbLibWasmInvoice {
@@ -49,33 +78,41 @@ export interface RgbLibWasmInvoice {
 
 type Signal = AbortSignal | null | undefined;
 
-/** `WasmWallet` methods used by the engine. */
+/** `Wallet` methods used by the engine. */
 export interface RgbLibWasmWallet {
   free(): void;
   flush(): Promise<void>;
+  /** The saved `WalletData` (`bitcoinNetwork`, …). */
+  getWalletData(): unknown;
+  /** The `SinglesigKeys` (xpubs, fingerprint, `witnessVersion`). */
+  getKeys(): unknown;
   goOnline(onlineOptions: unknown, signal?: Signal): Promise<unknown>;
   /** One keychain: `{ keychain: "Colored" | { Vanilla: { lookback } }, strategy }`. */
   sync(online: unknown, options: unknown, signal?: Signal): Promise<void>;
   getAddress(): string;
-  /** VSS (ADR-0003). The key is a 64-hex secret key; checked by the binding. */
+  /** VSS (ADR-0003). The key is a 32-byte secret key; checked by the binding. */
   configureVssBackup(
     serverUrl: string,
     storeId: string,
-    signingKeyHex: string
+    signingKey: Uint8Array
   ): void;
-  disableVssBackup(): void;
-  /** The new server version, as a JS number. */
-  vssBackup(): Promise<unknown>;
+  /** Turns the backup store (VSS) off. */
+  disableBackupStore(): void;
+  /** Uploads now; the new server version, as a BigInt. */
+  backupToStore(signal?: Signal): Promise<unknown>;
   /** Uploads only when the wallet changed since the last backup; else null. */
-  ensureInitialBackup(): Promise<unknown>;
-  /** Encrypted backup of the wallet state. */
+  ensureInitialBackup(signal?: Signal): Promise<unknown>;
+  /** The wallet changed since the last backup (file or VSS). */
+  backupInfo(): boolean;
+  /** Encrypted backup of the wallet state; records the backup time. */
   backup(password: string): Uint8Array;
-  /** Replaces the local state; only queues its save. */
-  restoreBackup(bytes: Uint8Array, password: string): void;
   /** Replaces the local state with the server copy, then flushes it. */
-  vssRestoreBackup(): Promise<void>;
-  /** `{ backup_exists, server_version, backup_required, last_backup_error }`. */
-  vssBackupInfo(): Promise<unknown>;
+  restoreFromStore(signal?: Signal): Promise<void>;
+  /**
+   * `{ backupExists, serverVersion, backupRequired, lastBackupError }`; the
+   * error is an `Error` or null.
+   */
+  backupStoreInfo(signal?: Signal): Promise<unknown>;
   /** Syncs first unless `skipSync`; `online` may be null when it skips. */
   getBtcBalance(online: unknown, skipSync: boolean): Promise<unknown>;
   getAssetBalance(assetId: string): unknown;
@@ -93,6 +130,7 @@ export interface RgbLibWasmWallet {
    * `{ Txid }` or `{ BatchTransfer }`.
    */
   listTransfers(assetFilter: unknown, scope: unknown): unknown;
+  /** The checked mints received on `recipientId`, one per transfer. */
   getReceivedMint(recipientId: string): unknown;
   /**
    * The consignment of the transfer with this `idx` (`Uint8Array`), or `null`:
@@ -118,23 +156,33 @@ export interface RgbLibWasmWallet {
     linkedFromContract: string | null | undefined,
     skipContractChecks: boolean
   ): unknown;
+  /**
+   * `receiveAmountPolicy` is `Whatever`, `Exact` or `AtLeast`; `quota` the
+   * number of transfers the invoice takes (null: one).
+   */
   blindReceive(
     online: unknown,
     assetId: string | null | undefined,
     assignment: unknown,
+    receiveAmountPolicy: string,
     expirationTimestamp: unknown,
-    transportEndpoints: unknown,
+    transportEndpoints: readonly string[],
     minConfirmations: number,
-    encryption?: string | null
+    encryption?: string | null,
+    quota?: number | null
   ): Promise<unknown>;
+  /** As `blindReceive`; `address` reuses an address (null: a new one). */
   witnessReceive(
     online: unknown,
     assetId: string | null | undefined,
     assignment: unknown,
+    receiveAmountPolicy: string,
     expirationTimestamp: unknown,
-    transportEndpoints: unknown,
+    transportEndpoints: readonly string[],
     minConfirmations: number,
-    encryption?: string | null
+    encryption?: string | null,
+    quota?: number | null,
+    address?: string | null
   ): Promise<unknown>;
   createUtxosBegin(
     online: unknown,
@@ -160,8 +208,11 @@ export interface RgbLibWasmWallet {
   sendBtcEnd(online: unknown, signedPsbt: string): Promise<string>;
   /** A `PendingVanillaTx[]`: begun BTC operations, not ended or aborted. */
   listPendingVanillaTxs(): unknown;
-  /** Deletes one and releases its inputs; only queues the save. */
-  abortPendingVanillaTx(txid: string): void;
+  /**
+   * Deletes one and releases its inputs, then flushes. A failed flush keeps
+   * the abort in memory.
+   */
+  abortPendingVanillaTx(txid: string): Promise<void>;
   sendBegin(
     online: unknown,
     recipientMap: unknown,

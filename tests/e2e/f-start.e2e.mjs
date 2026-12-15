@@ -4,7 +4,20 @@
  * network operation connects with the config's connection settings.
  */
 import { test, expect } from '@playwright/test';
-import { deriveVssSigningKeyFromMnemonic } from '@utexo/rgb-sdk-core';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { bip39 } from '@utexo/rgb-sdk-core';
+
+/** The derived VSS signing key: HMAC-SHA256 of the BIP-39 seed. */
+const vssKeyOf = (mnemonic) =>
+  bytesToHex(
+    hmac(
+      sha256,
+      new TextEncoder().encode('utexo-vss-signing-key-v1'),
+      bip39.mnemonicToSeedSync(mnemonic)
+    )
+  );
 import { STAND, fund } from './stand.mjs';
 import {
   bootWallet,
@@ -96,8 +109,8 @@ test('F: the real runtime takes the derived VSS identity; an unreachable server 
   expect(error.operation).toBe('backupToVss');
   // The runtime reached the network: it took the derived identity.
   expect(error.code).toBe('NATIVE_ERROR');
-  expect(error.detail.message).toMatch(/^VSS error/);
-  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
+  expect(error.detail.message).toMatch(/^Backup store error/);
+  const key = vssKeyOf(mnemonic);
   expect(JSON.stringify(error)).not.toContain(key);
   expect(error.message).not.toContain(key);
   // The wallet still works after the failed upload.
@@ -113,11 +126,11 @@ test('F: restoreFromVss runs only before the first connection; an unreachable se
   const { mnemonic } = await startWallet(page, {
     vssUrl: 'http://127.0.0.1:59999/vss',
   });
-  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
+  const key = vssKeyOf(mnemonic);
   const failed = await wcallError(page, 'restoreFromVss');
   expect(failed.operation).toBe('restoreFromVss');
   expect(failed.code).toBe('NATIVE_ERROR');
-  expect(failed.detail.message).toMatch(/^VSS error/);
+  expect(failed.detail.message).toMatch(/^Backup store error/);
   expect(JSON.stringify(failed)).not.toContain(key);
   // The failed restore changed nothing: the wallet still opens and connects.
   expect((await wcall(page, 'getAddress')).startsWith('bcrt1p')).toBe(true);

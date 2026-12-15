@@ -1,6 +1,41 @@
 # Changelog
 
-## 1.0.0-beta.18 (unreleased)
+## 1.0.0-beta.19 (unreleased)
+
+### Breaking
+
+- Upgraded `@utexo/rgb-lib-wasm` from `1.0.0-beta.7` to `1.0.0-beta.8`.
+  The new runtime cannot read wallets or backups created by WASM beta.7.
+  Custom runtimes must expose `Wallet` and `Invoice` instead of `WasmWallet`
+  and `WasmInvoice`. `listTransfers()` no longer returns `consignmentPath`.
+- VSS signing keys now derive from the BIP-39 seed, matching WDK and React
+  Native. Backups signed with the old phrase-derived key and backups in
+  the legacy `wallet_<masterFingerprint>` store are no longer read.
+- The instance method `wallet.restoreBackup()` and the offline validator
+  `RgbLibWeb.validateConsignmentOffchain()` now reject with
+  `UNSUPPORTED_CAPABILITY`. Use the static methods below.
+
+### Added
+
+- `RgbLibWeb.restoreBackup({ bytes, password, overwrite? }, config)` restores
+  a file before `RgbLibWeb.create(config)`. Overwrite requires a matching
+  wallet profile. A file restore clears the known VSS version and marks
+  the wallet for backup.
+- `RgbLibWeb.validateConsignment(consignment, params)` validates through
+  Esplora without opening a wallet. Pass `txid` for an unbroadcast witness
+  and `evmRpcUrls` for BFA mints. Invalid consignments return `valid: false`.
+  Argument and network errors reject.
+- `getVssBackupInfo()` reports `knownVersion`. Pending changes, revisions,
+  versions and upload errors persist in IndexedDB. `backupRequired` also
+  covers a missing or different server version.
+
+### Fixed
+
+- `inspectConsignment()` recognizes the close methods returned by WASM beta.8.
+- Opening and restoring a wallet now lock the same IndexedDB snapshot
+  across network settings and equivalent directory paths.
+
+## 1.0.0-beta.18
 
 ### Breaking
 

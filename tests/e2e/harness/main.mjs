@@ -77,8 +77,8 @@ function live() {
 
 // failNextSign(): the next signing in the page throws, once.
 let failSign = false;
-const { signPsbt } = rgbLibWasm.WasmWallet.prototype;
-rgbLibWasm.WasmWallet.prototype.signPsbt = function (...args) {
+const { signPsbt } = rgbLibWasm.Wallet.prototype;
+rgbLibWasm.Wallet.prototype.signPsbt = function (...args) {
   if (failSign) {
     failSign = false;
     throw 'signing failed';

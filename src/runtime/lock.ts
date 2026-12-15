@@ -38,12 +38,7 @@ function lockManager(): LockManagerLike | undefined {
  * does not list the data directory. The key holds the master fingerprint in
  * IndexedDB already, so the name exposes nothing the origin cannot read.
  */
-export function walletLockName(
-  dataDir: string,
-  masterFingerprint: string,
-  network: string
-): string {
-  const key = `${dataDir}/${masterFingerprint.toLowerCase()}/${network}`;
+export function walletLockName(key: string): string {
   return `@utexo/rgb-sdk-web:wallet:${bytesToHex(sha256(utf8ToBytes(key)))}`;
 }
 

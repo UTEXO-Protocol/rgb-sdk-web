@@ -1,5 +1,5 @@
 // The rgb-lib-wasm fixtures (ADR-0002 step 0) load back without loss and
-// match the installed runtime. A runtime upgrade fails here until the fixtures
+// match the installed runtime. A runtime upgrade shows here until the fixtures
 // are captured again (`npm run capture:fixtures`).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,8 +10,8 @@ import { createRequire } from 'node:module';
 import { describeTypes, toSource } from '../fixtures/source.mjs';
 import { loadFixtures } from '../golden/runner.mjs';
 
-/** The rgb-lib-wasm commit the handmade shapes follow (tag v1.0.0-beta.7). */
-const RUST_COMMIT = 'dedab0f043e6c82da19eef2b8faebbdc52bac1db';
+/** The rgb-lib-wasm commit the handmade shapes follow (tag v1.0.0-beta.8). */
+const RUST_COMMIT = 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693';
 
 const require = createRequire(import.meta.url);
 const pkgDir = path.dirname(
@@ -92,17 +92,22 @@ describe('rgb-lib-wasm fixtures', () => {
       'inflateEnd',
       'createUtxosEnd',
       'sendBtcEnd',
-      'getFeeEstimation',
       'failTransfers',
     ]) {
       assert.ok(mods[method]?.samples.length > 0, `no captured ${method}`);
     }
+    // The stand may have no fee data: then the fee rate is a handmade case.
+    assert.ok(
+      mods.getFeeEstimation?.samples.length > 0 ||
+        mods.handmade.cases.some((c) => c.method === 'getFeeEstimation'),
+      'no getFeeEstimation sample'
+    );
     const values = (m) => mods[m].samples.map((s) => s.value);
     assert.ok(
       values('listTransfers')
         .flat()
-        .some((t) => typeof t.consignmentPath === 'string'),
-      'a transfer with consignmentPath'
+        .some((t) => 'receiveAmountPolicy' in t && !('consignmentPath' in t)),
+      'a beta.8 transfer: receiveAmountPolicy, no consignmentPath'
     );
     assert.ok(
       values('listAssets').some((a) => a.nia?.length && a.ifa?.length),
@@ -115,13 +120,13 @@ describe('rgb-lib-wasm fixtures', () => {
     assert.ok(mods.errors.samples.length > 0, 'runtime rejections');
   });
 
-  it('build AssignmentsCollection as beta.5 does', () => {
-    // src/wallet/online.rs: no rename_all, so the fields stay snake_case.
+  it('build AssignmentsCollection as beta.8 does', () => {
+    // rgb-lib-wasm 1.0.0-beta.8: an error's fields are camelCase, this too.
     const found = [];
     const walk = (value) => {
       if (value instanceof Map) return value.forEach(walk);
       if (value === null || typeof value !== 'object') return;
-      if ('non_fungible' in value) found.push(value);
+      if ('nonFungible' in value) found.push(value);
       Object.values(value).forEach(walk);
     };
     for (const file of HANDMADE)
@@ -136,12 +141,12 @@ describe('rgb-lib-wasm fixtures', () => {
         'inflation',
         'link',
         'mint',
-        'non_fungible',
+        'nonFungible',
       ]);
       assert.equal(typeof a.fungible, 'bigint');
       assert.equal(typeof a.inflation, 'bigint');
       assert.equal(typeof a.mint, 'bigint');
-      assert.equal(typeof a.non_fungible, 'boolean');
+      assert.equal(typeof a.nonFungible, 'boolean');
       assert.equal(typeof a.link, 'boolean');
     }
   });

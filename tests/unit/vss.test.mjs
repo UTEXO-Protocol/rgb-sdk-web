@@ -4,21 +4,34 @@
 // error or log here may contain it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import {
   DEFAULT_VSS_SERVER_URL as CORE_DEFAULT_VSS_SERVER_URL,
+  bip39,
   deriveVssSigningKeyFromMnemonic,
   getBackupStoreId,
   isEngineError,
   logger,
 } from '@utexo/rgb-sdk-core';
 import { DEFAULT_VSS_SERVER_URL, RgbLibWeb } from '../../dist/index.mjs';
-import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
+import { KEYS, createFakeRuntime, rgbLibError } from '../fake-rgb-lib-wasm.mjs';
 
 const ONLINE = {
   indexerUrl: 'http://127.0.0.1:3002',
   proxyEndpoint: 'rpc://127.0.0.1:3000/json-rpc',
 };
-const KEY = deriveVssSigningKeyFromMnemonic(KEYS.mnemonic);
+/** As wdk-wallet-rgb: HMAC-SHA256("utexo-vss-signing-key-v1", 64-byte seed). */
+const KEY = bytesToHex(
+  hmac(
+    sha256,
+    new TextEncoder().encode('utexo-vss-signing-key-v1'),
+    bip39.mnemonicToSeedSync(KEYS.mnemonic)
+  )
+);
+/** The key from the phrase, used up to this release. */
+const PHRASE_KEY = deriveVssSigningKeyFromMnemonic(KEYS.mnemonic);
 const EXPLICIT = {
   serverUrl: 'https://vss.example/vss',
   storeId: 'store-1',
@@ -62,6 +75,7 @@ function noSecret(value) {
     v instanceof Error ? { message: v.message, ...v } : v
   );
   assert.ok(!text.includes(KEY), 'derived key leaked');
+  assert.ok(!text.includes(PHRASE_KEY), 'phrase key leaked');
   assert.ok(!text.includes(EXPLICIT.signingKey), 'explicit key leaked');
 }
 
@@ -92,7 +106,7 @@ describe('VSS identity on init()', () => {
       KEY,
     ]);
     // Nothing is uploaded on init(): a restore may still run before connect.
-    assert.ok(!names().includes('vssBackup'));
+    assert.ok(!names().includes('backupToStore'));
     assert.ok(!names().includes('ensureInitialBackup'));
   });
 
@@ -216,7 +230,7 @@ describe('backupToVss()', () => {
   it('uploads and returns the server version, without connecting', async () => {
     const { engine, names } = await ready();
     assert.equal(await engine.backupToVss(), 3);
-    assert.ok(names().includes('vssBackup'));
+    assert.ok(names().includes('backupToStore'));
     assert.ok(!names().includes('goOnline'));
   });
 
@@ -236,7 +250,7 @@ describe('backupToVss()', () => {
   for (const version of [-1, 1.5, '3', null, 2 ** 53])
     it(`rejects a server version of ${String(version)}`, async () => {
       const { engine } = await ready({
-        overrides: { vssBackup: async () => version },
+        overrides: { backupToStore: async () => version },
       });
       await rejects(engine.backupToVss(), 'INVALID_NATIVE_RESPONSE');
     });
@@ -244,7 +258,7 @@ describe('backupToVss()', () => {
   it('a runtime failure is public and holds no key', async () => {
     const { engine } = await ready({
       overrides: {
-        vssBackup: async () => {
+        backupToStore: async () => {
           throw new Error('Network error: connection refused');
         },
       },
@@ -262,19 +276,25 @@ describe('getVssBackupInfo()', () => {
   it('reads the server state, without connecting', async () => {
     const { engine, names } = await ready({
       overrides: {
-        vssBackupInfo: async () => ({
-          backup_exists: true,
-          server_version: 7n,
-          backup_required: false,
-          last_backup_error: 'VSS error: HTTP error: 500',
+        backupStoreInfo: async () => ({
+          backupExists: true,
+          serverVersion: 7n,
+          backupRequired: false,
+          lastBackupError: rgbLibError(
+            'BackupStoreError',
+            'Backup store error: HTTP error: 500',
+            { details: 'HTTP error: 500' }
+          ),
         }),
       },
     });
+    // No version known for this identity yet: an upload is due.
     assert.deepEqual(await engine.getVssBackupInfo(), {
       backupExists: true,
       serverVersion: 7,
-      backupRequired: false,
-      lastBackupError: 'VSS error: HTTP error: 500',
+      knownVersion: null,
+      backupRequired: true,
+      lastBackupError: 'Backup store error: HTTP error: 500',
     });
     assert.ok(!names().includes('goOnline'));
   });
@@ -282,15 +302,16 @@ describe('getVssBackupInfo()', () => {
   it('no server copy: version and error are null', async () => {
     const { engine } = await ready({
       overrides: {
-        vssBackupInfo: async () => ({
-          backup_exists: false,
-          backup_required: true,
+        backupStoreInfo: async () => ({
+          backupExists: false,
+          backupRequired: true,
         }),
       },
     });
     assert.deepEqual(await engine.getVssBackupInfo(), {
       backupExists: false,
       serverVersion: null,
+      knownVersion: null,
       backupRequired: true,
       lastBackupError: null,
     });
@@ -312,17 +333,17 @@ describe('getVssBackupInfo()', () => {
   const invalid = [
     null,
     'info',
-    { backup_exists: 'yes', backup_required: true },
-    { backup_exists: true, backup_required: 1 },
-    { backup_exists: true, backup_required: true, server_version: -1n },
-    { backup_exists: true, backup_required: true, server_version: 2n ** 53n },
-    { backup_exists: true, backup_required: true, server_version: '3' },
-    { backup_exists: true, backup_required: true, last_backup_error: 5 },
+    { backupExists: 'yes', backupRequired: true },
+    { backupExists: true, backupRequired: 1 },
+    { backupExists: true, backupRequired: true, serverVersion: -1n },
+    { backupExists: true, backupRequired: true, serverVersion: 2n ** 53n },
+    { backupExists: true, backupRequired: true, serverVersion: '3' },
+    { backupExists: true, backupRequired: true, lastBackupError: 5 },
   ];
   for (const info of invalid)
     it(`rejects ${JSON.stringify(info, (_, v) => (typeof v === 'bigint' ? `${v}n` : v))}`, async () => {
       const { engine } = await ready({
-        overrides: { vssBackupInfo: async () => info },
+        overrides: { backupStoreInfo: async () => info },
       });
       await rejects(engine.getVssBackupInfo(), 'INVALID_NATIVE_RESPONSE');
     });
@@ -447,33 +468,51 @@ const EMPTY = {
   listUnspents: () => [],
   listTransactions: () => [],
 };
-/** The store of the test wallet (regtest, taproot) and its pre-beta.18 one. */
+/** The store of the test wallet (regtest, taproot) and the pre-beta.18 one. */
 const STORE = `wallet_${KEYS.masterFingerprint}_regtest_taproot_web`;
 const LEGACY_STORE = getBackupStoreId(KEYS.masterFingerprint);
+/**
+ * Identities as the server tells them apart (by store and signing key): the
+ * wallet's own (the key from the seed), and two that earlier releases used
+ * and this one does not read: its store with the key from the phrase, and
+ * the pre-beta.18 store.
+ */
+const OWN = 'own';
+const PHRASE = 'phrase';
+const LEGACY = 'legacy';
+function identity(storeId, key) {
+  if (storeId === STORE && key === KEY) return OWN;
+  if (storeId === STORE && key === PHRASE_KEY) return PHRASE;
+  if (storeId === LEGACY_STORE && key === PHRASE_KEY) return LEGACY;
+  return `other:${storeId}`;
+}
 
 /**
- * A server where only `stores` hold a backup: `vssBackupInfo` and
- * `vssRestoreBackup` answer for the store VSS points at now.
+ * A server where only `stores` hold a backup: `backupStoreInfo` and
+ * `restoreFromStore` answer for the store VSS points at now.
  */
 function server(stores) {
   let store = null;
   const restoredFrom = [];
   const info = (exists) => ({
-    backup_exists: exists,
-    server_version: exists ? 5n : null,
-    backup_required: true,
-    last_backup_error: null,
+    backupExists: exists,
+    serverVersion: exists ? 5n : null,
+    backupRequired: true,
+    lastBackupError: null,
   });
   return {
     restoredFrom,
     overrides: {
-      configureVssBackup: (_url, storeId) => {
-        store = storeId;
+      configureVssBackup: (_url, storeId, key) => {
+        store = identity(storeId, key);
       },
-      vssBackupInfo: async () => info(stores.includes(store)),
-      vssRestoreBackup: async () => {
+      backupStoreInfo: async () => info(stores.includes(store)),
+      restoreFromStore: async () => {
         if (!stores.includes(store))
-          throw new Error('VSS error: backup not found');
+          throw rgbLibError(
+            'BackupNotFound',
+            'Backup not found in the backup store'
+          );
         restoredFrom.push(store);
       },
     },
@@ -481,11 +520,11 @@ function server(stores) {
 }
 
 const SERVER_HAS_BACKUP = {
-  vssBackupInfo: async () => ({
-    backup_exists: true,
-    server_version: 5n,
-    backup_required: true,
-    last_backup_error: null,
+  backupStoreInfo: async () => ({
+    backupExists: true,
+    serverVersion: 5n,
+    backupRequired: true,
+    lastBackupError: null,
   }),
 };
 
@@ -493,11 +532,11 @@ describe('restoreFromVss()', () => {
   it('restores an empty wallet between init() and the first connection', async () => {
     const { engine, names } = await ready({ overrides: EMPTY });
     assert.equal(await engine.restoreFromVss(), undefined);
-    assert.ok(names().includes('vssRestoreBackup'));
+    assert.ok(names().includes('restoreFromStore'));
     assert.ok(!names().includes('goOnline'));
     await engine.unlock();
     const calls = names();
-    assert.ok(calls.indexOf('vssRestoreBackup') < calls.indexOf('goOnline'));
+    assert.ok(calls.indexOf('restoreFromStore') < calls.indexOf('goOnline'));
   });
 
   for (const source of Object.keys(EMPTY))
@@ -505,13 +544,13 @@ describe('restoreFromVss()', () => {
       const { [source]: _kept, ...others } = EMPTY;
       const { engine, names } = await ready({ overrides: others });
       await rejects(engine.restoreFromVss(), 'WALLET_INVALID_STATE');
-      assert.ok(!names().includes('vssRestoreBackup'));
+      assert.ok(!names().includes('restoreFromStore'));
     });
 
   it('overwrite: true replaces local data', async () => {
     const { engine, names } = await ready();
     await engine.restoreFromVss({ overwrite: true });
-    assert.ok(names().includes('vssRestoreBackup'));
+    assert.ok(names().includes('restoreFromStore'));
     assert.ok(!names().includes('listAssets'), 'no local-data check');
   });
 
@@ -528,7 +567,7 @@ describe('restoreFromVss()', () => {
     const { engine, names } = await ready({ overrides: EMPTY });
     await engine.refreshWallet();
     await rejects(engine.restoreFromVss(), 'WALLET_INVALID_STATE');
-    assert.ok(!names().includes('vssRestoreBackup'));
+    assert.ok(!names().includes('restoreFromStore'));
   });
 
   it('rejects when unlock() was called first, without awaiting', async () => {
@@ -536,7 +575,7 @@ describe('restoreFromVss()', () => {
     const unlocking = engine.unlock();
     await rejects(engine.restoreFromVss(), 'WALLET_INVALID_STATE');
     await unlocking;
-    assert.ok(!names().includes('vssRestoreBackup'));
+    assert.ok(!names().includes('restoreFromStore'));
   });
 
   it('before init() rejects with WALLET_NOT_INITIALIZED', async () => {
@@ -553,7 +592,7 @@ describe('restoreFromVss()', () => {
   it('on a watch-only wallet without vss, rejects with INVALID_CONFIG', async () => {
     const { engine, names } = await ready({ keys: WATCH_ONLY });
     await rejects(engine.restoreFromVss(), 'INVALID_CONFIG');
-    assert.ok(!names().includes('vssRestoreBackup'));
+    assert.ok(!names().includes('restoreFromStore'));
   });
 
   for (const options of ['x', null, { overwrite: 'yes' }])
@@ -567,8 +606,11 @@ describe('restoreFromVss()', () => {
     const { engine, names } = await ready({
       overrides: {
         ...EMPTY,
-        vssRestoreBackup: async () => {
-          throw new Error('VSS error: backup not found');
+        restoreFromStore: async () => {
+          throw rgbLibError(
+            'BackupNotFound',
+            'Backup not found in the backup store'
+          );
         },
       },
     });
@@ -581,7 +623,7 @@ describe('restoreFromVss()', () => {
     assert.ok(!names().includes('free'));
     assert.equal(typeof (await engine.getAddress()), 'string');
     // The gap is still open: a retry is allowed.
-    await assert.rejects(engine.restoreFromVss(), /backup not found/);
+    await assert.rejects(engine.restoreFromVss(), /backup not found/i);
   });
 
   it('queues no automatic upload', async () => {
@@ -604,7 +646,7 @@ describe('unrestored server backup', () => {
     await engine.issueAssetNia(NIA);
     await engine.createUtxos({ num: 1 });
     await drained(engine);
-    assert.equal(args('vssBackupInfo').length, 1);
+    assert.equal(args('backupStoreInfo').length, 1);
     assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
     assert.equal(warn.mock.callCount(), 1);
     assert.match(warn.mock.calls[0].arguments[0], /was not restored/);
@@ -650,7 +692,7 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await engine.refreshWallet();
     await drained(engine);
-    assert.equal(args('vssBackupInfo').length, 1);
+    assert.equal(args('backupStoreInfo').length, 1);
     assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
     assert.equal(warn.mock.callCount(), 1);
   });
@@ -660,9 +702,9 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    // Only its own store is looked at: the version check guards the upload.
-    assert.equal(args('vssBackupInfo').length, 1);
-    assert.equal(args('vssBackup').length, 0);
+    // Not checked: it was not empty. The version check guards the upload.
+    assert.equal(args('backupStoreInfo').length, 0);
+    assert.equal(args('backupToStore').length, 0);
     assert.equal(args('ensureInitialBackup').length, 1);
   });
 
@@ -672,8 +714,8 @@ describe('unrestored server backup', () => {
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    // The wallet's store, then the pre-beta.18 one; VSS points back after.
-    assert.equal(args('vssBackupInfo').length, 2);
+    // Only its own identity is looked at.
+    assert.equal(args('backupStoreInfo').length, 1);
     assert.equal(args('ensureInitialBackup').length, 1);
     assert.equal(warn.mock.callCount(), 0);
     assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
@@ -684,11 +726,12 @@ describe('unrestored server backup', () => {
       overrides: { ...EMPTY, ...SERVER_HAS_BACKUP },
     });
     await engine.restoreFromVss();
+    const restoreReads = args('backupStoreInfo').length;
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await drained(engine);
-    // Only the restore's own look at the store.
-    assert.equal(args('vssBackupInfo').length, 1);
+    // Connecting must not check for an unrestored backup again.
+    assert.equal(args('backupStoreInfo').length, restoreReads);
     assert.equal(args('ensureInitialBackup').length, 1);
   });
 
@@ -697,7 +740,7 @@ describe('unrestored server backup', () => {
     const { engine, args } = await ready({
       overrides: {
         ...EMPTY,
-        vssBackupInfo: async () => {
+        backupStoreInfo: async () => {
           throw new Error('Network error: VSS server unreachable');
         },
       },
@@ -707,15 +750,14 @@ describe('unrestored server backup', () => {
     await drained(engine);
     assert.match(warn.mock.calls[0].arguments[0], /could not check/);
     noSecret(warn.mock.calls[0].arguments);
-    // The move check before the upload fails too: that upload is skipped.
-    assert.match(warn.mock.calls[1].arguments[0], /skipped/);
-    assert.equal(args('ensureInitialBackup').length, 0);
+    // Nothing is held: the upload runs.
+    assert.equal(args('ensureInitialBackup').length, 1);
   });
 
   it('an invalid info value is a failed check', async (t) => {
     const warn = t.mock.method(logger, 'warn', () => undefined);
     const { engine } = await ready({
-      overrides: { ...EMPTY, vssBackupInfo: async () => ({ exists: true }) },
+      overrides: { ...EMPTY, backupStoreInfo: async () => ({ exists: true }) },
     });
     await engine.unlock();
     await drained(engine);
@@ -736,7 +778,7 @@ describe('unrestored server backup', () => {
   });
 });
 
-describe('pre-beta.18 VSS store', () => {
+describe('identities before the seed key', () => {
   it('one store per network and witness version', async () => {
     const { args } = await ready({
       params: { witnessVersion: 'segwit-v0' },
@@ -747,317 +789,29 @@ describe('pre-beta.18 VSS store', () => {
     );
   });
 
-  it('restores from it when the own store has no backup, then points back', async () => {
-    const vss = server([LEGACY_STORE]);
+  it('a backup under the phrase key or the pre-beta.18 store is not restored', async () => {
+    const vss = server([PHRASE, LEGACY]);
     const { engine, args } = await ready({
       overrides: { ...EMPTY, ...vss.overrides },
     });
-    await engine.restoreFromVss();
-    assert.deepEqual(vss.restoredFrom, [LEGACY_STORE]);
-    const stores = args('configureVssBackup').map((c) => c.args[1]);
-    assert.deepEqual(stores, [STORE, LEGACY_STORE, STORE]);
-    for (const c of args('configureVssBackup')) assert.equal(c.args[2], KEY);
-    // The next upload goes to the own store.
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('ensureInitialBackup').length, 1);
-    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
+    await assert.rejects(engine.restoreFromVss(), /not found/);
+    assert.deepEqual(vss.restoredFrom, []);
+    const ids = args('configureVssBackup').map((c) =>
+      identity(c.args[1], c.args[2])
+    );
+    assert.deepEqual(ids, [OWN]);
   });
 
-  it('prefers the own store when both have a backup', async () => {
-    const vss = server([STORE, LEGACY_STORE]);
-    const { engine, args } = await ready({
-      overrides: { ...EMPTY, ...vss.overrides },
-    });
-    await engine.restoreFromVss();
-    assert.deepEqual(vss.restoredFrom, [STORE]);
-    assert.equal(args('configureVssBackup').length, 1);
-  });
-
-  it('no backup in either: the runtime error, VSS back on the own store', async () => {
-    const vss = server([]);
-    const { engine, args } = await ready({
-      overrides: { ...EMPTY, ...vss.overrides },
-    });
-    await assert.rejects(engine.restoreFromVss(), /backup not found/);
-    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
-  });
-
-  it('a failed legacy read still points VSS back', async () => {
-    const vss = server([]);
-    let calls = 0;
-    const { engine, args } = await ready({
-      overrides: {
-        ...EMPTY,
-        ...vss.overrides,
-        vssBackupInfo: async () => {
-          if (++calls === 2) throw new Error('Network error: unreachable');
-          return vss.overrides.vssBackupInfo();
-        },
-      },
-    });
-    await assert.rejects(engine.restoreFromVss(), /unreachable/);
-    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
-  });
-
-  it('an explicit vss identity has no fallback', async () => {
-    const vss = server([LEGACY_STORE]);
-    const { engine, args } = await ready({
-      params: { vss: EXPLICIT },
-      overrides: { ...EMPTY, ...vss.overrides },
-    });
-    await assert.rejects(engine.restoreFromVss(), /backup not found/);
-    assert.equal(args('configureVssBackup').length, 1);
-    assert.equal(args('vssBackupInfo').length, 0);
-  });
-
-  it('an unrestored backup there holds uploads too', async (t) => {
+  it('nor does it hold the uploads of an empty wallet', async (t) => {
     const warn = t.mock.method(logger, 'warn', () => undefined);
-    const vss = server([LEGACY_STORE]);
+    const vss = server([PHRASE, LEGACY]);
     const { engine, args } = await ready({
       overrides: { ...EMPTY, ...vss.overrides },
     });
     await engine.unlock();
     await engine.issueAssetNia(NIA);
     await engine.getAddress();
-    assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
-    assert.equal(warn.mock.callCount(), 1);
-    assert.match(warn.mock.calls[0].arguments[0], /was not restored/);
-    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
-  });
-});
-
-/**
- * A VSS server with versions, and what one wallet saw last per store, as
- * rgb-lib-wasm keeps it: a write over a version the wallet did not see is a
- * conflict, as on the real server. As in rgb-lib-wasm, any upload clears the
- * wallet's one "changed since the last backup" flag, a mutation sets it, and
- * `ensureInitialBackup` uploads only when it is set.
- */
-function versionedServer({ versions, seen = {} }) {
-  let store = null;
-  let changed = true;
-  const restoredFrom = [];
-  const uploads = [];
-  const write = () => {
-    const current = versions[store];
-    if (current !== undefined && seen[store] !== current)
-      throw new Error(`VSS version conflict: ${store}`);
-    versions[store] = (current ?? 0) + 1;
-    seen[store] = versions[store];
-    changed = false;
-    uploads.push(store);
-    return versions[store];
-  };
-  return {
-    versions,
-    restoredFrom,
-    uploads,
-    overrides: {
-      configureVssBackup: (_url, storeId) => {
-        store = storeId;
-      },
-      issueAssetNia: (ticker, name, precision, amounts) => {
-        changed = true;
-        return {
-          assetId: 'rgb:fake-asset',
-          ticker,
-          name,
-          details: null,
-          precision,
-          issuedSupply: amounts.reduce((a, b) => a + b, 0n),
-          timestamp: 1n,
-          addedAt: 1n,
-          balance: { settled: 10n, future: 10n, spendable: 10n },
-          media: null,
-        };
-      },
-      vssBackupInfo: async () => ({
-        backup_exists: versions[store] !== undefined,
-        server_version:
-          versions[store] === undefined ? null : BigInt(versions[store]),
-        backup_required: changed,
-        last_backup_error: null,
-      }),
-      vssBackup: async () => write(),
-      ensureInitialBackup: async () => (changed ? write() : null),
-      vssRestoreBackup: async () => {
-        if (versions[store] === undefined)
-          throw new Error('VSS error: backup not found');
-        seen[store] = versions[store];
-        changed = false;
-        restoredFrom.push(store);
-      },
-    },
-  };
-}
-
-describe('moving a wallet with local data to its own VSS store', () => {
-  it('another device wrote a newer backup there: uploads held, restore gets it', async (t) => {
-    const warn = t.mock.method(logger, 'warn', () => undefined);
-    // Device A saw version 5 in the old store; device B has since written 7.
-    const vss = versionedServer({
-      versions: { [LEGACY_STORE]: 7 },
-      seen: { [LEGACY_STORE]: 5 },
-    });
-    const a = await ready({ overrides: vss.overrides });
-    await a.engine.unlock();
-    await a.engine.issueAssetNia(NIA);
-    await a.engine.getAddress();
-    assert.equal(a.args('ensureInitialBackup').length, 0, 'upload held');
-    assert.equal(vss.versions[STORE], undefined, 'own store still empty');
-    assert.equal(vss.versions[LEGACY_STORE], 7, "B's backup kept");
-    assert.equal(warn.mock.callCount(), 1);
-    assert.match(warn.mock.calls[0].arguments[0], /newer backup/);
-    noSecret(warn.mock.calls[0].arguments);
-    assert.equal(a.args('configureVssBackup').at(-1).args[1], STORE);
-    await a.engine.destroy();
-
-    // A restores: it gets B's backup, not its own older state.
-    const again = await ready({ overrides: vss.overrides });
-    await again.engine.restoreFromVss({ overwrite: true });
-    assert.deepEqual(vss.restoredFrom, [LEGACY_STORE]);
-  });
-
-  it("the backup there is this wallet's own: it moves to its own store", async (t) => {
-    const warn = t.mock.method(logger, 'warn', () => undefined);
-    const vss = versionedServer({
-      versions: { [LEGACY_STORE]: 5 },
-      seen: { [LEGACY_STORE]: 5 },
-    });
-    const { engine, args } = await ready({ overrides: vss.overrides });
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    // Its newer state went over its own version there, then to its store:
-    // the new store really has the backup, though the automatic upload
-    // found nothing changed after those writes.
-    assert.equal(vss.versions[LEGACY_STORE], 6);
-    assert.equal(vss.versions[STORE], 1);
-    assert.deepEqual(vss.uploads, [LEGACY_STORE, STORE]);
     assert.equal(args('ensureInitialBackup').length, 1);
     assert.equal(warn.mock.callCount(), 0);
-    // Next session: its own store has a backup, the old one is not touched.
-    await engine.destroy();
-    const next = await ready({ overrides: vss.overrides });
-    await next.engine.issueAssetNia(NIA);
-    await next.engine.getAddress();
-    assert.equal(next.args('vssBackupInfo').length, 1);
-    assert.equal(next.args('vssBackup').length, 0);
-    assert.equal(vss.versions[STORE], 2);
-  });
-
-  it('never saw that backup: held, as it may be newer', async () => {
-    const vss = versionedServer({ versions: { [LEGACY_STORE]: 3 } });
-    const { engine, args } = await ready({ overrides: vss.overrides });
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
-    assert.equal(vss.versions[LEGACY_STORE], 3);
-    // An explicit backup is the user's choice: it goes to its own store.
-    assert.equal(await engine.backupToVss(), 1);
-    assert.equal(vss.versions[STORE], 1);
-  });
-
-  it('no backup in either store: no write to the old one', async () => {
-    const vss = versionedServer({ versions: {} });
-    const { engine, args } = await ready({ overrides: vss.overrides });
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('vssBackupInfo').length, 2);
-    assert.equal(args('vssBackup').length, 0);
-    assert.deepEqual(Object.keys(vss.versions), [STORE]);
-  });
-
-  it('a failed check skips the upload; the next one checks again', async (t) => {
-    const warn = t.mock.method(logger, 'warn', () => undefined);
-    const vss = versionedServer({
-      versions: { [LEGACY_STORE]: 5 },
-      seen: { [LEGACY_STORE]: 5 },
-    });
-    const { engine, args } = await ready({
-      overrides: {
-        ...vss.overrides,
-        vssBackup: async () => {
-          throw new Error('Network error: VSS server unreachable');
-        },
-      },
-    });
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('ensureInitialBackup').length, 0, 'upload skipped');
-    assert.match(warn.mock.calls[0].arguments[0], /skipped/);
-    assert.equal(args('configureVssBackup').at(-1).args[1], STORE);
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('vssBackup').length, 2, 'checked again');
-  });
-
-  it('an explicit vss identity: only its own store is looked at', async () => {
-    const vss = versionedServer({ versions: { [LEGACY_STORE]: 7 } });
-    const { engine, args } = await ready({
-      params: { vss: EXPLICIT },
-      overrides: vss.overrides,
-    });
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('vssBackupInfo').length, 0);
-    assert.equal(args('configureVssBackup').length, 1);
-    assert.equal(args('ensureInitialBackup').length, 1);
-  });
-});
-
-describe('moving to the own VSS store without a connection', () => {
-  it('an offline mutation before unlock() checks first: newer backup, held', async (t) => {
-    const warn = t.mock.method(logger, 'warn', () => undefined);
-    const vss = versionedServer({
-      versions: { [LEGACY_STORE]: 7 },
-      seen: { [LEGACY_STORE]: 5 },
-    });
-    const { engine, args, names } = await ready({ overrides: vss.overrides });
-    await engine.issueAssetNia(NIA); // offline: no unlock()
-    await engine.getAddress();
-    assert.ok(!names().includes('goOnline'));
-    assert.equal(args('ensureInitialBackup').length, 0, 'upload held');
-    assert.equal(vss.versions[STORE], undefined);
-    assert.match(warn.mock.calls[0].arguments[0], /newer backup/);
-    // Still held after a later connect.
-    await engine.unlock();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('ensureInitialBackup').length, 0);
-  });
-
-  it('an offline mutation before unlock(): its own backup, moved', async () => {
-    const vss = versionedServer({
-      versions: { [LEGACY_STORE]: 5 },
-      seen: { [LEGACY_STORE]: 5 },
-    });
-    const { engine } = await ready({ overrides: vss.overrides });
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.deepEqual(vss.uploads, [LEGACY_STORE, STORE]);
-    // Restarted: its own store has the backup, so the old one is left alone.
-    await engine.destroy();
-    const next = await ready({ overrides: vss.overrides });
-    await next.engine.issueAssetNia(NIA);
-    await next.engine.getAddress();
-    assert.deepEqual(vss.uploads, [LEGACY_STORE, STORE, STORE]);
-  });
-
-  it('checks once per session', async () => {
-    const vss = versionedServer({ versions: {} });
-    const { engine, args } = await ready({ overrides: vss.overrides });
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    await engine.issueAssetNia(NIA);
-    await engine.getAddress();
-    assert.equal(args('vssBackupInfo').length, 2);
-    assert.equal(args('ensureInitialBackup').length, 2);
   });
 });

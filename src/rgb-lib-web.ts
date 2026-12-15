@@ -4,11 +4,13 @@
 // (IndexerCheckApi) and the backup extensions (BackupExportApi,
 // BackupRestoreApi, VssBackupApi, VssRestoreApi, VssBackupInfoApi). Each method passes through `backend.guarded()`
 // (synchronous argument errors become rejected Promises) to RgbLibWebBackend;
-// no wallet logic here. The static `inspectConsignment()` and
-// `validateConsignmentOffchain()` need no wallet (`consignment.ts`).
+// no wallet logic here. The static `inspectConsignment()`,
+// `validateConsignment()` and `validateConsignmentOffchain()` need no wallet
+// (`consignment.ts`).
 // Called by: apps and the UTEXOWallet facade. Depends on: `backend.ts`,
 // `config.ts`, `consignment.ts`.
 
+import type { RgbLibWebVssBackupInfo } from './vss-state.js';
 import type {
   AssetMetadata,
   AssetMetadataApi,
@@ -39,7 +41,6 @@ import type {
   BackupRestoreApi,
   SharedWalletApi,
   VssBackupApi,
-  VssBackupInfo,
   VssBackupInfoApi,
   VssRestoreApi,
 } from '@utexo/rgb-sdk-core';
@@ -49,17 +50,26 @@ import type {
   ConsignmentData,
   ConsignmentInspection,
   ConsignmentValidation,
+  ConsignmentValidationResult,
   InspectConsignmentOptions,
   RgbLibWebRuntimeOptions,
   ValidateConsignmentOffchainParams,
+  ValidateConsignmentParams,
 } from './consignment.js';
 import type { RgbLibWebCallOptions } from './backend.js';
 import { splitConfig } from './config.js';
+import { toPublicError } from './errors.js';
+import type {
+  PreparedFileRestore,
+  RgbLibWebRestoreBackupParams,
+} from './file-restore.js';
+import { restoreBackup as restoreBackupOp } from './operations.js';
 import type { RgbLibWebConfig, RgbLibWebUnlockParams } from './config.js';
 import type { BurnBeginResult } from './operations.js';
 
 export type { BurnBeginResult } from './operations.js';
 export type { RgbLibWebCallOptions } from './backend.js';
+export type { RgbLibWebRestoreBackupParams } from './file-restore.js';
 
 /** Params of a call the runtime can stop, with its optional `signal`. */
 type Abortable<P> = P & RgbLibWebCallOptions;
@@ -96,9 +106,9 @@ export interface RgbLibWebBeginEndFlows
  * (`ConsignmentApi`), `checkIndexerUrl()` and the backup
  * extensions (ADR-0003):
  * `exportBackup()`, `restoreBackup()` (bytes) and `backupToVss()`,
- * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Two static methods need
- * no wallet: `RgbLibWeb.inspectConsignment()` and
- * `RgbLibWeb.validateConsignmentOffchain()`.
+ * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Static methods need no
+ * wallet: `RgbLibWeb.inspectConsignment()`, `RgbLibWeb.validateConsignment()`
+ * and `RgbLibWeb.validateConsignmentOffchain()` (unsupported).
  *
  * ```ts
  * import { RgbLibWeb, generateKeys } from '@utexo/rgb-sdk-web';
@@ -178,6 +188,35 @@ export class RgbLibWeb
   }
 
   /**
+   * Validates a consignment as rgb-lib does, without a wallet: the RGB rules,
+   * the witnesses through the Esplora indexer (default: the network's, as for
+   * the wallet), BFA mints through `evmRpcUrls`, and the asset's reject list.
+   * Pass `txid` for a witness that may not be broadcast yet: it is taken from
+   * the consignment. Takes the bytes or the base64 string `getConsignment()`
+   * returns.
+   *
+   * A valid consignment resolves with `valid: true`, its witnesses with their
+   * chain status, warnings and, with `inspect`, its inspection. One that is
+   * not valid, or not for `expectedAssetId`, or without the `txid` witness,
+   * resolves with `valid: false` and an `error` reason. Rejections: bad
+   * arguments (`INVALID_PARAMS`, `INVALID_CONFIG`), bytes that are no
+   * consignment and an indexer that does not answer as Esplora
+   * (`INVALID_PARAMS`, as for the wallet), an abort (`ABORTED`), and
+   * network, indexer or EVM failures during the validation (`NATIVE_ERROR`).
+   */
+  static validateConsignment(
+    consignment: ConsignmentData,
+    params: ValidateConsignmentParams & RgbLibWebRuntimeOptions
+  ): Promise<ConsignmentValidationResult> {
+    return consignments.validateConsignment(consignment, params);
+  }
+
+  /**
+   * Unsupported since `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the
+   * offchain validator: after the arguments are checked it rejects with
+   * `UNSUPPORTED_CAPABILITY`. Use {@link RgbLibWeb.validateConsignment} (with
+   * `txid` for an unbroadcast witness). What it did before:
+   *
    * Validates a consignment with the witnesses it bundles, before or after
    * the witness transaction `txid` is broadcast. Needs no wallet, indexer or
    * network, so it does not show that the transaction is (or will be)
@@ -192,6 +231,43 @@ export class RgbLibWeb
     params: ValidateConsignmentOffchainParams & RgbLibWebRuntimeOptions
   ): Promise<ConsignmentValidation> {
     return consignments.validateConsignmentOffchain(consignment, params);
+  }
+
+  /**
+   * Restores an `exportBackup()` file where `RgbLibWeb.create(config)` opens
+   * the wallet: the same data directory, fingerprint and network. Call it
+   * before `create()`; the wallet must not be open (WALLET_STORAGE_IN_USE).
+   * `config` is the one `create()` gets (only the wallet settings, keys and
+   * runtime options are read; nothing connects).
+   *
+   * The backup must belong to the config (master fingerprint, network,
+   * witness version), else INVALID_PARAMS and nothing is written. A wallet
+   * already saved there is refused with WALLET_INVALID_STATE unless
+   * `overwrite: true`, which replaces it in one IndexedDB write. A wrong
+   * password, a damaged file or one made with rgb-lib-wasm 1.0.0-beta.7 or
+   * older is INVALID_PARAMS. The restored wallet knows no VSS version: an
+   * upload is due, and it conflicts with a server copy until
+   * `restoreFromVss()`, so a file never replaces a newer cloud backup.
+   *
+   * ```ts
+   * await RgbLibWeb.restoreBackup({ bytes, password }, config);
+   * const wallet = await RgbLibWeb.create(config);
+   * ```
+   */
+  static restoreBackup(
+    params: RgbLibWebRestoreBackupParams,
+    config: RgbLibWebConfig
+  ): Promise<void> {
+    let backend: RgbLibWebBackend;
+    let prepared: PreparedFileRestore;
+    try {
+      prepared = restoreBackupOp.prepare(params);
+      const split = splitConfig(config);
+      backend = new RgbLibWebBackend(split.params, split.keys, split.runtime);
+    } catch (error) {
+      return Promise.reject(toPublicError(error, 'restoreBackup'));
+    }
+    return backend.restoreFile(prepared);
   }
 
   /**
@@ -495,10 +571,14 @@ export class RgbLibWeb
 
   /**
    * What the VSS server holds for this wallet: whether a backup exists, its
-   * version, whether local changes wait for upload, and the last upload
-   * error. Rejects with `INVALID_CONFIG` when VSS is off.
+   * version, the version this wallet last uploaded or restored
+   * (`knownVersion`), whether an upload is due (`backupRequired`: local
+   * changes, also ones a file backup took over, no server copy, or another
+   * server version than `knownVersion`), and the last upload error, kept
+   * across reloads. rgb-lib-wasm downloads the whole backup to answer.
+   * Rejects with `INVALID_CONFIG` when VSS is off.
    */
-  getVssBackupInfo(): Promise<VssBackupInfo> {
+  getVssBackupInfo(): Promise<RgbLibWebVssBackupInfo> {
     return this.backend.guarded('getVssBackupInfo', () =>
       this.backend.getVssBackupInfo()
     );
@@ -515,9 +595,11 @@ export class RgbLibWeb
   }
 
   /**
-   * Restores from `exportBackup()` bytes. Call it after `init()` and before
-   * `unlock()` or any online operation; a wallet with local data is refused
-   * unless `overwrite: true`. The restored state is saved before it resolves.
+   * Unsupported on an open wallet since `@utexo/rgb-lib-wasm` 1.0.0-beta.8:
+   * after the params and the local-data check it rejects with
+   * `UNSUPPORTED_CAPABILITY`. Use the static
+   * {@link RgbLibWeb.restoreBackup | RgbLibWeb.restoreBackup(params, config)}
+   * before `create()`, or `restoreFromVss()`.
    */
   restoreBackup(params: {
     bytes: Uint8Array;

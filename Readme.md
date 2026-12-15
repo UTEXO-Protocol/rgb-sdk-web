@@ -261,10 +261,9 @@ const mint = await wallet.getReceivedMint(recipientId, {
   in that consignment; otherwise, or when the receive has no single
   consignment, the call rejects with `CONSIGNMENT_NOT_FOUND`.
 
-## Inspect or validate a consignment
+## Inspect a consignment
 
-Both are static: they need no wallet, keys or network, only the runtime
-(loaded once per page, as `init()` does). Pass the consignment bytes or the
+Inspection needs no wallet, keys or network. Pass the consignment bytes or the
 base64 string `getConsignment()` returns.
 
 ```ts
@@ -272,27 +271,55 @@ const consignment = await wallet.getConsignment(assetId, txid);
 
 const inspection = await RgbLibWeb.inspectConsignment(consignment);
 // { consignmentId, assetId, assetSchema, isTransfer, genesis, witnesses }
-
-const result = await RgbLibWeb.validateConsignmentOffchain(consignment, {
-  txid,
-  network: 'regtest',
-});
-// { valid: true, warnings } or { valid: false, error, details }
 ```
 
 - `inspectConsignment` reads what the consignment holds; it does not validate
   it. `bundleFilter` picks the bundles: `'terminals'` (default), `'all'` or
   `{ witness: txid }`.
-- `validateConsignmentOffchain` uses the witnesses the consignment bundles,
-  so it works before the transaction is broadcast and does not show that it
-  is confirmed. `valid: true` does not show that the consignment proves
-  `txid`: compare it with the inspected witnesses.
-- `error` is `invalid`, `resolver`, `external_anchors` (a BFA history with a
-  mint, checked only online) or `unexpected`. Bad arguments reject with
-  `INVALID_PARAMS`; bytes that are not a consignment reject too.
+- `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
+  `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator;
+  use `validateConsignment`.
 - Amounts and other 64-bit integers are decimal strings, as elsewhere.
 - Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
   in the wallet config.
+
+## Validate a consignment
+
+Validation needs no wallet or keys, but an Esplora indexer: it resolves the
+witness transactions on chain, BFA mints through EVM RPC, and the asset's
+reject list.
+
+```ts
+const result = await RgbLibWeb.validateConsignment(consignment, {
+  network: 'regtest',
+  indexerUrl: 'http://127.0.0.1:8094/regtest/api', // default: the network's
+  expectedAssetId: assetId, // optional
+  inspect: 'terminals', // optional: the result then has `inspection`
+});
+if (result.valid) {
+  // { consignmentId, assetId, assetSchema, isTransfer, witnesses, warnings }
+} else {
+  // { error: 'invalid' | 'rejected' | 'mint_unconfirmed'
+  //        | 'asset_mismatch' | 'txid_not_found', details }
+}
+```
+
+- `indexerUrl` defaults to the network's Esplora server; on regtest,
+  signet_custom, signet and mainnet there is none in the browser, so pass one.
+- `txid` takes a witness that may not be broadcast yet from the consignment
+  (its status is `tentative`, `fromConsignment: true`).
+- `minConfirmations` (0 to 255) adds an `unsafeHistory` warning for
+  witnesses mined fewer blocks deep, or not mined, and sets `safeHeight`.
+- `evmRpcUrls` maps EVM chain IDs (decimal) to JSON-RPC URLs, for BFA mints.
+- Witness statuses: `mined` (`height`, `timestamp`, `blockHash` when
+  known), `tentative`, `ignored`, `archived`. Warnings: `unsafeHistory`,
+  `invalidSpvProof`, `other`.
+- A consignment that is not valid, or not for `expectedAssetId`, or without
+  the `txid` witness resolves with `valid: false`. Bad arguments and bytes
+  that are no consignment reject with `INVALID_PARAMS` (or `INVALID_CONFIG`),
+  an indexer that does not answer with `INVALID_PARAMS`, other network or
+  EVM failures with `NATIVE_ERROR`, and `signal` with `ABORTED`.
+- Pass `{ runtime }` or `{ wasmUrl }` as for `inspectConsignment`.
 
 ## Read balances and history
 
@@ -324,11 +351,27 @@ transfer history live only in its state. Keep a backup of that state.
   `https://dev.vss-server.mint.utexo.com/vss` (`DEFAULT_VSS_SERVER_URL`), on
   `mainnet` too, until there is a production one. Do not keep your only
   backup there; set `vssUrl` for another server.
-- Each network and witness version has its own store. A backup made before
-  1.0.0-beta.18 (one store for all) is still found by `restoreFromVss()`;
-  see [docs/backup.md](docs/backup.md#vss-backup).
-- **Restore before the first connection.** `restoreFromVss()` and
-  `restoreBackup()` run only after `init()` and before the wallet connects.
+- The VSS signing key comes from the BIP-39 seed of the mnemonic, as in
+  wdk-wallet-rgb: `HMAC-SHA256("utexo-vss-signing-key-v1", seed)`. Each
+  network and witness version has its own store. **Earlier wallets and
+  backups are not read**: neither rgb-lib-wasm 1.0.0-beta.7 data nor VSS
+  backups made with the key from the phrase. Make a new backup after
+  upgrading; see [docs/backup.md](docs/backup.md#vss-backup).
+- **Restore before the first connection.** `restoreFromVss()` runs only after `init()` and before the wallet connects.
+  **On a new device, restore first**: create the wallet, `init()`, then
+  `restoreFromVss()`, and only then `unlock()`. A wallet that connects
+  empty and finds a backup it did not restore holds its automatic uploads.
+- `getVssBackupInfo()` returns `backupExists`, `serverVersion`,
+  `knownVersion`, `backupRequired` and `lastBackupError`. `knownVersion` is
+  the server version this wallet last uploaded or restored. It is
+  null if the version changes during restore or cannot be read.
+  `backupRequired` is true when the wallet changed since its last upload
+  (also when `exportBackup()` took the change over), when the server has no
+  copy, or when it holds another version than `knownVersion`. These and `lastBackupError` are kept in
+  IndexedDB and survive a reload.
+- `getAddress()` changes the wallet state in rgb-lib, even when it returns
+  the same address: afterwards `backupRequired` is true, and the next upload
+  sends a new backup.
 
 ```ts
 const wallet = new RgbLibWeb({
@@ -341,25 +384,42 @@ await wallet.restoreFromVss(); // the VSS backup of this mnemonic
 await wallet.unlock(); // online
 ```
 
-- **Byte backup**, with no server: export the encrypted state and store it
-  where you want. Restore it into a new wallet profile:
+- **Byte backup**: `exportBackup()` gives encrypted bytes the app stores;
+  the static `RgbLibWeb.restoreBackup()` restores them before `create()`,
+  with the config `create()` gets. A backup of another wallet (fingerprint,
+  network, witness version) or a wrong password is `INVALID_PARAMS`; a
+  wallet already saved there needs `overwrite: true`. A restored wallet
+  does not replace a newer VSS backup: its uploads conflict until
+  `restoreFromVss()`. See [backup details](docs/backup.md#byte-backup).
 
 ```ts
 const bytes = await wallet.exportBackup({ password }); // Uint8Array
+await wallet.destroy();
 
-const restored = new RgbLibWeb({
-  network: 'utexo',
-  mnemonic,
-  dataDir: 'restored',
-});
-await restored.init();
-await restored.restoreBackup({ bytes, password });
-await restored.unlock();
+// Later, on any device: restore, then open.
+const config = { network: 'utexo', mnemonic, dataDir: 'my-app' } as const;
+await RgbLibWeb.restoreBackup({ bytes, password }, config);
+const restored = await RgbLibWeb.create(config);
 ```
 
-A wallet with local data is not overwritten unless you pass
-`{ overwrite: true }`. A backup restores only with this engine. All the rules
-are in [docs/backup.md](docs/backup.md).
+### VSS limitations of this engine
+
+These come from `@utexo/rgb-lib-wasm`, which does the uploads, and are not
+fixed in this SDK:
+
+- **A lost response can leave a lasting conflict.** If an upload reaches the
+  server but its response is lost (a network drop, a closed tab), the wallet
+  does not know the new server version. Its next uploads fail with
+  `VSS version conflict`, against its own copy. There is no
+  `backupToVss({ replaceVersion })` to overwrite that version: the only way
+  out is `restoreFromVss({ overwrite: true })` (destroy, create again,
+  restore before `unlock()`), which takes the server copy. Check
+  `getVssBackupInfo()`: `serverVersion !== knownVersion` after your own
+  upload points to this case.
+- **`getVssBackupInfo()` downloads the whole backup** to read its version.
+  Do not poll it.
+- `restoreFromVss({ overwrite: true })` replaces the local state and does
+  not keep the old one. Call `exportBackup()` first if you may need it.
 
 ## Configuration
 
@@ -412,7 +472,7 @@ each.
 
 `init()` takes a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API)
 on the wallet's IndexedDB state and keeps it until `destroy()`. Opening the
-same wallet (same keys, network and `dataDir`) again, in another tab or in the
+same snapshot (same fingerprint and `dataDir`, even across networks) in another tab or in the
 same page, rejects at once with `WALLET_STORAGE_IN_USE`, the code React Native
 gives for a wallet that is already open. Destroy it there first, or use another
 `dataDir`. Where the Web Locks API is missing, the wallet opens without the
@@ -446,7 +506,7 @@ await wallet.syncWallet({ signal: controller.signal });
 | Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
 | Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`                                                        |
 | Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                             |
-| Backup    | `exportBackup()`, `restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                                         |
+| Backup    | `exportBackup()`, static `RgbLibWeb.restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                        |
 
 ## Error handling
 

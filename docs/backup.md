@@ -13,35 +13,44 @@ a production one. On regtest and signet_custom it is off unless `vssUrl` or
 
 - `init()` derives the identity from the mnemonic: store
   `wallet_<masterFingerprint>_<network>_<witnessVersion>_web` (for example
-  `wallet_73c5da0a_utexo_taproot_web`), signing key from the mnemonic with
-  the core helper. The key goes to the runtime only; it is not kept, logged
-  or put in errors. Each network and witness version has its own store, and
-  React Native's (`…_rn`) are apart: the backup formats differ.
-- Before 1.0.0-beta.18 the store was `wallet_<masterFingerprint>` for every
-  network and witness version. When the wallet's own store has no backup,
-  `restoreFromVss()` restores from that one, and the check for an
-  unrestored backup after the first connection looks there too.
-- A wallet moves to the new store only when the backup in the old one is its
-  own. Before its first automatic upload in a session, connected or not,
-  while its new store is empty and the old one has a backup, it uploads
-  there once; that write needs the version the wallet saw last. When it
-  passes, the wallet uploads to its new store right away. If another
-  device wrote a newer one (or the wallet never saw it), the write fails
-  with a version conflict, the wallet logs a warning and holds automatic
-  uploads: restore (`restoreFromVss({ overwrite: true })` before `unlock()`)
-  or call `backupToVss()` to keep this wallet's state. If the check fails,
-  that upload is skipped and the next one checks again. `init()` does not
-  check: a restore may still run before any upload. Automatic uploads then
-  go only to the new store. An explicit `vss` config has no such fallback.
+  `wallet_73c5da0a_utexo_taproot_web`), signing key
+  `HMAC-SHA256("utexo-vss-signing-key-v1", seed)` of the 64-byte BIP-39 seed
+  (empty passphrase), as in wdk-wallet-rgb. The key goes to the runtime
+  only; it is not kept, logged or put in errors. Each network and witness
+  version has its own store, and React Native's (`…_rn`) are apart: the
+  backup formats differ.
+- **Earlier backups are not read.** Wallets and backups made with
+  `@utexo/rgb-lib-wasm` 1.0.0-beta.7 do not open with beta.8, so this
+  release reads no earlier VSS identity: not the same store with the key
+  from the phrase (core `deriveVssSigningKeyFromMnemonic`), and not the
+  store used before 1.0.0-beta.18 (`wallet_<masterFingerprint>`). Their
+  copies stay on the server, unused. After upgrading, make a new backup.
+  An explicit `vss` config is used as given.
 - Each successful mutation (create UTXOs, send, issue, inflate, burn, receive, fail
   transfers, abort a prepared BTC transaction, refresh) queues one upload. It runs as its own task after the
-  mutation, uploads only when the wallet changed, and a failure is logged
-  (`logger.warn`) without failing anything. `destroy()` waits for it.
+  mutation, uploads only when the wallet changed or an upload is marked due,
+  and a failure is logged (`logger.warn`) without failing anything.
+  `destroy()` waits for it.
+- **The SDK's VSS state.** rgb-lib-wasm has one "changed since the last
+  backup" flag, and `exportBackup()` clears it too. So before an export of a
+  changed wallet the SDK marks an upload due, as a new revision; the next
+  upload (automatic or `backupToVss()`) is a full one, and it clears the mark
+  only if no newer one came while it ran. The SDK also keeps the server
+  version it last uploaded or restored per identity (`knownVersion`, read
+  before and after a restore, which downloads the backup twice more;
+  null if the version changes or cannot be read) and the error
+  of the last failed upload. It is stored in IndexedDB (database
+  `@utexo/rgb-sdk-web`, keyed like the wallet snapshot), with the identity
+  named by a hash, not the key. A state that cannot be read counts as an
+  upload due.
 - Nothing is uploaded on `init()`: a restore may still run before the wallet
   connects.
 - `backupToVss()` uploads now and returns the server version.
-- `getVssBackupInfo()` reads the server state: `{ backupExists,
-serverVersion, backupRequired, lastBackupError }`.
+- `getVssBackupInfo()` reads the server state (rgb-lib-wasm downloads the
+  whole backup for it): `backupExists`, `serverVersion`, `knownVersion`,
+  `backupRequired` and `lastBackupError`. `backupRequired` is rgb-lib's
+  flag, or an upload marked due, or no server copy, or a server version
+  other than `knownVersion`.
 - A watch-only wallet has no mnemonic, so it gets VSS only with `vss`.
 
 ## Restore from VSS
@@ -77,19 +86,53 @@ await wallet.unlock(); // online
 
 ## Byte backup
 
-`exportBackup()` and `restoreBackup()` (`BackupExportApi` and
-`BackupRestoreApi` from core) move an encrypted backup as bytes, with no
-server.
+`exportBackup()` works offline, including for watch-only wallets. It requires
+a nonempty password.
 
-- `exportBackup()` works offline, on any wallet, watch-only included.
-- `restoreBackup()` follows the rules of `restoreFromVss()`: only between
-  `init()` and the first connection, and `{ overwrite: true }` for a wallet
-  with local data. The restored state is saved to IndexedDB before it
-  resolves.
-- A missing or empty password, or `bytes` that are not a nonempty
-  `Uint8Array`, is `INVALID_CONFIG`. Damaged bytes are `INVALID_PARAMS`; a
-  wrong password is `NATIVE_ERROR` ("Wrong password"). A failed restore
-  changes nothing.
-- A backup restores only with this engine; backups made by other engines do
-  not open here.
-- The `UTEXOWallet` facade forwards all backup methods.
+```ts
+const bytes = await wallet.exportBackup({ password }); // Uint8Array
+await wallet.destroy();
+
+const config = { network: 'utexo', mnemonic, dataDir: 'my-app' } as const;
+await RgbLibWeb.restoreBackup({ bytes, password }, config);
+const restored = await RgbLibWeb.create(config); // the restored wallet
+```
+
+`RgbLibWeb.restoreBackup({ bytes, password, overwrite? }, config)` is
+static: rgb-lib-wasm 1.0.0-beta.8 restores a file only where no wallet is
+saved, and opening a wallet saves it. Pass the config `create()` gets (the
+wallet settings, keys and runtime options are read; nothing connects).
+
+- **Where.** The wallet goes where `create(config)` opens it: rgb-lib-wasm's
+  IndexedDB snapshot `<dataDir>/<masterFingerprint>` (`dataDir` default
+  `:memory:`), and the SDK's state keyed by data directory, fingerprint and
+  network. The same code computes both for `create()` and the restore.
+- **Ownership.** The file is decrypted into a scratch location first and
+  checked against the config: master fingerprint (from the mnemonic or the
+  public keys), network, witness version and account keys. A mismatch is
+  `INVALID_PARAMS` and nothing is written. The scratch copy is always
+  deleted.
+- **Existing wallet.** If the profile already has this wallet saved, the
+  restore is `WALLET_INVALID_STATE` unless `overwrite: true`, which
+  replaces only this wallet's snapshot, in one IndexedDB transaction.
+  The saved wallet must also match the config. Use separate directories
+  for different networks or witness versions with the same fingerprint. The restore holds the
+  wallet's Web Lock: a wallet open in this or another tab is
+  `WALLET_STORAGE_IN_USE` (destroy it first).
+- **Errors.** A wrong password is `INVALID_PARAMS` ("Wrong backup
+  password"). A damaged file, or one made with `@utexo/rgb-lib-wasm`
+  1.0.0-beta.7 or older (which beta.8 cannot read), is `INVALID_PARAMS`
+  with a message that says so. Empty bytes or a missing password are
+  `INVALID_CONFIG`. Without IndexedDB (Node) it is
+  `UNSUPPORTED_CAPABILITY`. The password is never in an error.
+- **VSS.** A file is older than any later VSS backup, so a restored wallet
+  must not replace one. Its SDK VSS state is reset: an upload is due, no
+  server version is known (`knownVersion: null`), no error, and nothing
+  from a wallet that was in the profile before. rgb-lib-wasm's restored
+  wallet knows no server version either, so when the server has a copy
+  every upload, automatic or `backupToVss()`, fails with a VSS version
+  conflict and the server copy stays. `restoreFromVss({ overwrite: true })`
+  (before `unlock()`) takes the server state, after which uploads work.
+  When the server has no copy, the first upload creates one.
+- The instance method `wallet.restoreBackup()` rejects with
+  `UNSUPPORTED_CAPABILITY`; its message points here.

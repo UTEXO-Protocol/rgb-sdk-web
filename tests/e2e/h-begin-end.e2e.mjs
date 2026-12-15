@@ -13,6 +13,7 @@ import {
   bootWallet,
   fundAndCreateUtxos,
   scall,
+  scallError,
   settle,
   wcall,
   wcallError,
@@ -178,6 +179,14 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
       rejectListUrl: null,
     });
 
+    // Another asset, for the expectedAssetId check of validateConsignment().
+    const { assetId: otherAssetId } = await wcall(sender, 'issueAssetNia', {
+      ticker: 'E2EO',
+      name: 'E2E Other',
+      precision: 0,
+      amounts: [1],
+    });
+
     const unsignedInflation = await wcall(sender, 'beginEnd.inflateBegin', {
       assetId,
       inflationAmounts: [INFLATED],
@@ -252,8 +261,8 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
       expect(c.length).toBeGreaterThan(100);
     }
 
-    // Without a wallet: each side inspects the consignment and validates it
-    // from the witnesses it bundles. The terminal outputs hold the amount sent.
+    // Without a wallet: each side inspects the consignment; the offchain
+    // validation is unsupported. The terminal outputs hold the amount sent.
     for (const [page, c] of [
       [sender, sentConsignment],
       [receiver, receivedConsignment],
@@ -270,13 +279,99 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
         .flatMap((t) => t.outputs)
         .filter((o) => o.isTerminal && o.assignment.type === 'Fungible');
       expect(terminal.map((o) => o.assignment.amount)).toContain(SENT);
+      // rgb-lib-wasm 1.0.0-beta.8 removed the offchain validator.
+      const validation = await scallError(
+        page,
+        'validateConsignmentOffchain',
+        c,
+        { txid: sent.txid, network: 'regtest' }
+      );
+      expect(validation.code).toBe('UNSUPPORTED_CAPABILITY');
+
+      // validateConsignment() resolves the witness through the stand's
+      // Esplora: mined, with the same inspection as inspectConsignment().
+      const online = { network: 'regtest', indexerUrl: STAND.indexerUrl };
+      const valid = await scall(page, 'validateConsignment', c, {
+        ...online,
+        expectedAssetId: assetId,
+        inspect: 'terminals',
+      });
+      report('validateConsignment', valid);
+      expect(valid).toMatchObject({
+        valid: true,
+        isTransfer: true,
+        assetId,
+        assetSchema: 'Ifa',
+        warnings: [],
+      });
+      // The history has the inflation and the send, both mined.
+      const witness = (result, txid) =>
+        result.witnesses.find((w) => w.txid === txid);
+      expect(valid.witnesses.map((w) => w.txid).sort()).toEqual(
+        [inflated.txid, sent.txid].sort()
+      );
+      for (const w of valid.witnesses) {
+        expect(w).toMatchObject({
+          status: { type: 'mined' },
+          fromConsignment: false,
+        });
+        expect(w.status.height).toBeGreaterThan(100);
+        expect(w.status.timestamp).toBeGreaterThan(1_600_000_000);
+      }
+      expect(valid.inspection).toEqual(inspection);
+      // The witness taken from the consignment, and a depth check.
+      const offchain = await scall(page, 'validateConsignment', c, {
+        ...online,
+        txid: sent.txid.toUpperCase(),
+        minConfirmations: 1,
+      });
+      expect(witness(offchain, sent.txid)).toEqual({
+        txid: sent.txid,
+        status: { type: 'tentative' },
+        fromConsignment: true,
+      });
+      expect(witness(offchain, inflated.txid).status.type).toBe('mined');
+      expect(offchain.warnings).toContainEqual({
+        type: 'unsafeHistory',
+        txids: [sent.txid],
+      });
+      expect(typeof offchain.safeHeight).toBe('number');
+      // Not the asset or witness asked for: valid: false, not a rejection.
       expect(
-        await scall(page, 'validateConsignmentOffchain', c, {
-          txid: sent.txid,
-          network: 'regtest',
+        await scall(page, 'validateConsignment', c, {
+          ...online,
+          expectedAssetId: otherAssetId,
         })
-      ).toEqual({ valid: true, warnings: [] });
+      ).toMatchObject({ valid: false, error: 'asset_mismatch' });
+      expect(
+        await scall(page, 'validateConsignment', c, {
+          ...online,
+          txid: 'ab'.repeat(32),
+        })
+      ).toMatchObject({ valid: false, error: 'txid_not_found' });
     }
+    // Bytes that are no consignment reject; so does an indexer that does not
+    // answer.
+    expect(
+      (
+        await scallError(receiver, 'validateConsignment', 'AAAA', {
+          network: 'regtest',
+          indexerUrl: STAND.indexerUrl,
+        })
+      ).code
+    ).toBe('INVALID_PARAMS');
+    const down = await scallError(
+      receiver,
+      'validateConsignment',
+      receivedConsignment,
+      {
+        network: 'regtest',
+        indexerUrl: 'http://127.0.0.1:59999/regtest/api',
+      }
+    );
+    // rgb-lib reports it as InvalidIndexer, an argument error.
+    expect(down.code).toBe('INVALID_PARAMS');
+    expect(down.detail.message).toMatch(/^Invalid indexer/);
 
     const unsignedBtc = await wcall(sender, 'beginEnd.sendBtcBegin', {
       address: await wcall(receiver, 'getAddress'),

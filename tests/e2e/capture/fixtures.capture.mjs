@@ -1,6 +1,6 @@
 /**
  * Raw capture (ADR-0002 step 0). Two wallets run the main L1 flows against the
- * regtest stand while the harness records every WasmWallet result before
+ * regtest stand while the harness records every Wallet result before
  * RgbLibWeb decodes it. The records become tests/fixtures/rgb-lib-wasm-*.
  *
  * Run: npm run capture:fixtures (needs the stand, tests/e2e/README.md).
@@ -149,15 +149,18 @@ test('capture raw rgb-lib-wasm values', async ({ browser }) => {
     await scall(r, 'inspectConsignment', received, {
       bundleFilter: { witness: sent1.txid },
     });
-    await scall(r, 'validateConsignmentOffchain', received, {
-      txid: sent1.txid,
-      network: 'regtest',
-    });
-    await scall(r, 'validateConsignmentOffchain', received, {
-      txid: sent2.txid,
-      network: 'regtest',
-    });
     await scallError(r, 'inspectConsignment', 'AAAA', {});
+    await scall(r, 'validateConsignment', received, {
+      network: 'regtest',
+      indexerUrl: STAND.indexerUrl,
+    });
+    await scall(r, 'validateConsignment', received, {
+      network: 'regtest',
+      indexerUrl: STAND.indexerUrl,
+      minConfirmations: 1,
+      txid: sent1.txid,
+      inspect: 'terminals',
+    });
 
     await label(r, 'named witness invoice');
     const named = await wcall(r, 'witnessReceive', {

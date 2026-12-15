@@ -1,6 +1,6 @@
 /**
  * Golden cases (ADR-0002 step 0): every fixture sample goes into the fake
- * runtime as the result of its WasmWallet method; the matching public method
+ * runtime as the result of its Wallet method; the matching public method
  * runs on the built engine (a static one, such as `inspectConsignment`, runs
  * without a wallet). A case records the public result (or the error's
  * code, operation and message) and the runtime calls the method made, flush
@@ -17,7 +17,7 @@ import { copy } from '../fixtures/lib.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = path.resolve(
   here,
-  '../fixtures/rgb-lib-wasm-1.0.0-beta.7'
+  '../fixtures/rgb-lib-wasm-1.0.0-beta.8'
 );
 
 const ONLINE = {
@@ -49,7 +49,7 @@ const first = (mods, method) => mods[method]?.samples?.[0]?.value;
  */
 function plan(mods) {
   const blankInvoice = mods.invoiceData.samples.find(
-    (s) => s.value.assetId === undefined && s.value.assignment === 'Any'
+    (s) => s.value.assetId == null && s.value.assignment === 'Any'
   )?.value;
   return {
     getAddress: { call: (e) => e.getAddress() },
@@ -104,11 +104,11 @@ function plan(mods) {
       static: (runtime) =>
         RgbLibWeb.inspectConsignment(CONSIGNMENT, { runtime }),
     },
-    validateConsignmentOffchain: {
+    validateConsignment: {
       static: (runtime) =>
-        RgbLibWeb.validateConsignmentOffchain(CONSIGNMENT, {
-          txid: 'ab'.repeat(32),
+        RgbLibWeb.validateConsignment(CONSIGNMENT, {
           network: 'regtest',
+          indexerUrl: ONLINE.indexerUrl,
           runtime,
         }),
     },
@@ -140,8 +140,13 @@ function plan(mods) {
   };
 }
 
-/** Methods whose results only feed another method's case. */
+/**
+ * Methods without a case of their own: their results only feed another
+ * method's case, or are raw consignment bytes (`getConsignment`, read only
+ * to feed `inspectConsignment`).
+ */
 export const INPUT_ONLY = new Set([
+  'getConsignment',
   'createUtxosBegin',
   'sendBtcBegin',
   'inflateBegin',

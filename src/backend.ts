@@ -56,7 +56,6 @@ import type {
   SendAssetEndRequestModel,
   SendBtcBeginRequestModel,
   SendBtcEndRequestModel,
-  VssBackupInfo,
   WalletIdentity,
 } from '@utexo/rgb-sdk-core';
 import {
@@ -66,6 +65,12 @@ import {
   splitWalletParams,
   validateWalletParams,
 } from './config.js';
+import { EMPTY_VSS_STATE, openVssStateStore } from './vss-state.js';
+import type {
+  RgbLibWebVssBackupInfo,
+  VssState,
+  VssStateStore,
+} from './vss-state.js';
 import type {
   ResolvedRgbLibWebConfig,
   RgbLibWebOptions,
@@ -81,11 +86,14 @@ import {
 } from './errors.js';
 import { readMnemonic, resolveKeys } from './keys.js';
 import type { ResolvedKeys, RgbLibWebKeys } from './keys.js';
+import { restoreFromFile } from './file-restore.js';
+import type { PreparedFileRestore } from './file-restore.js';
 import * as ops from './operations.js';
 import { skipSyncOf, syncs } from './operations.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
-import { WasmSession } from './runtime/session.js';
+import { WasmSession, walletProfile } from './runtime/session.js';
+import type { SessionOptions } from './runtime/session.js';
 
 /**
  * Options of the calls the runtime can stop. Only this engine has them: on
@@ -216,22 +224,22 @@ export class RgbLibWebBackend {
   private readonly vss: VssSetting;
   /** VSS is configured on the open wallet (set by init()). */
   private vssOn = false;
+  /** The `vssTargetId` of the wallet's own VSS identity, while VSS is on. */
+  private vssTarget?: string;
+  /** Where `vssState` is kept (IndexedDB, next to the wallet). */
+  private vssStore?: VssStateStore;
+  /** The SDK's VSS state of this wallet (`vss-state.ts`), loaded on init(). */
+  private vssState: VssState = EMPTY_VSS_STATE;
   /** An automatic upload is queued and has not started yet. */
   private backupWaiting = false;
   /**
-   * Automatic uploads are held: the server has a backup this wallet did not
-   * restore (the first connection of an empty wallet found one, or the
-   * pre-beta.18 store has a newer one), and an upload would replace it.
-   * Cleared by `restoreFromVss()` or an explicit `backupToVss()`.
+   * Automatic uploads are held: the first connection of an empty wallet
+   * found a server backup it did not restore, and an upload would replace
+   * it. Cleared by `restoreFromVss()` or an explicit `backupToVss()`.
    */
   private backupHeld = false;
   /** The unrestored-backup check ran or is queued (once per session). */
   private cloudChecked = false;
-  /**
-   * The move to the wallet's own store (from the pre-beta.18 one) was checked
-   * this session, or needs no check: before it, no automatic upload runs.
-   */
-  private moveChecked = false;
 
   constructor(
     params: RgbLibWebParams,
@@ -243,8 +251,8 @@ export class RgbLibWebBackend {
     if (
       runtime !== undefined &&
       (!runtime ||
-        typeof runtime.WasmWallet?.create !== 'function' ||
-        typeof runtime.WasmInvoice !== 'function' ||
+        typeof runtime.Wallet?.create !== 'function' ||
+        typeof runtime.Invoice !== 'function' ||
         typeof runtime.restoreKeys !== 'function')
     ) {
       throw new RgbLibWebError(
@@ -426,24 +434,7 @@ export class RgbLibWebBackend {
         this.backupWaiting = false;
         const s = this.session;
         if (!s || this.backupHeld) return;
-        // Before the first upload of the session, connected or not: an
-        // offline mutation uploads too.
-        if (!this.moveChecked) {
-          try {
-            await this.checkMove(s);
-          } catch (error) {
-            // Skipped, not held: the next upload checks again.
-            const e = toBackendError(error, 'vssBackup');
-            logger.warn(
-              'RgbLibWeb: could not check the VSS store used before 1.0.0-beta.18; this automatic backup is skipped, the next one checks again',
-              { code: e.code, message: e.message }
-            );
-            return;
-          }
-          this.moveChecked = true;
-          if (this.backupHeld) return;
-        }
-        await ops.autoBackup.execute(s);
+        await this.upload(s, false);
       })
       .catch((error: unknown) => {
         const e = toBackendError(error, 'vssBackup');
@@ -616,6 +607,17 @@ export class RgbLibWebBackend {
     return this.publicly('init', this.track(this.open()));
   }
 
+  /** The wallet's settings with their defaults: what `init()` opens. */
+  private sessionOptions(): SessionOptions {
+    return {
+      network: this.params.network,
+      dataDir: this.params.dataDir ?? ':memory:',
+      witnessVersion: this.params.witnessVersion ?? 'taproot',
+      maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
+      allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
+    };
+  }
+
   private open(): Promise<void> {
     if (this.opening) return this.opening;
     if (this.session) return Promise.resolve();
@@ -630,25 +632,21 @@ export class RgbLibWebBackend {
         }
         const session = await WasmSession.open(
           runtime,
-          {
-            network: this.params.network,
-            dataDir: this.params.dataDir ?? ':memory:',
-            witnessVersion: this.params.witnessVersion ?? 'taproot',
-            maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
-            allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
-          },
+          this.sessionOptions(),
           mnemonic,
           this.keys.publicKeys
         );
         try {
           // No upload here: a restore (ADR-0003 B2) may still run before the
           // wallet connects, and an upload now would replace the cloud copy.
-          this.vssOn = ops.configureVss(
+          this.vssTarget = ops.configureVss(
             session,
             this.vss,
             mnemonic,
             this.vssProfile()
           );
+          this.vssOn = this.vssTarget !== undefined;
+          if (this.vssOn) await this.loadVssState(session);
         } catch (error) {
           await session.close().catch(() => undefined);
           throw error;
@@ -1195,19 +1193,99 @@ export class RgbLibWebBackend {
   /** Uploads now and returns the server version. No indexer connection needed. */
   backupToVss(): Promise<number> {
     return this.runVss('backupToVss', 'VSS backup', async (s) => {
-      const version = await ops.backupToVss.execute(s);
+      const version = (await this.upload(s, true))!;
       // An explicit upload replaces the cloud copy on purpose.
       this.backupHeld = false;
-      this.moveChecked = true;
       return version;
     });
   }
 
-  /** What the VSS server holds for this wallet. No indexer connection needed. */
-  getVssBackupInfo(): Promise<VssBackupInfo> {
-    return this.runVss('getVssBackupInfo', 'VSS backup info', (s) =>
-      ops.vssBackupInfo.execute(s)
-    );
+  /**
+   * What the VSS server holds for this wallet, and whether an upload is due
+   * (see `RgbLibWebVssBackupInfo`). rgb-lib-wasm reads the whole backup for
+   * it. No indexer connection needed.
+   */
+  getVssBackupInfo(): Promise<RgbLibWebVssBackupInfo> {
+    return this.runVss('getVssBackupInfo', 'VSS backup info', async (s) => {
+      const info = await ops.vssBackupInfo.execute(s);
+      const state = this.vssState;
+      const serverVersion = info.serverVersion ?? null;
+      const knownVersion = state.versions[this.vssTarget!] ?? null;
+      return {
+        backupExists: info.backupExists,
+        serverVersion,
+        knownVersion,
+        backupRequired:
+          info.backupRequired ||
+          state.pending ||
+          !info.backupExists ||
+          serverVersion !== knownVersion,
+        lastBackupError: state.lastError ?? info.lastBackupError ?? null,
+      };
+    });
+  }
+
+  // ── the SDK's VSS state (vss-state.ts) ───────────────────────────────────
+
+  /** Inside the open task. A state that cannot be read counts as due. */
+  private async loadVssState(s: WasmSession): Promise<void> {
+    // Next to the wallet snapshot: data directory, fingerprint, network.
+    this.vssStore = openVssStateStore(s.stateKey);
+    try {
+      this.vssState = await this.vssStore.load();
+    } catch (error) {
+      this.vssState = { ...EMPTY_VSS_STATE, pending: true };
+      logger.warn(
+        'RgbLibWeb: could not read the VSS state; a VSS backup counts as due',
+        { message: error instanceof Error ? error.message : String(error) }
+      );
+    }
+  }
+
+  /** Changes the state in memory, then stores it; a failed save is logged. */
+  private async updateVssState(
+    change: (state: VssState) => VssState
+  ): Promise<void> {
+    this.vssState = change(this.vssState);
+    try {
+      await this.vssStore?.save(this.vssState);
+    } catch (error) {
+      logger.warn('RgbLibWeb: could not save the VSS state', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Uploads to the wallet's own identity: always when `force` or when an
+   * upload is marked due (a file backup cleared rgb-lib's flag), else only
+   * when rgb-lib says the wallet changed (`ensureInitialBackup`). Records the
+   * version, clears the due mark unless a newer one came while it ran, and
+   * keeps the error of a failed upload. The new version, or null when
+   * nothing was uploaded.
+   */
+  private async upload(s: WasmSession, force: boolean): Promise<number | null> {
+    const target = this.vssTarget!;
+    const { revision, pending } = this.vssState;
+    let version: number | null;
+    try {
+      version =
+        force || pending
+          ? await ops.backupToVss.execute(s)
+          : await ops.autoBackup.execute(s);
+    } catch (error) {
+      const message = toBackendError(error, 'vssBackup').message;
+      await this.updateVssState((state) => ({ ...state, lastError: message }));
+      throw error;
+    }
+    if (version === null) return null;
+    await this.updateVssState((state) => ({
+      ...state,
+      pending: state.revision !== revision && state.pending,
+      lastError: null,
+      versions: { ...state.versions, [target]: version },
+    }));
+    return version;
   }
 
   /** VSS off, or watch-only without `vss`: INVALID_CONFIG, else queued. */
@@ -1253,14 +1331,18 @@ export class RgbLibWebBackend {
       // In the task: a connect queued ahead of this one (unlock() called
       // first, without awaiting) has finished by now and counts too.
       if (this.online) throw this.restoreTooLate('restoreFromVss');
-      await ops.restoreFromVss.execute(
-        s,
-        prepared,
-        this.legacyVss(s, 'restoreFromVss')
-      );
+      const restored = await ops.restoreFromVss.execute(s, prepared);
+      // The local state is the server copy now: nothing is due. A version
+      // that could not be read is unknown, not the old one.
+      const target = this.vssTarget!;
+      await this.updateVssState((state) => {
+        const { [target]: _old, ...versions }: Record<string, number> =
+          state.versions;
+        if (restored.version !== null) versions[target] = restored.version;
+        return { ...state, pending: false, lastError: null, versions };
+      });
       // The local state is now the server copy: nothing to protect.
       this.cloudChecked = true;
-      this.moveChecked = true;
       this.backupHeld = false;
     });
   }
@@ -1270,28 +1352,6 @@ export class RgbLibWebBackend {
       network: this.params.network,
       witnessVersion: this.params.witnessVersion ?? 'taproot',
     };
-  }
-
-  /**
-   * Reads on the pre-beta.18 store of a derived identity (`wallet_<fp>`), for
-   * the backups made before each network and witness version got its own.
-   * The mnemonic is read again for the key, which is not kept.
-   */
-  private legacyVss(
-    s: WasmSession,
-    operation: string
-  ): ops.LegacyVss | undefined {
-    const setting = this.vss;
-    const read = this.keys.readMnemonic;
-    if (setting.kind !== 'derived' || !read) return undefined;
-    return async (task) =>
-      ops.withLegacyVssStore(
-        s,
-        setting.serverUrl,
-        await readMnemonic(read, operation),
-        this.vssProfile(),
-        task
-      );
   }
 
   private restoreTooLate(operation: string): RgbLibWebError {
@@ -1325,9 +1385,17 @@ export class RgbLibWebBackend {
 
   exportBackup(params: { password: string }): Promise<Uint8Array> {
     const prepared = ops.exportBackup.prepare(params);
-    return this.run('exportBackup', false, (s) =>
-      ops.exportBackup.execute(s, prepared)
-    );
+    return this.run('exportBackup', false, async (s) => {
+      // rgb-lib's backup() clears the flag that says a VSS upload is due:
+      // mark it first, as a new revision, so the next upload still runs.
+      if (this.vssOn && ops.backupChanged(s))
+        await this.updateVssState((state) => ({
+          ...state,
+          pending: true,
+          revision: state.revision + 1,
+        }));
+      return ops.exportBackup.execute(s, prepared);
+    });
   }
 
   /**
@@ -1349,15 +1417,44 @@ export class RgbLibWebBackend {
     });
   }
 
+  /**
+   * `RgbLibWeb.restoreBackup()`, on an engine that is never opened: restores
+   * the file where `init()` would open this config (`file-restore.ts`).
+   */
+  async restoreFile(prepared: PreparedFileRestore): Promise<void> {
+    let mnemonic: string | null = null;
+    try {
+      const runtime =
+        this.runtime ??
+        (await loadRgbLibWasm(this.params.wasmUrl, 'restoreBackup'));
+      if (this.keys.readMnemonic)
+        mnemonic = await readMnemonic(this.keys.readMnemonic, 'restoreBackup');
+      const profile = walletProfile(
+        runtime,
+        this.sessionOptions(),
+        mnemonic,
+        this.keys.publicKeys
+      );
+      mnemonic = null;
+      await restoreFromFile(runtime, profile, prepared);
+    } catch (error) {
+      throw toPublicError(
+        toBackendError(error, 'restoreBackup'),
+        'restoreBackup'
+      );
+    } finally {
+      mnemonic = null;
+    }
+  }
+
   private cloudCheckDue(): boolean {
     return this.vssOn && !this.cloudChecked;
   }
 
   /**
    * Once, after the first connection of a wallet that was empty before it
-   * (checked by the caller) and was not restored: if the server has a backup,
-   * in the wallet's store or in the pre-beta.18 one, it belongs to this
-   * mnemonic from another device. Warn, and hold automatic uploads so the
+   * (checked by the caller) and was not restored: if the server has a backup
+   * for its identity, it belongs to this mnemonic from another device. Warn, and hold automatic uploads so the
    * first mutation does not replace it. A failed check is logged and holds
    * nothing.
    */
@@ -1368,17 +1465,7 @@ export class RgbLibWebBackend {
       .run(async () => {
         const s = this.session;
         if (!s) return;
-        let exists = (await ops.vssBackupInfo.execute(s)).backupExists;
-        const legacy = exists ? undefined : this.legacyVss(s, 'vssBackupInfo');
-        if (legacy)
-          exists = await legacy(
-            async () => (await ops.vssBackupInfo.execute(s)).backupExists
-          );
-        // Both stores looked at: no backup to move over.
-        if (!exists) {
-          this.moveChecked = true;
-          return;
-        }
+        if (!(await ops.vssBackupInfo.execute(s)).backupExists) return;
         this.backupHeld = true;
         logger.warn(
           'RgbLibWeb: a VSS backup exists for this wallet but was not restored; automatic backups are held. Restore it (destroy, create again, restoreFromVss() before unlock()) or call backupToVss() to replace it with this wallet'
@@ -1392,44 +1479,6 @@ export class RgbLibWebBackend {
         });
       });
     this.track(check);
-  }
-
-  /**
-   * Before the first automatic upload of a session, online or offline: a
-   * derived identity whose own store is still empty, while the pre-beta.18
-   * store has a backup, uploads there first. That write needs the version
-   * this wallet saw last, so it passes only when the backup there is its
-   * own; then the move to the new store is safe, and the wallet uploads
-   * there at once (the automatic upload would see nothing changed since the
-   * write to the old store). A version conflict means
-   * another device wrote a newer one (or this wallet never saw it): warn and
-   * hold. On a failure the caller skips the upload and checks again next time.
-   */
-  private async checkMove(s: WasmSession): Promise<void> {
-    const legacy = this.legacyVss(s, 'vssBackup');
-    if (!legacy) return;
-    if ((await ops.vssBackupInfo.execute(s)).backupExists) return;
-    const outcome = await legacy(async () => {
-      if (!(await ops.vssBackupInfo.execute(s)).backupExists) return 'none';
-      try {
-        await ops.backupToVss.execute(s);
-        return 'own';
-      } catch (error) {
-        if (ops.isVssVersionConflict(error)) return 'newer';
-        throw error;
-      }
-    });
-    if (outcome === 'none') return;
-    if (outcome === 'own') {
-      // That write cleared the wallet's changed flag, so the automatic
-      // upload would skip the new store: upload there now.
-      await ops.backupToVss.execute(s);
-      return;
-    }
-    this.backupHeld = true;
-    logger.warn(
-      'RgbLibWeb: the VSS store used before 1.0.0-beta.18 has a newer backup of this wallet from another device; automatic backups are held. Restore it (destroy, create again, restoreFromVss({ overwrite: true }) before unlock()) or call backupToVss() to replace it with this wallet'
-    );
   }
 
   /** Read inside a queued task of an online operation: the connection is set. */

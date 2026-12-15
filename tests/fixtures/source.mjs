@@ -2,8 +2,9 @@
  * Lossless text form of rgb-lib-wasm values, for fixtures (ADR-0002 step 0).
  *
  * serde-wasm-bindgen builds plain objects, arrays, `Map`s (for `HashMap`
- * keys that are not strings), `bigint` (u64, i64) and `undefined` (an absent
- * Option in some types). JSON loses three of these, so fixtures are ES
+ * keys that are not strings), `bigint` (u64, i64), `Uint8Array` (bytes),
+ * `undefined` (an absent Option in some types) and, for rgb-lib errors
+ * inside results, JS `Error`s with their variant fields. JSON loses three of these, so fixtures are ES
  * modules: `toSource(value)` is a JS expression that evaluates back to an
  * equal value, keys with `undefined` included.
  *
@@ -45,6 +46,21 @@ export function toSource(value, indent = '') {
     );
     return `new Map([\n${entries.join('\n')}\n${indent}])`;
   }
+  if (value instanceof Uint8Array) {
+    return `Uint8Array.from(${JSON.stringify(Array.from(value))})`;
+  }
+  if (value instanceof Error) {
+    // An rgb-lib error (rgb-lib-wasm 1.0.0-beta.8): a JS Error whose variant
+    // fields are enumerable own properties.
+    const keys = Object.keys(value);
+    const fields = keys.map(
+      (k) => `${next}${keySource(k)}: ${toSource(value[k], next)},`
+    );
+    const message = JSON.stringify(String(value.message));
+    return keys.length === 0
+      ? `new Error(${message})`
+      : `Object.assign(new Error(${message}), {\n${fields.join('\n')}\n${indent}})`;
+  }
   if (typeof value === 'object') {
     // serde-wasm-bindgen builds Object.prototype objects; a null prototype
     // would read back as a different value.
@@ -80,6 +96,8 @@ export function kindOf(value) {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   if (value instanceof Map) return 'map';
+  if (value instanceof Uint8Array) return 'bytes';
+  if (value instanceof Error) return 'error';
   return typeof value;
 }
 
@@ -101,7 +119,10 @@ export function describeTypes(value, path = '$', out = {}) {
       describeTypes(v, `${path}{${i}}`, out);
       i += 1;
     }
+  } else if (value instanceof Uint8Array) {
+    // Bytes are one value.
   } else if (value !== null && typeof value === 'object') {
+    if (value instanceof Error) out[`${path}.message`] = 'string';
     for (const k of Object.keys(value)) {
       const step =
         IDENTIFIER.test(k) && k !== '__proto__'

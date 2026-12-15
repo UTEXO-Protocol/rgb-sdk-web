@@ -8,21 +8,17 @@
  *                rgb-lightning-node-8777d71-vss-server-1
  */
 import { test, expect } from '@playwright/test';
-import {
-  deriveVssSigningKeyFromMnemonic,
-  generateKeys,
-  getBackupStoreId,
-} from '@utexo/rgb-sdk-core';
 import { report } from '@utexo/rgb-sdk-core/conformance';
 import {
   RESTORE_UTXOS,
   checkAfterRestore,
   prepareRestoreCheck,
 } from './after-restore.mjs';
-import { STAND } from './stand.mjs';
 import {
   bootWallet,
   fundAndCreateUtxos,
+  openHarness,
+  scall,
   wcall,
   wcallError,
   wirePageLogging,
@@ -135,6 +131,73 @@ test('G: a wallet backed up to VSS restores into an empty profile, and it works'
   }
 });
 
+test('G: a wallet restored from a file does not replace a newer VSS backup', async ({
+  browser,
+}) => {
+  test.setTimeout(600_000);
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  try {
+    const a = await ctxA.newPage();
+    wirePageLogging(a);
+    const source = await backedUpWallet(a, 'E2EF');
+    const file = await wcall(a, 'exportBackup', { password: 'e2e-pw' });
+    // After the file: a second asset, in a newer server version.
+    const { assetId: newer } = await wcall(a, 'issueAssetNia', {
+      ticker: 'E2EN',
+      name: 'E2E Newer',
+      precision: 0,
+      amounts: [9],
+    });
+    const latest = await wcall(a, 'backupToVss');
+    expect(latest).toBeGreaterThan(source.version);
+    await wcall(a, 'destroy');
+
+    const b = await ctxB.newPage();
+    wirePageLogging(b);
+    await openHarness(b);
+    const config = {
+      network: 'regtest',
+      mnemonic: source.mnemonic,
+      dataDir: source.dataDir,
+      vssUrl: VSS_URL,
+    };
+    await scall(
+      b,
+      'restoreBackup',
+      { bytes: file, password: 'e2e-pw' },
+      config
+    );
+    await bootWallet(b, { ...config, unlock: false });
+    expect((await wcall(b, 'listAssets')).nia.map((x) => x.assetId)).toEqual([
+      source.assetId,
+    ]);
+    const info = await wcall(b, 'getVssBackupInfo');
+    report('VSS info after a file restore', info);
+    expect(info).toMatchObject({
+      backupExists: true,
+      serverVersion: latest,
+      knownVersion: null,
+      backupRequired: true,
+    });
+    // The file's older state cannot replace the server copy, even explicitly.
+    const conflict = await wcallError(b, 'backupToVss');
+    report('backupToVss after a file restore', conflict.detail);
+    expect((await wcall(b, 'getVssBackupInfo')).serverVersion).toBe(latest);
+    expect(conflict.message).toMatch(/conflict/i);
+    // restoreFromVss() takes the newer server state; uploads work again.
+    await wcall(b, 'restoreFromVss', { overwrite: true });
+    expect(
+      (await wcall(b, 'listAssets')).nia.map((x) => x.assetId).sort()
+    ).toEqual([source.assetId, newer].sort());
+    expect(await wcall(b, 'backupToVss')).toBeGreaterThan(latest);
+    await wcall(b, 'destroy');
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+  }
+});
+
 test('G: a new device that skips the restore does not overwrite the server copy', async ({
   browser,
 }) => {
@@ -178,176 +241,5 @@ test('G: a new device that skips the restore does not overwrite the server copy'
     await ctxA.close();
     await ctxB.close();
     await ctxC.close();
-  }
-});
-
-test('G: a backup in the pre-beta.18 store restores, and new uploads go to the own store', async ({
-  browser,
-}) => {
-  const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
-  try {
-    // Device A writes where derived identities wrote before beta.18.
-    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
-    const a = await ctxA.newPage();
-    wirePageLogging(a);
-    await bootWallet(a, {
-      mnemonic,
-      vss: {
-        serverUrl: VSS_URL,
-        storeId: getBackupStoreId(masterFingerprint),
-        signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
-      },
-    });
-    await fundAndCreateUtxos(a, 2);
-    const { assetId } = await wcall(a, 'issueAssetNia', {
-      ticker: 'E2EL',
-      name: 'E2E Legacy',
-      precision: 0,
-      amounts: [21],
-    });
-    await wcall(a, 'backupToVss');
-    await wcall(a, 'destroy');
-
-    // Device B: derived identity; its own store is empty.
-    const b = await ctxB.newPage();
-    wirePageLogging(b);
-    await bootWallet(b, { mnemonic, vssUrl: VSS_URL, unlock: false });
-    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(false);
-    await wcall(b, 'restoreFromVss');
-    const restored = await wcall(b, 'listAssets');
-    expect(restored.nia.map((x) => x.assetId)).toEqual([assetId]);
-    // Still pointed at its own store: it is empty until the first upload.
-    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(false);
-    const version = await wcall(b, 'backupToVss');
-    expect(version).toBeGreaterThan(0);
-    expect((await wcall(b, 'getVssBackupInfo')).backupExists).toBe(true);
-    report('legacy VSS store', { restored: assetId, newStoreVersion: version });
-    await wcall(b, 'destroy');
-  } finally {
-    await ctxA.close();
-    await ctxB.close();
-  }
-});
-
-test('G: an older device does not move its state over a newer backup in the pre-beta.18 store', async ({
-  browser,
-}) => {
-  test.setTimeout(300_000);
-  const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext()));
-  try {
-    const [a, b, c] = await Promise.all(contexts.map((x) => x.newPage()));
-    for (const p of [a, b, c]) wirePageLogging(p);
-    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
-    const legacy = {
-      serverUrl: VSS_URL,
-      storeId: getBackupStoreId(masterFingerprint),
-      signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
-    };
-
-    // A, before beta.18: its state in the old store.
-    const { dataDir } = await bootWallet(a, { mnemonic, vss: legacy });
-    await fundAndCreateUtxos(a, 3);
-    const first = await wcall(a, 'issueAssetNia', {
-      ticker: 'E2EO',
-      name: 'E2E Old',
-      precision: 0,
-      amounts: [5],
-    });
-    await wcall(a, 'backupToVss');
-    await wcall(a, 'destroy');
-
-    // B restores it, issues another asset and backs up: a newer version.
-    await bootWallet(b, { mnemonic, vss: legacy, unlock: false });
-    await wcall(b, 'restoreFromVss');
-    await wcall(b, 'unlock', {
-      indexerUrl: STAND.indexerUrl,
-      proxyEndpoint: STAND.proxyEndpoint,
-    });
-    const second = await wcall(b, 'issueAssetNia', {
-      ticker: 'E2EN',
-      name: 'E2E New',
-      precision: 0,
-      amounts: [6],
-    });
-    await wcall(b, 'backupToVss');
-    await wcall(b, 'destroy');
-
-    // A updates (derived identity, own store) and makes a change: held.
-    const warnings = [];
-    a.on('console', (m) => {
-      if (m.type() === 'warning') warnings.push(m.text());
-    });
-    await bootWallet(a, { mnemonic, dataDir, vssUrl: VSS_URL });
-    await wcall(a, 'refreshWallet');
-    expect((await wcall(a, 'getVssBackupInfo')).backupExists).toBe(false);
-    await wcall(a, 'destroy');
-    expect(warnings.some((w) => w.includes('newer backup'))).toBe(true);
-
-    // A new device restores B's state, both assets.
-    await bootWallet(c, { mnemonic, vssUrl: VSS_URL, unlock: false });
-    await wcall(c, 'restoreFromVss');
-    const assets = (await wcall(c, 'listAssets')).nia.map((x) => x.assetId);
-    expect(assets.sort()).toEqual([first.assetId, second.assetId].sort());
-    await wcall(c, 'destroy');
-  } finally {
-    await Promise.all(contexts.map((x) => x.close()));
-  }
-});
-
-test('G: a wallet whose pre-beta.18 backup is its own moves to its own store, also offline', async ({
-  browser,
-}) => {
-  test.setTimeout(300_000);
-  const contexts = await Promise.all([0, 1].map(() => browser.newContext()));
-  try {
-    const [a, c] = await Promise.all(contexts.map((x) => x.newPage()));
-    for (const p of [a, c]) wirePageLogging(p);
-    const { mnemonic, masterFingerprint } = await generateKeys('regtest');
-
-    // Before beta.18: A backs up to the old store.
-    const { dataDir } = await bootWallet(a, {
-      mnemonic,
-      vss: {
-        serverUrl: VSS_URL,
-        storeId: getBackupStoreId(masterFingerprint),
-        signingKey: deriveVssSigningKeyFromMnemonic(mnemonic),
-      },
-    });
-    await fundAndCreateUtxos(a, 3);
-    const first = await wcall(a, 'issueAssetNia', {
-      ticker: 'E2EM',
-      name: 'E2E Move 1',
-      precision: 0,
-      amounts: [3],
-    });
-    await wcall(a, 'backupToVss');
-    await wcall(a, 'destroy');
-
-    // A updates and issues offline, without unlock(): the move check and
-    // the upload to its own store run before destroy() resolves.
-    await bootWallet(a, { mnemonic, dataDir, vssUrl: VSS_URL, unlock: false });
-    expect((await wcall(a, 'getVssBackupInfo')).backupExists).toBe(false);
-    const second = await wcall(a, 'issueAssetNia', {
-      ticker: 'E2EN',
-      name: 'E2E Move 2',
-      precision: 0,
-      amounts: [4],
-    });
-    await wcall(a, 'destroy');
-    await bootWallet(a, { mnemonic, dataDir, vssUrl: VSS_URL, unlock: false });
-    const info = await wcall(a, 'getVssBackupInfo');
-    report('moved VSS store', info);
-    expect(info.backupExists).toBe(true);
-    await wcall(a, 'destroy');
-
-    // A new device restores from the own store: both assets.
-    await bootWallet(c, { mnemonic, vssUrl: VSS_URL, unlock: false });
-    await wcall(c, 'restoreFromVss');
-    const assets = (await wcall(c, 'listAssets')).nia.map((x) => x.assetId);
-    expect(assets.sort()).toEqual([first.assetId, second.assetId].sort());
-    await wcall(c, 'destroy');
-  } finally {
-    await Promise.all(contexts.map((x) => x.close()));
   }
 });

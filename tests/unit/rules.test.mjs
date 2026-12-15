@@ -128,14 +128,14 @@ describe('receive assignment rules', () => {
     clock(t);
     const a = await ready();
     await a.engine.blindReceive({ assetId: ASSET_ID, amount: 1 });
-    assert.equal(argsOf(a.runtime, 'blindReceive')[3], BigInt(NOW + 86400));
+    assert.equal(argsOf(a.runtime, 'blindReceive')[4], BigInt(NOW + 86400));
     const b = await ready();
     await b.engine.witnessReceive({
       assetId: ASSET_ID,
       amount: 1,
       durationSeconds: 60,
     });
-    assert.equal(argsOf(b.runtime, 'witnessReceive')[3], BigInt(NOW + 60));
+    assert.equal(argsOf(b.runtime, 'witnessReceive')[4], BigInt(NOW + 60));
   });
 
   it('passes the full wire arguments', async (t) => {
@@ -149,9 +149,11 @@ describe('receive assignment rules', () => {
     assert.deepEqual(argsOf(runtime, 'blindReceive').slice(1), [
       ASSET_ID,
       { Fungible: 5n },
+      'Whatever',
       BigInt(NOW + 86400),
       [ONLINE.proxyEndpoint],
       2,
+      null,
       null,
     ]);
   });
@@ -175,7 +177,7 @@ describe('onchainSend invoice rules', () => {
         [ASSET_ID]: [
           {
             recipientId: 'utxob:recipient',
-            witnessData: { amountSat: '1000', blinding: '7' },
+            witnessData: { amountSat: 1000n, blinding: 7n },
             assignment: { Fungible: 10n },
             transportEndpoints: ['rpc://proxy'],
             publicKey: 'pk',

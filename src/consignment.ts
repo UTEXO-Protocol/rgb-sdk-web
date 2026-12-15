@@ -1,15 +1,19 @@
 /**
- * Consignments without a wallet: `RgbLibWeb.inspectConsignment()` and
- * `RgbLibWeb.validateConsignmentOffchain()`, over the rgb-lib-wasm functions
- * of the same names. Neither opens a wallet, needs keys or touches the
- * network; both load the WASM runtime once per page, as `init()` does.
+ * Consignments without a wallet: `RgbLibWeb.inspectConsignment()`,
+ * `RgbLibWeb.validateConsignment()` and `RgbLibWeb.validateConsignmentOffchain()`.
+ * None opens a wallet or needs keys. The inspection needs no network; the
+ * validation resolves the witnesses through an Esplora indexer (and BFA mints
+ * through EVM RPC). The WASM runtime loads once per page, as `init()` does.
+ * The offchain validation is gone with rgb-lib-wasm 1.0.0-beta.8 and only
+ * checks its arguments.
  *
  * Called by: `rgb-lib-web.ts`. Depends on: `runtime/load.ts`,
- * `runtime/codec.ts`, `runtime/session.ts` (network names), `errors.ts`.
+ * `runtime/codec.ts`, `runtime/session.ts` (network names), `config.ts`,
+ * `errors.ts`.
  */
 import type { Network, WalletAssignment } from '@utexo/rgb-sdk-core';
-import { NETWORKS } from './config.js';
-import { RgbLibWebError, toPublicError } from './errors.js';
+import { NETWORKS, evmRpcUrl, resolveIndexer } from './config.js';
+import { RgbLibWebError, toPublicError, unsupported } from './errors.js';
 import {
   decodeConsignmentInspection,
   decodeConsignmentValidation,
@@ -60,6 +64,112 @@ export interface ValidateConsignmentOffchainParams {
   /** The network the consignment is for. */
   network: Network;
 }
+
+export interface ValidateConsignmentParams {
+  /** The network the consignment is for. */
+  network: Network;
+  /**
+   * Esplora server that resolves the witnesses. Default: the network's
+   * Esplora server, as for the wallet. Required (INVALID_CONFIG without it)
+   * on regtest and signet_custom, and on signet and mainnet, whose defaults
+   * are Electrum servers the browser cannot use.
+   */
+  indexerUrl?: string;
+  /**
+   * EVM JSON-RPC endpoints, keyed by EVM chain ID (decimal), for the mints of
+   * a BFA consignment.
+   */
+  evmRpcUrls?: Readonly<Record<string, string>>;
+  /**
+   * With a value, a witness mined fewer than `minConfirmations` blocks deep
+   * (or not mined) gives an `unsafeHistory` warning and `safeHeight` is set.
+   * Default: no such check. An integer from 0 to 255.
+   */
+  minConfirmations?: number;
+  /**
+   * The witness transaction of the transfer when it may not be broadcast
+   * yet: it is taken from the consignment, without a chain check
+   * (`fromConsignment: true`).
+   */
+  txid?: string;
+  /** The asset the consignment must be for; another is `asset_mismatch`. */
+  expectedAssetId?: string;
+  /** Inspect the validated consignment too; the result has `inspection`. */
+  inspect?: ConsignmentBundleFilter;
+  /** Stops the call: it rejects with `ABORTED`. */
+  signal?: AbortSignal;
+}
+
+/** How a witness of a validated consignment stands on chain. */
+export type ConsignmentWitnessStatus =
+  | {
+      type: 'mined';
+      height: number;
+      /** Unix seconds. */
+      timestamp: number;
+      /** Hash of the block the SPV proof proves the witness in, when known. */
+      blockHash?: string;
+    }
+  /** Not mined (in the mempool, or the `txid` taken from the consignment). */
+  | { type: 'tentative' }
+  | { type: 'ignored' }
+  | { type: 'archived' };
+
+export interface ConsignmentValidatedWitness {
+  txid: string;
+  status: ConsignmentWitnessStatus;
+  /** The `txid` witness, taken from the consignment without a chain check. */
+  fromConsignment: boolean;
+}
+
+export type ConsignmentValidationWarning =
+  /** Witnesses unmined or mined above `safeHeight`. */
+  | { type: 'unsafeHistory'; txids: string[] }
+  | { type: 'invalidSpvProof'; bundleId: string; txid: string }
+  | { type: 'other'; details: string };
+
+/** rgb-lib's `ConsignmentValidation`: the consignment is valid. */
+export interface ValidatedConsignment {
+  valid: true;
+  consignmentId: string;
+  /** `false` for a contract consignment. */
+  isTransfer: boolean;
+  assetId: string;
+  assetSchema: 'Nia' | 'Ifa' | 'Bfa';
+  /** With `minConfirmations`: the highest block a witness is safe in. */
+  safeHeight?: number;
+  /** The witness transactions, by txid. */
+  witnesses: ConsignmentValidatedWitness[];
+  warnings: ConsignmentValidationWarning[];
+  /** With `inspect`: the inspection of the validated consignment. */
+  inspection?: ConsignmentInspection;
+}
+
+/**
+ * The consignment is not valid, or not the one asked for:
+ * - `invalid`: it breaks an RGB rule or a witness does not resolve as it
+ *   claims (rgb-lib `ConsignmentValidationFailed`);
+ * - `rejected`: an allocation it reveals is on the asset's reject list
+ *   (`ConsignmentRejected`);
+ * - `mint_unconfirmed`: a BFA mint has no final lock on its EVM chain
+ *   (`MintLockNotFound`);
+ * - `asset_mismatch`: it is for another asset than `expectedAssetId`
+ *   (`AssetIdMismatch`);
+ * - `txid_not_found`: it has no witness `txid` (`OffchainTxidNotFound`).
+ */
+export interface ConsignmentValidationFailure {
+  valid: false;
+  error:
+    | 'invalid'
+    | 'rejected'
+    | 'mint_unconfirmed'
+    | 'asset_mismatch'
+    | 'txid_not_found';
+  details: string;
+}
+
+export type ConsignmentValidationResult =
+  ValidatedConsignment | ConsignmentValidationFailure;
 
 /** A contract on an EVM chain; `chainId` is an exact decimal string. */
 export interface ConsignmentEvmContract {
@@ -187,6 +297,8 @@ export interface ConsignmentInspection {
 }
 
 /**
+ * The result type of the unsupported `validateConsignmentOffchain()`; see
+ * {@link ConsignmentValidationResult} for `validateConsignment()`.
  * rgb-lib's `ValidateConsignmentResult`. `error` is `invalid` (the
  * consignment breaks a rule), `resolver` (a witness is missing or wrong),
  * `external_anchors` (it holds a BFA mint, checked only online) or
@@ -214,7 +326,7 @@ const BASE64 =
 function consignmentBytes(input: unknown, operation: string): Uint8Array {
   let bytes: Uint8Array;
   if (input instanceof Uint8Array) {
-    bytes = input.slice();
+    bytes = new Uint8Array(input);
   } else if (typeof input === 'string') {
     if (!BASE64.test(input))
       fail('consignment must be bytes or a base64 string', operation);
@@ -305,14 +417,152 @@ export async function inspectConsignment(
   }
 }
 
-/** `RgbLibWeb.validateConsignmentOffchain()`. */
+/** By shape: a signal from another realm is not instanceof here. */
+function signalOf(value: unknown, operation: string) {
+  if (value === undefined) return null;
+  const v = value as { aborted?: unknown; addEventListener?: unknown } | null;
+  if (
+    v === null ||
+    typeof v !== 'object' ||
+    typeof v.aborted !== 'boolean' ||
+    typeof v.addEventListener !== 'function'
+  )
+    fail('signal must be an AbortSignal', operation);
+  return value as AbortSignal;
+}
+
+/** rgb-lib errors that say the consignment is not valid (or not the one asked for). */
+const VERDICTS: Record<string, ConsignmentValidationFailure['error']> = {
+  ConsignmentValidationFailed: 'invalid',
+  ConsignmentRejected: 'rejected',
+  MintLockNotFound: 'mint_unconfirmed',
+  AssetIdMismatch: 'asset_mismatch',
+  OffchainTxidNotFound: 'txid_not_found',
+};
+
+function verdict(error: unknown): ConsignmentValidationFailure | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code !== 'string' || !Object.hasOwn(VERDICTS, code))
+    return undefined;
+  const details = (error as { details?: unknown }).details;
+  return {
+    valid: false,
+    error: VERDICTS[code]!,
+    details: typeof details === 'string' ? details : error.message,
+  };
+}
+
+/**
+ * `RgbLibWeb.validateConsignment()`: rgb-lib-wasm's `validateConsignment()`
+ * with the witnesses resolved through Esplora. A valid consignment resolves
+ * with `valid: true`; one that is not valid (or not the asset or witness
+ * asked for) resolves with `valid: false`. Bad arguments, bytes that are no
+ * consignment, an indexer that does not answer (InvalidIndexer:
+ * INVALID_PARAMS), and network or EVM failures reject.
+ */
+export async function validateConsignment(
+  consignment: ConsignmentData,
+  params: ValidateConsignmentParams & RgbLibWebRuntimeOptions
+): Promise<ConsignmentValidationResult> {
+  const operation = 'validateConsignment';
+  try {
+    const bytes = consignmentBytes(consignment, operation);
+    if (params === null || typeof params !== 'object')
+      fail('params must be an object with network', operation);
+    const {
+      network,
+      indexerUrl,
+      evmRpcUrls,
+      minConfirmations,
+      txid,
+      expectedAssetId,
+      inspect,
+    } = params;
+    if (typeof network !== 'string' || !NETWORKS.includes(network))
+      fail('Unsupported network', operation);
+    if (indexerUrl !== undefined && typeof indexerUrl !== 'string')
+      fail('indexerUrl must be a string', operation);
+    // A local stand has no default here: core's regtest URL is a guess.
+    if (indexerUrl === undefined && network === 'regtest')
+      throw new RgbLibWebError(
+        'INVALID_CONFIG',
+        'An Esplora indexer is required on regtest',
+        operation
+      );
+    const indexer = resolveIndexer({ indexerUrl }, network, operation);
+    const evm = new Map<bigint, string>();
+    if (evmRpcUrls !== undefined) {
+      if (
+        evmRpcUrls === null ||
+        typeof evmRpcUrls !== 'object' ||
+        Object.prototype.toString.call(evmRpcUrls) !== '[object Object]'
+      )
+        fail('evmRpcUrls must map EVM chain IDs to URLs', operation);
+      for (const [chainId, endpoint] of Object.entries(evmRpcUrls)) {
+        const checked = evmRpcUrl(chainId, endpoint);
+        evm.set(BigInt(chainId), checked);
+      }
+    }
+    if (
+      minConfirmations !== undefined &&
+      (!Number.isInteger(minConfirmations) ||
+        minConfirmations < 0 ||
+        minConfirmations > 255)
+    )
+      fail('minConfirmations must be an integer from 0 to 255', operation);
+    if (txid !== undefined && (typeof txid !== 'string' || !TXID.test(txid)))
+      fail('txid must be 64 hex characters', operation);
+    if (
+      expectedAssetId !== undefined &&
+      (typeof expectedAssetId !== 'string' || expectedAssetId.length === 0)
+    )
+      fail('expectedAssetId must be a non-empty string', operation);
+    const filter =
+      inspect === undefined ? null : wasmBundleFilter(inspect, operation);
+    const signal = signalOf(params.signal, operation);
+    const runtime = await load(runtimeSource(params, operation), operation);
+    if (signal?.aborted)
+      throw new RgbLibWebError('ABORTED', 'Aborted', operation);
+    let value: unknown;
+    try {
+      value = await runtime.validateConsignment(
+        bytes,
+        { Esplora: { url: indexer.url } },
+        evm,
+        minConfirmations ?? null,
+        {
+          bitcoinNetwork: WASM_NETWORKS[network],
+          offchainTxid: txid?.toLowerCase() ?? null,
+          expectedAssetId: expectedAssetId ?? null,
+          inspect: filter,
+        },
+        signal
+      );
+    } catch (error) {
+      const failure = verdict(error);
+      if (failure) return failure;
+      throw error;
+    }
+    return decodeConsignmentValidation(value);
+  } catch (error) {
+    throw toPublicError(error, operation);
+  }
+}
+
+/**
+ * `RgbLibWeb.validateConsignmentOffchain()`. rgb-lib-wasm 1.0.0-beta.8 removed
+ * the offchain validator. After the arguments are checked, this rejects with
+ * UNSUPPORTED_CAPABILITY; `validateConsignment()` validates through an
+ * indexer instead.
+ */
 export async function validateConsignmentOffchain(
   consignment: ConsignmentData,
   params: ValidateConsignmentOffchainParams & RgbLibWebRuntimeOptions
 ): Promise<ConsignmentValidation> {
   const operation = 'validateConsignmentOffchain';
   try {
-    const bytes = consignmentBytes(consignment, operation);
+    consignmentBytes(consignment, operation);
     if (params === null || typeof params !== 'object')
       fail('params must be { txid, network }', operation);
     const { txid, network } = params;
@@ -320,13 +570,10 @@ export async function validateConsignmentOffchain(
       fail('txid must be 64 hex characters', operation);
     if (typeof network !== 'string' || !NETWORKS.includes(network))
       fail('Unsupported network', operation);
-    const runtime = await load(runtimeSource(params, operation), operation);
-    return decodeConsignmentValidation(
-      runtime.validateConsignmentOffchain(
-        bytes,
-        txid.toLowerCase(),
-        WASM_NETWORKS[network]
-      )
+    runtimeSource(params, operation);
+    throw unsupported(
+      operation,
+      'rgb-lib-wasm 1.0.0-beta.8 has no offchain validator; use validateConsignment(), which validates through an indexer (pass txid for an unbroadcast witness)'
     );
   } catch (error) {
     throw toPublicError(error, operation);

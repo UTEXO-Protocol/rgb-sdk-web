@@ -1,7 +1,8 @@
-// A fake @utexo/rgb-lib-wasm (1.0.0-beta.7) module for RgbLibWeb tests. No
+// A fake @utexo/rgb-lib-wasm (1.0.0-beta.8) module for RgbLibWeb tests. No
 // WASM, no network.
 // Values come back the way serde-wasm-bindgen builds them: u64 as BigInt,
-// enums externally tagged, the refresh result as a Map.
+// enums externally tagged, the refresh result as a Map. Errors are JS
+// `Error`s with the variant in `code` and `name` (`rgbLibError`).
 
 export const KEYS = {
   mnemonic: 'abandon '.repeat(11) + 'about',
@@ -16,10 +17,27 @@ export const TXID = 'ab'.repeat(32);
 const balance = (n = 10n) => ({ settled: n, future: n, spendable: n });
 
 /**
+ * An error as the beta.8 binding throws it: `message` is rgb-lib's text,
+ * `name` and `code` the variant, the other properties its fields (camelCase).
+ */
+export function rgbLibError(code, message, fields = {}) {
+  const error = new Error(message);
+  error.name = code;
+  error.code = code;
+  Object.assign(error, fields);
+  return error;
+}
+
+function keyHex(key) {
+  if (!(key instanceof Uint8Array) || key.length !== 32)
+    throw new TypeError('configureVssBackup takes the key as 32 bytes');
+  return Buffer.from(key).toString('hex');
+}
+
+/**
  * `overrides` replaces wallet methods by name, and the module's
- * `checkIndexerUrl`, `inspectConsignment` and `validateConsignmentOffchain`;
- * `invoice` sets what
- * `WasmInvoice#invoiceData()` returns.
+ * `checkIndexerUrl`, `inspectConsignment` and `validateConsignment`; `invoice` sets what
+ * `Invoice#invoiceData()` returns.
  */
 export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
   const {
@@ -27,8 +45,8 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     inspectConsignment = () => {
       throw new Error('inspectConsignment is not faked');
     },
-    validateConsignmentOffchain = () => {
-      throw new Error('validateConsignmentOffchain is not faked');
+    validateConsignment = async () => {
+      throw new Error('validateConsignment is not faked');
     },
     ...overrides
   } = all;
@@ -62,6 +80,8 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
           media: null,
         },
       ],
+      uda: null,
+      cfa: null,
       ifa: null,
       bfa: [],
     }),
@@ -88,7 +108,6 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
         sent: 2n,
         fee: 3n,
         confirmationTime: { height: 100, timestamp: 1700000000n },
-        pending: false,
       },
     ],
     listTransfers: () => [
@@ -99,6 +118,7 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
         updatedAt: 1700000001n,
         status: 'Settled',
         requestedAssignment: { Fungible: 10n },
+        receiveAmountPolicy: null,
         assignments: [{ Fungible: 10n }],
         kind: 'Send',
         txid: TXID,
@@ -111,7 +131,6 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
         ],
         senderTransportEndpoint: null,
         invoiceString: null,
-        consignmentPath: null,
         psbt: null,
         burnReason: null,
       },
@@ -156,23 +175,25 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     blindReceive: async (...args) => ({
       invoice: 'rgb:invoice',
       recipientId: 'utxob:fake',
-      expirationTimestamp: args[3],
+      expirationTimestamp: args[4],
       batchTransferIdx: 4,
       publicKey: 'pk',
+      address: null,
     }),
     witnessReceive: async (...args) => ({
       invoice: 'rgb:invoice',
       recipientId: 'bcrt:fake',
-      expirationTimestamp: args[3],
+      expirationTimestamp: args[4],
       batchTransferIdx: 5,
       publicKey: 'pk',
+      address: 'bcrt1qwitness',
     }),
     createUtxosBegin: async () => 'psbt-utxos',
     createUtxosEnd: async () => 3,
     sendBtcBegin: async () => 'psbt-btc',
     sendBtcEnd: async () => TXID,
     listPendingVanillaTxs: () => [{ txid: TXID, type: 'SendBtc' }],
-    abortPendingVanillaTx: () => undefined,
+    abortPendingVanillaTx: async () => undefined,
     sendBegin: async () => ({
       psbt: 'psbt-send',
       batchTransferIdx: 9,
@@ -199,12 +220,14 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
           2,
           {
             updatedStatus: null,
-            failure: { InvalidInvoice: { details: 'x' } },
+            failure: rgbLibError('InvalidInvoice', 'Invalid invoice: x', {
+              details: 'x',
+            }),
           },
         ],
       ]),
     failTransfers: async () => true,
-    getReceivedMint: () => null,
+    getReceivedMint: () => [],
     getConsignment: () => new Uint8Array([1, 2, 3, 250]),
     getAssetMetadata: () => ({
       assetSchema: 'Ifa',
@@ -216,6 +239,7 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       precision: 2,
       ticker: 'IFA',
       details: null,
+      token: null,
       bridgeLocation: null,
       rejectList: { Url: 'https://reject.example' },
       linkedFromContract: null,
@@ -223,24 +247,30 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
     }),
     getFeeEstimation: async () => 1.2,
     configureVssBackup: () => undefined,
-    disableVssBackup: () => undefined,
-    vssBackup: async () => 3,
-    ensureInitialBackup: async () => 4,
+    disableBackupStore: () => undefined,
+    backupToStore: async () => 3n,
+    ensureInitialBackup: async () => 4n,
+    backupInfo: () => false,
     backup: (password) => new TextEncoder().encode(`backup:${password}`),
-    restoreBackup: () => undefined,
-    vssRestoreBackup: async () => undefined,
-    vssBackupInfo: async () => ({
-      backup_exists: false,
-      server_version: null,
-      backup_required: true,
-      last_backup_error: null,
+    restoreFromStore: async () => undefined,
+    backupStoreInfo: async () => ({
+      backupExists: false,
+      serverVersion: null,
+      backupRequired: true,
+      lastBackupError: null,
     }),
     ...overrides,
   };
 
   const wallet = {};
   for (const [name, fn] of Object.entries(methods)) {
-    wallet[name] = (...args) => {
+    wallet[name] = (...given) => {
+      // beta.8 takes the VSS signing key as 32 bytes; the caller zeroes them
+      // after the call. Tests see the key as hex, as they configure it.
+      const args =
+        name === 'configureVssBackup'
+          ? [...given.slice(0, 2), keyHex(given[2])]
+          : given;
       record(name, args);
       // The real wallet panics on overlapping calls (RefCell); so does this one.
       if (busy) throw new Error(`overlapping call: ${name}`);
@@ -258,11 +288,10 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
   const runtime = {
     calls,
     wallet,
-    WasmWallet: {
-      // Recorded as [WalletData, SinglesigKeys], parsed.
-      create: async (walletDataJson, keysJson) => {
-        const data = JSON.parse(walletDataJson);
-        record('create', [data, JSON.parse(keysJson)]);
+    Wallet: {
+      // Recorded as [WalletData, SinglesigKeys].
+      create: async (data, keys) => {
+        record('create', [data, keys]);
         // rgb-lib's rule (src/wallet/offline.rs Wallet::new).
         const reckless = data.supportedSchemas.find((s) => s !== 'Nia');
         if (
@@ -270,13 +299,17 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
           reckless &&
           !data.allowRecklessSchemas
         )
-          throw `Cannot use ${reckless} schema on mainnet`;
+          throw rgbLibError(
+            'CannotUseSchemaOnMainnet',
+            `Cannot use ${reckless} schema on mainnet`,
+            { assetSchema: reckless }
+          );
         return wallet;
       },
     },
-    WasmInvoice: class {
+    Invoice: class {
       constructor(value) {
-        record('WasmInvoice', [value]);
+        record('Invoice', [value]);
         this.value = value;
       }
       invoiceData() {
@@ -296,9 +329,9 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       record('inspectConsignment', [bytes, bundleFilter]);
       return inspectConsignment(bytes, bundleFilter);
     },
-    validateConsignmentOffchain: (bytes, txid, network) => {
-      record('validateConsignmentOffchain', [bytes, txid, network]);
-      return validateConsignmentOffchain(bytes, txid, network);
+    validateConsignment: async (...args) => {
+      record('validateConsignment', args);
+      return validateConsignment(...args);
     },
   };
   return runtime;

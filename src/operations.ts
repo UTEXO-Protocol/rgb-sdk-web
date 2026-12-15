@@ -2,8 +2,8 @@
  * The public operations (ADR-0002 step 4), each in two parts:
  *
  * - `prepare`: pure. Validates the owned params, applies the input rules and
- *   builds the WASM arguments in the wire form beta.7 takes (BigInt for u64
- *   amounts and fee rates; decimal strings for `WitnessData`). It runs before
+ *   builds the WASM arguments in the wire form beta.8 takes (BigInt for u64
+ *   amounts, fee rates and `WitnessData`). It runs before
  *   admission: no network, no WASM call, no queue.
  * - `execute`: one queued task. Calls the WASM wallet through the session,
  *   applies the rules that need runtime values (the invoice in `send`),
@@ -21,11 +21,13 @@
  */
 import {
   ValidationError,
-  deriveVssSigningKeyFromMnemonic,
   validateBurnParams,
   validateConsignmentLookup,
-  getBackupStoreId,
+  seedFromMnemonic,
 } from '@utexo/rgb-sdk-core';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
   BurnParams,
   BurnResult,
@@ -49,8 +51,9 @@ import type {
 import * as codec from './runtime/codec.js';
 import { integer } from './config.js';
 import type { VssSetting } from './config.js';
-import { RgbLibWebError, isCannotEndTransfer } from './errors.js';
+import { RgbLibWebError, isCannotEndTransfer, unsupported } from './errors.js';
 import { summarizePsbt } from './runtime/psbt.js';
+import { vssTargetId } from './vss-state.js';
 import type { WasmSession } from './runtime/session.js';
 
 /** What `execute` needs from the backend's connection. */
@@ -80,8 +83,8 @@ function fail(message: string): never {
 
 // ── input amounts ───────────────────────────────────────────────────────────
 // Ported from `@utexo/rgb-sdk-rn` (`rgb-lib/amounts.ts`). They return checked
-// decimal strings; the wire helpers below turn them into BigInt (or keep the
-// string for WitnessData). No u64 is ever rounded. Output numbers are decoded
+// decimal strings; the wire helpers below turn them into BigInt. No u64 is
+// ever rounded. Output numbers are decoded
 // in `runtime/codec.ts`.
 
 const U64_MAX = 0xffffffffffffffffn;
@@ -544,13 +547,17 @@ export const receive = operation({
       Math.floor(Date.now() / 1000) + v.duration,
       'expirationTimestamp'
     );
+    // `Whatever`: any received amount is accepted, as before beta.8. No
+    // encryption choice and no quota (one transfer), as on React Native.
     const args = [
       s.connected(),
       v.assetId,
       v.assignment,
+      'Whatever',
       expiry,
       [online.proxyEndpoint],
       v.minConfirmations,
+      null,
       null,
     ] as const;
     return codec.publicReceive(
@@ -597,15 +604,14 @@ function prepareSend(p: OnchainSendRequestModel) {
     );
   const amount =
     p.amount === undefined ? null : wireU64(p.amount, 'amount', true);
-  // WitnessData: amountSat and blinding are decimal strings; the runtime's
-  // from_str_or_number deserializers take no BigInt.
+  // WitnessData: amountSat and blinding are u64, as BigInt.
   const witnessData = p.witnessData
     ? {
-        amountSat: u64(p.witnessData.amountSat, 'witness amount', true),
+        amountSat: wireU64(p.witnessData.amountSat, 'witness amount', true),
         blinding:
           p.witnessData.blinding === undefined
             ? null
-            : u64(p.witnessData.blinding, 'blinding'),
+            : wireU64(p.witnessData.blinding, 'blinding'),
       }
     : null;
   return {
@@ -755,7 +761,7 @@ export const createUtxosBegin = operation({
 });
 
 /**
- * The ends take no `skipSync` in beta.7: the flag of the core model is still
+ * The ends take no `skipSync` in beta.8: the flag of the core model is still
  * checked, and has no effect, as on React Native.
  */
 export const createUtxosEnd = operation({
@@ -796,8 +802,8 @@ export const listPendingVanillaTxs = {
 };
 
 /**
- * A synchronous mutation, flushed before it resolves. If the flush fails, the
- * inputs are already released in memory and the runtime would refuse a second
+ * The runtime aborts in memory, then flushes. If the flush fails, the inputs
+ * are already released in memory and the runtime would refuse a second
  * abort, so a retry only flushes. It still aborts if a new begin built the
  * same transaction in between.
  */
@@ -808,10 +814,19 @@ export const abortPendingVanillaTx = {
     return txid.toLowerCase();
   },
   async execute(s: WasmSession, txid: string): Promise<void> {
-    const onlySave =
-      s.unsavedAborts.has(txid) &&
-      !listPendingVanillaTxs.execute(s).some((tx) => tx.txid === txid);
-    if (!onlySave) s.wallet.abortPendingVanillaTx(txid);
+    const isPending = () =>
+      listPendingVanillaTxs.execute(s).some((tx) => tx.txid === txid);
+    const wasPending = isPending();
+    const onlySave = s.unsavedAborts.has(txid) && !wasPending;
+    if (!onlySave) {
+      try {
+        await s.wallet.abortPendingVanillaTx(txid);
+      } catch (error) {
+        // Gone from the list: the abort is done in memory, its save failed.
+        if (wasPending && !isPending()) s.unsavedAborts.add(txid);
+        throw error;
+      }
+    }
     s.unsavedAborts.add(txid);
     await s.persisted(undefined);
     s.unsavedAborts.delete(txid);
@@ -1072,7 +1087,7 @@ export const getReceivedMint = {
           'getReceivedMint'
         );
     }
-    const mint = codec.decodeReceivedMint(
+    const mint = codec.decodeReceivedMints(
       s.wallet.getReceivedMint(recipientId)
     );
     if (!mint) return undefined;
@@ -1139,82 +1154,67 @@ export function webVssStoreId(
 }
 
 /**
+ * The VSS signing key of a derived identity, as in wdk-wallet-rgb:
+ * HMAC-SHA256(key = "utexo-vss-signing-key-v1", message = the 64-byte BIP-39
+ * seed). The seed is the one rgb-lib derives the wallet keys from: the English
+ * mnemonic, words joined by one space, and an empty passphrase. 64 hex chars.
+ */
+export function deriveVssSigningKey(mnemonic: string): string {
+  const seed = seedFromMnemonic(mnemonic.trim().split(/\s+/).join(' '));
+  try {
+    return bytesToHex(hmac(sha256, utf8ToBytes(VSS_SIGNING_KEY_DOMAIN), seed));
+  } finally {
+    seed.fill(0);
+  }
+}
+
+const VSS_SIGNING_KEY_DOMAIN = 'utexo-vss-signing-key-v1';
+
+/**
  * Configures VSS on the opened wallet, inside the open task. The derived
- * signing key goes straight to the runtime and is not kept here. Returns
- * whether VSS is on: a derived identity needs the mnemonic, so a watch-only
- * wallet stays off unless it has an explicit `vss` config.
+ * signing key goes straight to the runtime and is not kept here. Returns the
+ * identity's `vssTargetId`, or undefined when VSS is off: a derived identity
+ * needs the mnemonic, so a watch-only wallet stays off unless it has an
+ * explicit `vss` config.
  */
 export function configureVss(
   s: WasmSession,
   setting: VssSetting,
   mnemonic: string | null,
   profile: VssProfile
-): boolean {
-  if (setting.kind === 'off') return false;
+): string | undefined {
+  if (setting.kind === 'off') return undefined;
   if (setting.kind === 'explicit') {
     const c = setting.config;
-    s.wallet.configureVssBackup(c.serverUrl, c.storeId, c.signingKey);
-    return true;
+    configureVssBackup(s, c.serverUrl, c.storeId, c.signingKey);
+    return vssTargetId(c.serverUrl, c.storeId, c.signingKey);
   }
-  if (mnemonic === null) return false;
-  s.wallet.configureVssBackup(
-    setting.serverUrl,
-    webVssStoreId(s.masterFingerprint, profile),
-    deriveVssSigningKeyFromMnemonic(mnemonic)
-  );
-  return true;
+  if (mnemonic === null) return undefined;
+  const storeId = webVssStoreId(s.masterFingerprint, profile);
+  const key = deriveVssSigningKey(mnemonic);
+  configureVssBackup(s, setting.serverUrl, storeId, key);
+  return vssTargetId(setting.serverUrl, storeId, key);
 }
 
-/**
- * Runs `task` with VSS on the store derived identities used before
- * 1.0.0-beta.18 (`wallet_<masterFingerprint>`, one for every network and
- * witness version), then points VSS back at the wallet's own store, also when
- * `task` fails. Automatic uploads use the new store; the one write there is
- * the move check after the first connection, which passes only over this
- * wallet's own version.
- */
-export async function withLegacyVssStore<T>(
+/** The runtime takes the key as bytes; the copy is zeroed after the call. */
+function configureVssBackup(
   s: WasmSession,
   serverUrl: string,
-  mnemonic: string,
-  profile: VssProfile,
-  task: () => Promise<T>
-): Promise<T> {
-  const key = deriveVssSigningKeyFromMnemonic(mnemonic);
-  s.wallet.configureVssBackup(
-    serverUrl,
-    getBackupStoreId(s.masterFingerprint),
-    key
-  );
+  storeId: string,
+  signingKeyHex: string
+): void {
+  const key = hexToBytes(signingKeyHex);
   try {
-    return await task();
+    s.wallet.configureVssBackup(serverUrl, storeId, key);
   } finally {
-    s.wallet.configureVssBackup(
-      serverUrl,
-      webVssStoreId(s.masterFingerprint, profile),
-      key
-    );
+    key.fill(0);
   }
 }
-
-/** rgb-lib's `VssVersionConflict`: the server has a version this wallet did not see. */
-export function isVssVersionConflict(error: unknown): boolean {
-  const message =
-    typeof error === 'string'
-      ? error
-      : (error as { message?: unknown } | null)?.message;
-  return (
-    typeof message === 'string' && message.startsWith('VSS version conflict')
-  );
-}
-
-/** Runs a task on the legacy store; undefined when there is none to read. */
-export type LegacyVss = <T>(task: () => Promise<T>) => Promise<T>;
 
 export const backupToVss = {
   /** Uploads now; the new server version. */
   execute: async (s: WasmSession) =>
-    codec.decodeVssVersion(await s.wallet.vssBackup()),
+    codec.decodeVssVersion(await s.wallet.backupToStore()),
 };
 
 export const autoBackup = {
@@ -1243,26 +1243,31 @@ export const restoreFromVss = {
    * Replaces the local state with the server copy. Unless `overwrite`, a
    * wallet with local data is refused, so a restore never wipes newer local
    * state by accident. The runtime flushes the restored state to IndexedDB
-   * before it resolves. With `legacy`, a wallet whose own store has no
-   * backup is restored from the pre-beta.18 store, if that has one.
+   * before it resolves. Resolves with the server version if stable across the
+   * restore. An unavailable or changing version is unknown.
    */
   async execute(
     s: WasmSession,
-    prepared: { overwrite: boolean },
-    legacy?: LegacyVss
-  ) {
+    prepared: { overwrite: boolean }
+  ): Promise<{ version: number | null }> {
     await refuseLocalData(s, prepared.overwrite, 'restoreFromVss');
-    if (legacy && !(await vssBackupInfo.execute(s)).backupExists) {
-      const restored = await legacy(async () => {
-        if (!(await vssBackupInfo.execute(s)).backupExists) return false;
-        await s.wallet.vssRestoreBackup();
-        return true;
-      });
-      if (restored) return;
-    }
-    await s.wallet.vssRestoreBackup();
+    // beta.8 returns no version. A concurrent writer can advance the store
+    // after the download, so the post-restore version alone is not proof.
+    const before = await storeVersion(s);
+    await s.wallet.restoreFromStore();
+    const after = before === null ? null : await storeVersion(s);
+    return { version: before === after ? after : null };
   },
 };
+
+/** The current server version; null when it cannot be read. */
+async function storeVersion(s: WasmSession): Promise<number | null> {
+  try {
+    return (await vssBackupInfo.execute(s)).serverVersion ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * True when the local wallet has anything a restore would replace: assets,
@@ -1289,7 +1294,7 @@ export async function hasLocalData(s: WasmSession): Promise<boolean> {
 /** What the server holds for this wallet. */
 export const vssBackupInfo = {
   execute: async (s: WasmSession) =>
-    codec.decodeVssBackupInfo(await s.wallet.vssBackupInfo()),
+    codec.decodeVssBackupInfo(await s.wallet.backupStoreInfo()),
 };
 
 /** RN parity: a backup without a nonempty password is INVALID_CONFIG. */
@@ -1312,6 +1317,11 @@ function backupParams(params: unknown, operation: string): object {
       operation
     );
   return params;
+}
+
+/** rgb-lib's "changed since the last backup" flag (`backupInfo()`). */
+export function backupChanged(s: WasmSession): boolean {
+  return s.wallet.backupInfo() === true;
 }
 
 /** `BackupExportApi.exportBackup`: the encrypted backup, as an owned copy. */
@@ -1353,16 +1363,28 @@ export const restoreBackup = {
     if (overwrite !== undefined && typeof overwrite !== 'boolean')
       throw new ValidationError('overwrite must be a boolean', 'overwrite');
     // An owned copy: the caller's buffer may change before the task runs.
-    return { bytes: bytes.slice(), password, overwrite: overwrite === true };
+    return {
+      bytes: new Uint8Array(bytes),
+      password,
+      overwrite: overwrite === true,
+    };
   },
+  /**
+   * rgb-lib-wasm 1.0.0-beta.8 has no restore into an open wallet: its
+   * `restoreBackup(bytes, password, dataDir)` writes only into a data
+   * directory that holds no wallet of the backup's fingerprint, and opening
+   * this wallet already saved one there. So the restore is refused; the
+   * checks of the params and of local data still run first.
+   */
   async execute(
     s: WasmSession,
     prepared: { bytes: Uint8Array; password: string; overwrite: boolean }
-  ) {
+  ): Promise<void> {
     await refuseLocalData(s, prepared.overwrite, 'restoreBackup');
-    s.wallet.restoreBackup(prepared.bytes, prepared.password);
-    // The runtime only queues the save of the restored state.
-    await s.persisted(undefined);
+    throw unsupported(
+      'restoreBackup',
+      'rgb-lib-wasm 1.0.0-beta.8 restores a backup file only before the wallet is opened; use RgbLibWeb.restoreBackup({ bytes, password }, config) before RgbLibWeb.create(config), or restoreFromVss()'
+    );
   },
 };
 

@@ -213,7 +213,7 @@ describe('checkIndexerUrl', () => {
     });
     assert.deepEqual(args('checkIndexerUrl'), [
       'http://esplora.test/api',
-      'regtest',
+      'Regtest',
     ]);
   });
 
@@ -270,8 +270,8 @@ describe('Web Lock', { skip: !realLocks && 'no Web Locks API' }, () => {
     withLocks(async () => {
       let fail = true;
       const runtime = createFakeRuntime();
-      const create_ = runtime.WasmWallet.create;
-      runtime.WasmWallet.create = async (...args) => {
+      const create_ = runtime.Wallet.create;
+      runtime.Wallet.create = async (...args) => {
         if (fail) throw new Error('open failed');
         return create_(...args);
       };

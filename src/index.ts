@@ -1,6 +1,6 @@
 /**
  * `@utexo/rgb-sdk-web` — the browser RGB_L1 engine over `@utexo/rgb-lib-wasm`
- * (1.0.0-beta.7).
+ * (1.0.0-beta.8).
  *
  * `RgbLibWeb.create({ network, mnemonic })` loads the WASM (once per page),
  * opens the wallet and returns it. `generateKeys` comes from
@@ -16,6 +16,7 @@ export type {
   BurnBeginResult,
   RgbLibWebBeginEndFlows,
   RgbLibWebCallOptions,
+  RgbLibWebRestoreBackupParams,
 } from './rgb-lib-web.js';
 export { generateKeys } from '@utexo/rgb-sdk-core';
 export type { GeneratedKeys } from '@utexo/rgb-sdk-core';
@@ -33,11 +34,18 @@ export type {
   ConsignmentRejectList,
   ConsignmentTaggedValue,
   ConsignmentTransition,
+  ConsignmentValidatedWitness,
   ConsignmentValidation,
+  ConsignmentValidationFailure,
+  ConsignmentValidationResult,
+  ConsignmentValidationWarning,
   ConsignmentWitness,
+  ConsignmentWitnessStatus,
   InspectConsignmentOptions,
   RgbLibWebRuntimeOptions,
   ValidateConsignmentOffchainParams,
+  ValidateConsignmentParams,
+  ValidatedConsignment,
 } from './consignment.js';
 export { RgbLibWebError } from './errors.js';
 export type { RgbLibWebErrorCode } from './errors.js';
@@ -61,6 +69,7 @@ export type {
   RgbLibWebMnemonicResult,
   RgbLibWebPublicKeys,
 } from './keys.js';
+export type { RgbLibWebVssBackupInfo } from './vss-state.js';
 export type {
   RgbLibWasmInvoice,
   RgbLibWasmRuntime,

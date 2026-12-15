@@ -1,6 +1,6 @@
 /**
  * Writes captured runtime values to tests/fixtures/rgb-lib-wasm-<version>/:
- * one module per WasmWallet method, plus errors.mjs. Each sample keeps its
+ * one module per Wallet method, plus errors.mjs. Each sample keeps its
  * source text (BigInt, Map, undefined intact) and its type map.
  */
 import { createHash } from 'node:crypto';
@@ -33,10 +33,7 @@ const PER_METHOD = 4;
  * Methods whose results may fail to encode, method → reason. Any other
  * recorded value must be kept, or the capture fails.
  */
-const ALLOWED_SKIPS = {
-  getConsignment:
-    'raw consignment bytes; read only to feed inspectConsignment and validateConsignmentOffchain, whose results are kept',
-};
+const ALLOWED_SKIPS = {};
 
 /**
  * The shape of one value: every path with its kind, array and Map positions

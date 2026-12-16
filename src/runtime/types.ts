@@ -69,6 +69,14 @@ export interface RgbLibWasmRuntime {
     options: unknown,
     signal?: AbortSignal | null
   ): Promise<unknown>;
+  /** Resolves when an `http(s)://` URL is an RGB proxy of a supported version. */
+  checkProxyUrl?(proxyUrl: string, signal?: AbortSignal | null): Promise<void>;
+  /** A `SpvProofFill`, with `consignment` the new bytes or `null`. */
+  fillSpvProofs?(
+    consignment: Uint8Array,
+    indexerConfig: unknown,
+    signal?: AbortSignal | null
+  ): Promise<unknown>;
 }
 
 export interface RgbLibWasmInvoice {
@@ -263,4 +271,87 @@ export interface RgbLibWasmWallet {
     skipSync: boolean
   ): Promise<boolean>;
   getFeeEstimation(online: unknown, blocks: number): Promise<number>;
+
+  // Engine-only features (`engine-only.ts`). Optional: a runtime without one
+  // rejects that call with UNSUPPORTED_CAPABILITY.
+
+  /** An `OperationResult` once the batch is acked and broadcast, else null. */
+  provideOutOfBandAck?(online: unknown, recipientId: string): Promise<unknown>;
+  /** A refresh result (`Map`), for the received out-of-band consignment. */
+  provideOutOfBandConsignment?(
+    online: unknown,
+    consignment: Uint8Array,
+    media: Uint8Array[],
+    signal?: Signal
+  ): Promise<unknown>;
+  /** An `AssetUDA`. */
+  issueAssetUda?(
+    ticker: string,
+    name: string,
+    details: string | null,
+    precision: number,
+    media: Uint8Array | null,
+    attachments: Uint8Array[]
+  ): unknown;
+  /** An `AssetCFA`. */
+  issueAssetCfa?(
+    name: string,
+    details: string | null,
+    precision: number,
+    amounts: bigint[],
+    media: Uint8Array | null
+  ): unknown;
+  /** An `AssetBFA`. */
+  issueAssetBfa?(
+    ticker: string,
+    name: string,
+    precision: number,
+    mintRights: number,
+    chainId: bigint,
+    contractAddress: string,
+    rejectListAddress: string | null,
+    linkRight: boolean,
+    linkedFromContract: string | null,
+    skipContractChecks: boolean
+  ): unknown;
+  /** `{ contract: Uint8Array, media: Uint8Array[] }`. */
+  exportContract?(assetId: string): unknown;
+  /** The contract bytes, without media. */
+  exportContractBytes?(assetId: string): unknown;
+  importContract?(contract: Uint8Array, media: Uint8Array[]): void;
+  /** A `PsbtInspection`. */
+  inspectPsbt?(psbt: string): unknown;
+  /** The unsigned PSBT. */
+  drainToBegin?(
+    online: unknown,
+    address: string,
+    feeRate: bigint,
+    dryRun: boolean,
+    signal?: Signal
+  ): Promise<string>;
+  /** The txid. */
+  drainToEnd?(online: unknown, signedPsbt: string): Promise<string>;
+  /** Whether any transfer was deleted. */
+  deleteTransfers?(
+    batchTransferIdx: number | null,
+    noAssetOnly: boolean
+  ): boolean;
+  /** A `LinkBeginResult`: `{ psbt, batchTransferIdx, details }`. */
+  linkBegin?(
+    online: unknown,
+    assetId: string,
+    linkedToContract: string,
+    feeRate: bigint,
+    minConfirmations: number,
+    skipContractChecks: boolean,
+    dryRun: boolean,
+    signal?: Signal
+  ): Promise<unknown>;
+  /** An `OperationResult`. */
+  linkEnd?(online: unknown, signedPsbt: string): Promise<unknown>;
+  /**
+   * `{ colored, vanilla }` output descriptors; a signing wallet's hold its
+   * account private keys.
+   */
+  getDescriptors?(): unknown;
 }

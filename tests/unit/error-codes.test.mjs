@@ -91,13 +91,15 @@ describe('rgb-lib-wasm beta.8 error texts', () => {
             ? 'ABORTED'
             : v === 'WatchOnly'
               ? 'UNSUPPORTED_CAPABILITY'
-              : v === 'Offline'
-                ? 'WALLET_OFFLINE'
-                : v.startsWith('Invalid')
-                  ? 'INVALID_PARAMS'
-                  : v.startsWith('Insufficient')
-                    ? 'INSUFFICIENT_FUNDS'
-                    : 'NATIVE_ERROR';
+              : v === 'SendCancelled'
+                ? 'SEND_CANCELLED'
+                : v === 'Offline'
+                  ? 'WALLET_OFFLINE'
+                  : v.startsWith('Invalid')
+                    ? 'INVALID_PARAMS'
+                    : v.startsWith('Insufficient')
+                      ? 'INSUFFICIENT_FUNDS'
+                      : 'NATIVE_ERROR';
       assert.equal(t.code, code, v);
     }
   });

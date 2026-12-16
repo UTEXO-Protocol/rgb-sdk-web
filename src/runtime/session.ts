@@ -64,9 +64,9 @@ const VANILLA_SYNC_LOOKBACK = 20;
 const FAILED_WITNESS_RECEIVE_GRACE_SECS = 86400;
 
 /** Every schema this rgb-lib has; it rejects an empty list. */
-const ALL_SCHEMAS = ['Nia', 'Ifa', 'Bfa'] as const;
+const ALL_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'] as const;
 /** The schemas rgb-lib allows on mainnet without `allowRecklessSchemas`. */
-const MAINNET_SCHEMAS = ['Nia'] as const;
+const MAINNET_SCHEMAS = ['Nia', 'Uda', 'Cfa'] as const;
 
 /**
  * The schemas a wallet opens with: rgb-lib refuses a mainnet wallet that
@@ -88,6 +88,10 @@ export interface SessionOptions {
   witnessVersion: RgbLibWebWitnessVersion;
   maxAllocationsPerUtxo: number;
   allowRecklessSchemas: boolean;
+  /** `addressReuseVanilla`; fixed when the wallet is created. */
+  reuseAddresses: boolean;
+  /** `addressReuseColoredAuto`; fixed when the wallet is created. */
+  reuseColoredAddresses: boolean;
 }
 
 /**
@@ -108,6 +112,10 @@ export interface WalletProfile {
   readonly bridgeNetwork: string;
   /** rgb-lib's name: `Taproot` or `SegWitV0`. */
   readonly witnessVersion: string;
+  /** `addressReuseVanilla`: the stored wallet must have the same. */
+  readonly reuseAddresses: boolean;
+  /** `addressReuseColoredAuto`: the stored wallet must have the same. */
+  readonly reuseColoredAddresses: boolean;
   readonly lockName: string;
   readonly stateKey: string;
 }
@@ -161,6 +169,8 @@ export function walletProfile(
     wasmNetwork,
     bridgeNetwork,
     witnessVersion,
+    reuseAddresses: options.reuseAddresses,
+    reuseColoredAddresses: options.reuseColoredAddresses,
     lockName: walletLockName(snapshot),
     stateKey: `${snapshot}/${bridgeNetwork}`,
   };
@@ -218,7 +228,7 @@ export class WasmSession {
     const release = await acquireWalletLock(profile.lockName);
     let wallet: RgbLibWasmWallet;
     try {
-      // No address reuse: its flags stay at their default, off.
+      // addressReuseColoredAuto stays at its default, off.
       wallet = await runtime.Wallet.create(
         {
           dataDir: options.dataDir,
@@ -229,6 +239,8 @@ export class WasmSession {
             ...supportedSchemas(options.network, options.allowRecklessSchemas),
           ],
           allowRecklessSchemas: options.allowRecklessSchemas,
+          addressReuseVanilla: options.reuseAddresses,
+          addressReuseColoredAuto: options.reuseColoredAddresses,
         },
         {
           accountXpubVanilla: keys.accountXpubVanilla,

@@ -26,6 +26,8 @@ import type {
   AssetIfa,
   AssetMetadata,
   AssetNIA,
+  AssetUDA,
+  AssetCFA,
   BitcoinNetwork,
   PendingVanillaTx,
   ReceivedMint,
@@ -75,11 +77,14 @@ export interface StructTable {
    * name in FIELDS.
    */
   readonly nested?: Readonly<Record<string, string>>;
+  /**
+   * Fields that hold a string-keyed object of another struct (a Rust
+   * `BTreeMap<String, _>` built as a plain object), by its name in FIELDS.
+   */
+  readonly maps?: Readonly<Record<string, string>>;
 }
 
 const NOT_IN_CORE = 'core has no field for it';
-/** UDA and CFA: the wallet opens without these schemas (`session.ts`). */
-const NO_UDA_CFA = 'the wallet opens without the UDA and CFA schemas';
 /** `rejectList`: its `Url` variant becomes `rejectListUrl`; an EVM reject list has no core field. */
 const REJECT_LIST = 'mapped';
 
@@ -161,6 +166,52 @@ export const FIELDS = {
     },
     nested: { balance: 'Balance', media: 'Media' },
   },
+  AssetUDA: {
+    rust: 'src/wallet/offline.rs AssetUDA',
+    fields: {
+      assetId: 'mapped',
+      ticker: 'mapped',
+      name: 'mapped',
+      details: 'mapped',
+      precision: 'mapped',
+      timestamp: 'mapped',
+      addedAt: 'mapped',
+      balance: 'mapped',
+      media: 'mapped',
+      token: 'mapped',
+    },
+    nested: { balance: 'Balance', media: 'Media', token: 'TokenLight' },
+  },
+  TokenLight: {
+    rust: 'src/wallet/offline.rs TokenLight',
+    fields: {
+      index: 'mapped',
+      ticker: 'mapped',
+      name: 'mapped',
+      details: 'mapped',
+      embeddedMedia: 'mapped',
+      media: 'mapped',
+      attachments: 'mapped',
+      reserves: 'mapped',
+    },
+    nested: { media: 'Media' },
+    maps: { attachments: 'Media' },
+  },
+  AssetCFA: {
+    rust: 'src/wallet/offline.rs AssetCFA',
+    fields: {
+      assetId: 'mapped',
+      name: 'mapped',
+      details: 'mapped',
+      precision: 'mapped',
+      issuedSupply: 'mapped',
+      timestamp: 'mapped',
+      addedAt: 'mapped',
+      balance: 'mapped',
+      media: 'mapped',
+    },
+    nested: { balance: 'Balance', media: 'Media' },
+  },
   AssetIFA: {
     rust: 'src/wallet/offline.rs AssetIFA',
     fields: {
@@ -210,7 +261,8 @@ export const FIELDS = {
       precision: 'mapped',
       ticker: 'mapped',
       details: 'mapped',
-      token: NO_UDA_CFA,
+      token:
+        'core AssetMetadata has no token field; listAssets() returns a UDA token',
       bridgeLocation: NOT_IN_CORE,
       rejectList: REJECT_LIST,
       linkedFromContract: 'mapped',
@@ -221,12 +273,18 @@ export const FIELDS = {
     rust: 'src/wallet/offline.rs Assets',
     fields: {
       nia: 'mapped',
-      uda: NO_UDA_CFA,
-      cfa: NO_UDA_CFA,
+      uda: 'mapped',
+      cfa: 'mapped',
       ifa: 'mapped',
       bfa: 'mapped',
     },
-    nested: { nia: 'AssetNIA', ifa: 'AssetIFA', bfa: 'AssetBFA' },
+    nested: {
+      nia: 'AssetNIA',
+      uda: 'AssetUDA',
+      cfa: 'AssetCFA',
+      ifa: 'AssetIFA',
+      bfa: 'AssetBFA',
+    },
   },
   TransferTransportEndpoint: {
     rust: 'src/wallet/offline.rs TransferTransportEndpoint',
@@ -261,6 +319,56 @@ export const FIELDS = {
       transportEndpoints: 'TransferTransportEndpoint',
     },
   },
+  PsbtInputInfo: {
+    rust: 'src/utils.rs PsbtInputInfo',
+    fields: { outpoint: 'mapped', amountSat: 'mapped', isMine: 'mapped' },
+    nested: { outpoint: 'Outpoint' },
+  },
+  PsbtOutputInfo: {
+    rust: 'src/utils.rs PsbtOutputInfo',
+    fields: {
+      address: 'mapped',
+      scriptPubkeyHex: 'mapped',
+      amountSat: 'mapped',
+      isOpReturn: 'mapped',
+      isMine: 'mapped',
+    },
+  },
+  PsbtInspection: {
+    rust: 'src/utils.rs PsbtInspection',
+    fields: {
+      txid: 'mapped',
+      inputs: 'mapped',
+      outputs: 'mapped',
+      totalInputSat: 'mapped',
+      totalOutputSat: 'mapped',
+      feeSat: 'mapped',
+      signatureCount: 'mapped',
+      sizeVbytes: 'mapped',
+    },
+    nested: { inputs: 'PsbtInputInfo', outputs: 'PsbtOutputInfo' },
+  },
+  SpvProofFill: {
+    rust: 'src/no_wallet/spv.rs SpvProofFill, consignment set by the binding',
+    fields: {
+      withoutProof: 'mapped',
+      rewritten: 'mapped',
+      consignment: 'mapped',
+    },
+    nested: { withoutProof: 'WitnessWithoutProof' },
+  },
+  WitnessWithoutProof: {
+    rust: 'src/no_wallet/spv.rs WitnessWithoutProof',
+    fields: { txid: 'mapped', details: 'mapped' },
+  },
+  WalletDescriptors: {
+    rust: 'bindings/wasm/src/lib.rs WalletDescriptors',
+    fields: { colored: 'mapped', vanilla: 'mapped' },
+  },
+  ExportedContract: {
+    rust: 'bindings/wasm/src/lib.rs ExportedContract',
+    fields: { contract: 'mapped', media: 'mapped' },
+  },
   ReceiveData: {
     rust: 'src/wallet/offline.rs ReceiveData',
     fields: {
@@ -269,7 +377,7 @@ export const FIELDS = {
       expirationTimestamp: 'mapped',
       batchTransferIdx: 'mapped',
       publicKey: 'mapped',
-      address: 'for a later witness receive to reuse; core has no field for it',
+      address: 'mapped',
     },
   },
   InvoiceData: {
@@ -310,6 +418,14 @@ export const FIELDS = {
       psbt: 'internal',
       batchTransferIdx: 'internal',
       details: 'burnEnd returns what the adapter needs',
+    },
+  },
+  LinkBeginResult: {
+    rust: 'src/wallet/online.rs LinkBeginResult',
+    fields: {
+      psbt: 'internal',
+      batchTransferIdx: 'internal',
+      details: 'linkEnd returns what the adapter needs',
     },
   },
   InflateBeginResult: {
@@ -486,6 +602,9 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   invoiceData: 'InvoiceData',
   issueAssetNia: 'AssetNIA',
   issueAssetIfa: 'AssetIFA',
+  issueAssetUda: 'AssetUDA',
+  issueAssetCfa: 'AssetCFA',
+  issueAssetBfa: 'AssetBFA',
   createUtxosBegin: null,
   createUtxosEnd: null,
   sendBtcBegin: null,
@@ -506,6 +625,17 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   checkIndexerUrl: null,
   inspectConsignment: 'ConsignmentInspection',
   validateConsignment: 'ConsignmentValidation',
+  inspectPsbt: 'PsbtInspection',
+  getDescriptors: 'WalletDescriptors',
+  exportContract: 'ExportedContract',
+  fillSpvProofs: 'SpvProofFill',
+  checkProxyUrl: null,
+  importContract: null,
+  drainToBegin: null,
+  drainToEnd: null,
+  deleteTransfers: null,
+  linkBegin: 'LinkBeginResult',
+  linkEnd: 'OperationResult',
 };
 
 /**
@@ -539,6 +669,10 @@ export function unknownFields(
     }
     const child = table.nested?.[key] as StructName | undefined;
     if (child) out.push(...unknownFields(child, item, at));
+    const mapped = table.maps?.[key] as StructName | undefined;
+    if (mapped && item !== null && typeof item === 'object')
+      for (const [k, v] of Object.entries(item))
+        out.push(...unknownFields(mapped, v, `${at}[${JSON.stringify(k)}]`));
   }
   return out;
 }
@@ -964,8 +1098,25 @@ export interface AssetBfaExact extends AssetBase {
   knownCirculatingSupply: bigint;
   rejectListUrl: string | null;
 }
+export interface TokenLight {
+  index: number;
+  ticker: string | null;
+  name: string | null;
+  details: string | null;
+  embeddedMedia: boolean;
+  media: Media | null;
+  /** By attachment index. */
+  attachments: { key: number; media: Media }[];
+  reserves: boolean;
+}
+export interface AssetUda extends AssetBase {
+  token: TokenLight | null;
+}
+export type AssetCfa = Omit<AssetBase, 'ticker'> & { issuedSupply: bigint };
 export interface Assets {
   nia: AssetNia[];
+  uda: AssetUda[];
+  cfa: AssetCfa[];
   ifa: AssetIfaExact[];
   bfa: AssetBfaExact[];
 }
@@ -1023,6 +1174,44 @@ export function decodeNia(value: unknown): AssetNia {
     issuedSupply: supply(v.issuedSupply, 'issued supply', 'issuedSupply'),
   };
 }
+function decodeToken(value: unknown): TokenLight | null {
+  if (absent(value)) return null;
+  const t = record(value, 'token');
+  // A BTreeMap<u8, Media>: keys are the attachment indexes, as strings.
+  const attachments = Object.entries(
+    record(t.attachments, 'token attachments')
+  ).map(([key, media]) => {
+    if (!/^(0|[1-9]\d{0,2})$/.test(key) || Number(key) > 255)
+      invalid('token attachment index');
+    return { key: Number(key), media: decodeMedia(media) ?? invalid('media') };
+  });
+  return {
+    index: int(t.index, 'token index', 'u32'),
+    ticker: optStr(t.ticker, 'token ticker'),
+    name: optStr(t.name, 'token name'),
+    details: optStr(t.details, 'token details'),
+    embeddedMedia: bool(t.embeddedMedia, 'embeddedMedia'),
+    media: decodeMedia(t.media),
+    attachments: attachments.sort((a, b) => a.key - b.key),
+    reserves: bool(t.reserves, 'reserves'),
+  };
+}
+export function decodeUda(value: unknown): AssetUda {
+  const v = record(value, 'asset');
+  return {
+    ...decodeBase(v),
+    ticker: needStr(v.ticker, 'ticker', 'ticker'),
+    token: decodeToken(v.token),
+  };
+}
+/** A CFA has no ticker. */
+export function decodeCfa(value: unknown): AssetCfa {
+  const v = record(value, 'asset');
+  return {
+    ...decodeBase(v),
+    issuedSupply: supply(v.issuedSupply, 'issued supply', 'issuedSupply'),
+  };
+}
 export function decodeIfa(value: unknown): AssetIfaExact {
   const v = record(value, 'asset');
   const base = decodeBase(v);
@@ -1068,7 +1257,7 @@ export function decodeAssetMetadata(value: unknown): AssetMetadata {
   return {
     assetSchema: known(
       str(v.assetSchema, 'asset schema'),
-      ['Nia', 'Ifa', 'Bfa'] as const,
+      ASSET_SCHEMAS,
       'asset schema'
     ),
     name: str(v.name, 'asset name'),
@@ -1095,12 +1284,14 @@ export function decodeAssets(value: unknown): Assets {
     absent(items) ? [] : list(items, 'assets').map(decode);
   return {
     nia: bucket(v.nia, decodeNia),
+    uda: bucket(v.uda, decodeUda),
+    cfa: bucket(v.cfa, decodeCfa),
     ifa: bucket(v.ifa, decodeIfa),
     bfa: bucket(v.bfa, decodeBfa),
   };
 }
 
-function publicBase(value: AssetBase) {
+function publicBase(value: Omit<AssetBase, 'ticker'>) {
   return {
     assetId: value.assetId,
     name: value.name,
@@ -1143,13 +1334,47 @@ export function publicBfa(value: AssetBfaExact): AssetBfa {
     rejectListUrl: value.rejectListUrl ?? undefined,
   };
 }
-/** rgb-lib-wasm has no CFA or UDA schema: those lists stay empty. */
+function publicMedia(value: Media | null) {
+  return value === null ? undefined : { ...value };
+}
+export function publicUda(value: AssetUda): AssetUDA {
+  const { token } = value;
+  return {
+    ...publicBase(value),
+    ticker: value.ticker,
+    ...(token === null
+      ? {}
+      : {
+          token: {
+            index: token.index,
+            ticker: token.ticker ?? undefined,
+            name: token.name ?? undefined,
+            details: token.details ?? undefined,
+            embeddedMedia: token.embeddedMedia,
+            media: publicMedia(token.media),
+            attachments: token.attachments.map(({ key, media }) => ({
+              key,
+              filePath: media.filePath,
+              mime: media.mime,
+              digest: media.digest,
+            })),
+            reserves: token.reserves,
+          },
+        }),
+  };
+}
+export function publicCfa(value: AssetCfa): AssetCFA {
+  return {
+    ...publicBase(value),
+    issuedSupply: toNumber(value.issuedSupply, 'issuedSupply'),
+  };
+}
 export function publicAssets(value: Assets): WalletListAssets {
   return {
     nia: value.nia.map(publicNia),
     ifa: value.ifa.map(publicIfa),
-    cfa: [],
-    uda: [],
+    cfa: value.cfa.map(publicCfa),
+    uda: value.uda.map(publicUda),
     bfa: value.bfa.map(publicBfa),
   };
 }
@@ -1299,6 +1524,8 @@ export interface ReceiveData {
   expirationTimestamp: bigint;
   batchTransferIdx: number;
   publicKey: string;
+  /** A witness receive's address, for a later one to reuse; else null. */
+  address: string | null;
 }
 export function decodeReceive(value: unknown): ReceiveData {
   const v = record(value, 'receive data');
@@ -1308,15 +1535,19 @@ export function decodeReceive(value: unknown): ReceiveData {
     expirationTimestamp: big(v.expirationTimestamp, 'expiration'),
     batchTransferIdx: int(v.batchTransferIdx, 'batch transfer idx', 'i32'),
     publicKey: str(v.publicKey, 'public key'),
+    address: optStr(v.address, 'receive address'),
   };
 }
+/** `address` is left out when absent (a blind receive). */
 export function publicReceive(value: ReceiveData) {
+  const { address, ...rest } = value;
   return {
-    ...value,
+    ...rest,
     expirationTimestamp: toNumber(
       value.expirationTimestamp,
       'expirationTimestamp'
     ),
+    ...(address === null ? {} : { address }),
   };
 }
 
@@ -1332,13 +1563,12 @@ const INVOICE_NETWORKS: Readonly<Record<string, BitcoinNetwork>> = {
 /** beta.8 `TransportType` (`src/database/enums.rs`): its only variant. */
 const TRANSPORT_TYPES = ['JsonRpc'] as const;
 /**
- * The `AssetSchema` variants this engine handles. beta.8 also has `Uda` and
- * `Cfa`; the wallet opens without them, and an invoice or consignment of
- * those schemas is an unknown value here.
+ * Every beta.8 `AssetSchema`. Invoices, inspections and validations may name
+ * any of them, also a schema the wallet does not support.
  */
-const ASSET_SCHEMAS = [AssetSchema.Nia, AssetSchema.Ifa, 'Bfa'] as const;
-/** Every beta.8 `AssetSchema`, for the fields of an error. */
-const RUNTIME_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'] as const;
+const ASSET_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'] as const;
+/** An asset schema as the runtime names it. */
+export type RuntimeAssetSchema = (typeof ASSET_SCHEMAS)[number];
 const ENCRYPTIONS = ['Required', 'Unsupported', 'Optional'] as const;
 
 export interface Invoice {
@@ -1450,6 +1680,122 @@ function decodeReceivedMint(value: unknown): ReceivedMint {
     beforeBlock: big(v.beforeBlock, 'before block').toString(),
     evmChainId: big(v.evmChainId, 'EVM chain id').toString(),
     bridgeContract: str(v.bridgeContract, 'bridge contract'),
+  };
+}
+
+// ── engine-only results (engine-only.ts) ────────────────────────────────────
+
+export interface PsbtInspection {
+  txid: string;
+  inputs: { outpoint: Outpoint; amountSat: number; isMine: boolean }[];
+  outputs: {
+    /** Absent for a script with no address (an OP_RETURN). */
+    address?: string;
+    scriptPubkeyHex: string;
+    amountSat: number;
+    isOpReturn: boolean;
+    isMine: boolean;
+  }[];
+  totalInputSat: number;
+  totalOutputSat: number;
+  feeSat: number;
+  signatureCount: number;
+  sizeVbytes: number;
+}
+
+/** Satoshi amounts fit a number: 21e14 < 2^53. */
+function sats(value: unknown, field: string): number {
+  return toNumber(big(value, field), field);
+}
+
+export function decodePsbtInspection(value: unknown): PsbtInspection {
+  const v = record(value, 'PSBT inspection');
+  return {
+    txid: str(v.txid, 'txid'),
+    inputs: list(v.inputs, 'PSBT inputs').map((item) => {
+      const i = record(item, 'PSBT input');
+      const o = record(i.outpoint, 'outpoint');
+      return {
+        outpoint: {
+          txid: str(o.txid, 'txid'),
+          vout: int(o.vout, 'vout', 'u32'),
+        },
+        amountSat: sats(i.amountSat, 'amountSat'),
+        isMine: bool(i.isMine, 'isMine'),
+      };
+    }),
+    outputs: list(v.outputs, 'PSBT outputs').map((item) => {
+      const o = record(item, 'PSBT output');
+      const address = optStr(o.address, 'address');
+      return {
+        ...(address === null ? {} : { address }),
+        scriptPubkeyHex: str(o.scriptPubkeyHex, 'scriptPubkeyHex'),
+        amountSat: sats(o.amountSat, 'amountSat'),
+        isOpReturn: bool(o.isOpReturn, 'isOpReturn'),
+        isMine: bool(o.isMine, 'isMine'),
+      };
+    }),
+    totalInputSat: sats(v.totalInputSat, 'totalInputSat'),
+    totalOutputSat: sats(v.totalOutputSat, 'totalOutputSat'),
+    feeSat: sats(v.feeSat, 'feeSat'),
+    signatureCount: int(v.signatureCount, 'signature count', 'u32'),
+    sizeVbytes: sats(v.sizeVbytes, 'sizeVbytes'),
+  };
+}
+
+export interface WalletDescriptors {
+  colored: string;
+  vanilla: string;
+}
+
+export function decodeDescriptors(value: unknown): WalletDescriptors {
+  const v = record(value, 'descriptors');
+  return {
+    colored: str(v.colored, 'colored descriptor'),
+    vanilla: str(v.vanilla, 'vanilla descriptor'),
+  };
+}
+
+export interface ExportedContract {
+  contract: Uint8Array;
+  media: Uint8Array[];
+}
+
+function bytes(value: unknown, field: string): Uint8Array {
+  if (!(value instanceof Uint8Array) || value.length === 0) invalid(field);
+  return value;
+}
+
+export function decodeExportedContract(value: unknown): ExportedContract {
+  const v = record(value, 'exported contract');
+  return {
+    contract: bytes(v.contract, 'contract'),
+    media: list(v.media, 'contract media').map((m) => bytes(m, 'media')),
+  };
+}
+
+export interface SpvProofFill {
+  /** Witnesses the indexer gave no proof for, sorted by txid. */
+  withoutProof: { txid: string; details: string }[];
+  /** The consignment with the added proofs; absent when none was added. */
+  consignment?: Uint8Array;
+}
+
+export function decodeSpvProofFill(value: unknown): SpvProofFill {
+  const v = record(value, 'SPV proof fill');
+  const rewritten = bool(v.rewritten, 'rewritten');
+  const consignment = absent(v.consignment)
+    ? null
+    : bytes(v.consignment, 'consignment');
+  if (rewritten !== (consignment !== null)) invalid('SPV proof fill');
+  return {
+    withoutProof: list(v.withoutProof, 'witnesses without proof').map((w) => {
+      const r = record(w, 'witness without proof');
+      return { txid: str(r.txid, 'txid'), details: str(r.details, 'details') };
+    }),
+    ...(consignment === null
+      ? {}
+      : { consignment: new Uint8Array(consignment) }),
   };
 }
 
@@ -1951,7 +2297,7 @@ const ERROR_FIELD = {
     known(str(v, 'refresh failure details'), BITCOIN_NETWORKS, 'network'),
   // An enum with unit variants only, serialized as its name.
   'AssetSchema': (v: unknown, _f: string) =>
-    known(str(v, 'refresh failure details'), RUNTIME_SCHEMAS, 'asset schema'),
+    known(str(v, 'refresh failure details'), ASSET_SCHEMAS, 'asset schema'),
   'u64': (v: unknown, f: string) => big(v, f).toString(),
   'i32': (v: unknown, f: string) => String(int(v, f, 'i32')),
   'u16': (v: unknown, f: string) => String(int(v, f, 'u16')),

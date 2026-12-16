@@ -298,10 +298,11 @@ describe('allowRecklessSchemas on mainnet', () => {
     proxyEndpoint: 'rpcs://proxy.example/json-rpc',
   };
 
-  it('opens a mainnet wallet with NIA only by default', async () => {
+  it('opens a mainnet wallet with NIA, UDA and CFA by default', async () => {
     const { engine, args } = await ready({ params: MAINNET });
     const [data] = args('create');
-    assert.deepEqual(data.supportedSchemas, ['Nia']);
+    // rgb-lib allows these three on mainnet without allowRecklessSchemas.
+    assert.deepEqual(data.supportedSchemas, ['Nia', 'Uda', 'Cfa']);
     assert.equal(data.allowRecklessSchemas, false);
     assert.deepEqual(await engine.getBfaCapabilities(), {
       burn: false,
@@ -372,14 +373,26 @@ describe('allowRecklessSchemas on mainnet', () => {
       params: { ...MAINNET, allowRecklessSchemas: true },
     });
     const [data] = args('create');
-    assert.deepEqual(data.supportedSchemas, ['Nia', 'Ifa', 'Bfa']);
+    assert.deepEqual(data.supportedSchemas, [
+      'Nia',
+      'Uda',
+      'Cfa',
+      'Ifa',
+      'Bfa',
+    ]);
     assert.equal(data.allowRecklessSchemas, true);
     assert.equal((await engine.getBfaCapabilities()).bfa, true);
   });
 
   it('other networks always have every schema', async () => {
     const { args } = await ready({ params: { network: 'testnet' } });
-    assert.deepEqual(args('create')[0].supportedSchemas, ['Nia', 'Ifa', 'Bfa']);
+    assert.deepEqual(args('create')[0].supportedSchemas, [
+      'Nia',
+      'Uda',
+      'Cfa',
+      'Ifa',
+      'Bfa',
+    ]);
   });
 
   it('refuses a value that is not a boolean', () => {

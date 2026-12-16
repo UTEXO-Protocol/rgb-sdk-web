@@ -1152,7 +1152,7 @@ export const texts = [
     at: 'src/error.rs:866',
     text: "Send cancelled",
     sample: "Send cancelled",
-    code: 'NATIVE_ERROR',
+    code: 'SEND_CANCELLED',
   },
   {
     source: 'error',

@@ -47,12 +47,15 @@ import type {
 import { RgbLibWebBackend } from './backend.js';
 import * as consignments from './consignment.js';
 import type {
+  CheckProxyUrlOptions,
   ConsignmentData,
   ConsignmentInspection,
   ConsignmentValidation,
   ConsignmentValidationResult,
+  FillSpvProofsParams,
   InspectConsignmentOptions,
   RgbLibWebRuntimeOptions,
+  SpvProofFill,
   ValidateConsignmentOffchainParams,
   ValidateConsignmentParams,
 } from './consignment.js';
@@ -65,10 +68,45 @@ import type {
 } from './file-restore.js';
 import { restoreBackup as restoreBackupOp } from './operations.js';
 import type { RgbLibWebConfig, RgbLibWebUnlockParams } from './config.js';
-import type { BurnBeginResult } from './operations.js';
+import type {
+  BurnBeginResult,
+  RgbLibWebReceiveOptions,
+  RgbLibWebSendOptions,
+} from './operations.js';
+import type {
+  RgbLibWebDeleteTransfersParams,
+  RgbLibWebDrainParams,
+  RgbLibWebImportContractOptions,
+  RgbLibWebIssueAssetBfaParams,
+  RgbLibWebIssueAssetCfaParams,
+  RgbLibWebIssueAssetUdaParams,
+  RgbLibWebLinkParams,
+  RgbLibWebOutOfBandConsignmentOptions,
+} from './engine-only.js';
 
-export type { BurnBeginResult } from './operations.js';
+export type {
+  BurnBeginResult,
+  RgbLibWebReceiveOptions,
+  RgbLibWebSendOptions,
+} from './operations.js';
+export type {
+  RgbLibWebDeleteTransfersParams,
+  RgbLibWebDrainBeginResult,
+  RgbLibWebDrainParams,
+  RgbLibWebImportContractOptions,
+  RgbLibWebIssueAssetBfaParams,
+  RgbLibWebIssueAssetCfaParams,
+  RgbLibWebIssueAssetUdaParams,
+  RgbLibWebLinkBeginResult,
+  RgbLibWebLinkParams,
+  RgbLibWebOutOfBandConsignmentOptions,
+} from './engine-only.js';
 export type { RgbLibWebCallOptions } from './backend.js';
+export type {
+  ExportedContract as RgbLibWebExportedContract,
+  PsbtInspection as RgbLibWebPsbtInspection,
+  WalletDescriptors as RgbLibWebWalletDescriptors,
+} from './runtime/codec.js';
 export type { RgbLibWebRestoreBackupParams } from './file-restore.js';
 
 /** Params of a call the runtime can stop, with its optional `signal`. */
@@ -91,7 +129,10 @@ export interface RgbLibWebBeginEndFlows
   createUtxosBegin(
     params: Abortable<CreateUtxosBeginRequestModel>
   ): Promise<string>;
-  onchainSendBegin(params: Abortable<OnchainSendRequestModel>): Promise<string>;
+  /** `outOfBand` (`RgbLibWebSendOptions`) is engine-only. */
+  onchainSendBegin(
+    params: Abortable<OnchainSendRequestModel & RgbLibWebSendOptions>
+  ): Promise<string>;
   sendBtcBegin(params: Abortable<SendBtcBeginRequestModel>): Promise<string>;
   inflateBegin(params: Abortable<InflateAssetIfaRequestModel>): Promise<string>;
   /** Prepares a burn and reserves its inputs; nothing is signed or sent. */
@@ -209,6 +250,30 @@ export class RgbLibWeb
     params: ValidateConsignmentParams & RgbLibWebRuntimeOptions
   ): Promise<ConsignmentValidationResult> {
     return consignments.validateConsignment(consignment, params);
+  }
+
+  /**
+   * Resolves when `proxyUrl` (`rpc(s)://` or `http(s)://`) is an RGB proxy
+   * of the protocol version rgb-lib supports; rejects otherwise. Needs no
+   * wallet. Engine-only.
+   */
+  static checkProxyUrl(
+    proxyUrl: string,
+    options?: CheckProxyUrlOptions & RgbLibWebRuntimeOptions
+  ): Promise<void> {
+    return consignments.checkProxyUrl(proxyUrl, options);
+  }
+
+  /**
+   * Adds the SPV proofs the witnesses of a transfer consignment miss, from
+   * an Esplora indexer, without a wallet. `consignment` holds the new bytes
+   * when a proof was added. Engine-only.
+   */
+  static fillSpvProofs(
+    consignment: ConsignmentData,
+    params: FillSpvProofsParams & RgbLibWebRuntimeOptions
+  ): Promise<SpvProofFill> {
+    return consignments.fillSpvProofs(consignment, params);
   }
 
   /**
@@ -485,12 +550,17 @@ export class RgbLibWeb
       this.backend.checkIndexerUrl(url)
     );
   }
-  blindReceive(params: ReceiveParams) {
+  /** `RgbLibWebReceiveOptions` (quota, amount policy, encryption) are engine-only. */
+  blindReceive(params: ReceiveParams & RgbLibWebReceiveOptions) {
     return this.backend.guarded('blindReceive', () =>
       this.backend.receive('blindReceive', false, params)
     );
   }
-  witnessReceive(params: ReceiveParams) {
+  /**
+   * `RgbLibWebReceiveOptions` are engine-only. The result has `address`, which
+   * a later witness receive can reuse with `address`.
+   */
+  witnessReceive(params: ReceiveParams & RgbLibWebReceiveOptions) {
     return this.backend.guarded('witnessReceive', () =>
       this.backend.receive('witnessReceive', true, params)
     );
@@ -506,15 +576,170 @@ export class RgbLibWeb
     );
   }
 
-  onchainReceive(params: OnchainReceiveParams) {
+  onchainReceive(params: OnchainReceiveParams & RgbLibWebReceiveOptions) {
     return this.backend.guarded('onchainReceive', () =>
       this.backend.onchainReceive(params)
     );
   }
-  onchainSend(params: Abortable<OnchainSendRequestModel>) {
+  /**
+   * Pays an RGB invoice. `outOfBand: true` (engine-only) pays an invoice
+   * with no transport endpoint; see {@link provideOutOfBandAck}.
+   */
+  onchainSend(
+    params: Abortable<OnchainSendRequestModel & RgbLibWebSendOptions>
+  ) {
     return this.backend.guarded('onchainSend', () =>
       this.backend.onchainSend(params)
     );
+  }
+
+  // ── engine-only: rgb-lib-wasm features React Native and WDK do not have ──
+
+  /**
+   * Issues a UDA (Unique Digital Asset): one token, with optional media and
+   * up to 20 attachments, as bytes. Engine-only.
+   */
+  issueAssetUdaFromBytes(params: RgbLibWebIssueAssetUdaParams) {
+    return this.backend.guarded('issueAssetUdaFromBytes', () =>
+      this.backend.issueAssetUdaFromBytes(params)
+    );
+  }
+  /** Issues a CFA (Collectible Fungible Asset), media as bytes. Engine-only. */
+  issueAssetCfaFromBytes(params: RgbLibWebIssueAssetCfaParams) {
+    return this.backend.guarded('issueAssetCfaFromBytes', () =>
+      this.backend.issueAssetCfaFromBytes(params)
+    );
+  }
+  /**
+   * Issues a BFA (Bridged Fungible Asset) with mint rights and no units;
+   * mainnet needs `allowRecklessSchemas`. Engine-only.
+   */
+  issueAssetBfa(params: RgbLibWebIssueAssetBfaParams) {
+    return this.backend.guarded('issueAssetBfa', () =>
+      this.backend.issueAssetBfa(params)
+    );
+  }
+
+  /**
+   * Out of band, sender side: records the receiver's ACK of a send made with
+   * `outOfBand: true`. Resolves with the operation when this ACK completes
+   * the batch and its TX is broadcast, else `undefined`. Engine-only.
+   */
+  provideOutOfBandAck(recipientId: string) {
+    return this.backend.guarded('provideOutOfBandAck', () =>
+      this.backend.provideOutOfBandAck(recipientId)
+    );
+  }
+  /**
+   * Out of band, receiver side: takes the consignment the sender handed
+   * over (bytes or base64) for an invoice made with `outOfBand: true`,
+   * validates it and accepts it. The result is `refresh()`'s. Then give the
+   * sender the ACK. Engine-only.
+   */
+  provideOutOfBandConsignment(
+    consignment: ConsignmentData,
+    options?: Abortable<RgbLibWebOutOfBandConsignmentOptions>
+  ) {
+    return this.backend.guarded('provideOutOfBandConsignment', () =>
+      this.backend.provideOutOfBandConsignment(consignment, options)
+    );
+  }
+
+  /**
+   * An asset's contract (without bundles) and its media, as bytes, for
+   * {@link importContract} on another wallet. Engine-only.
+   */
+  exportContract(assetId: string) {
+    return this.backend.guarded('exportContract', () =>
+      this.backend.exportContract(assetId)
+    );
+  }
+  /**
+   * Makes an asset known to this wallet from its contract (bytes or base64)
+   * and media, as {@link exportContract} gives them. Engine-only.
+   */
+  importContract(
+    contract: ConsignmentData,
+    options?: RgbLibWebImportContractOptions
+  ) {
+    return this.backend.guarded('importContract', () =>
+      this.backend.importContract(contract, options)
+    );
+  }
+  /**
+   * What a PSBT (base64) spends and pays, and which inputs and outputs are
+   * this wallet's, without signing or changing it. Engine-only.
+   */
+  inspectPsbt(psbt: string) {
+    return this.backend.guarded('inspectPsbt', () =>
+      this.backend.inspectPsbt(psbt)
+    );
+  }
+  /**
+   * The colored and vanilla output descriptors. **A wallet opened from a
+   * mnemonic gives descriptors that hold its account private keys**: treat
+   * them as the mnemonic. Engine-only.
+   */
+  getDescriptors() {
+    return this.backend.guarded('getDescriptors', () =>
+      this.backend.getDescriptors()
+    );
+  }
+  /**
+   * rgb-lib's `drainTo`: sends every UTXO, colored ones included, to
+   * `address`. **It destroys the wallet's RGB assets**, so
+   * `destroyAssets: true` is required. Resolves with the txid. Engine-only;
+   * not core's `drainTo`, which sends the vanilla balance only.
+   */
+  drainWalletTo(params: Abortable<RgbLibWebDrainParams>) {
+    return this.backend.guarded('drainWalletTo', () =>
+      this.backend.drainWalletTo(params)
+    );
+  }
+  /**
+   * {@link drainWalletTo} in two steps: the unsigned PSBT to sign elsewhere,
+   * with its inputs reserved until {@link drainWalletEnd} or
+   * `abortPendingVanillaTx`. Engine-only.
+   */
+  drainWalletBegin(params: Abortable<RgbLibWebDrainParams>) {
+    return this.backend.guarded('drainWalletBegin', () =>
+      this.backend.drainWalletBegin(params)
+    );
+  }
+  /** Broadcasts a signed {@link drainWalletBegin} PSBT. Engine-only. */
+  drainWalletEnd(params: { signedPsbt: string }) {
+    return this.backend.guarded('drainWalletEnd', () =>
+      this.backend.drainWalletEnd(params)
+    );
+  }
+  /**
+   * rgb-lib's `deleteTransfers`: deletes failed transfers, one batch or all.
+   * Resolves `true` when any was deleted. Engine-only.
+   */
+  deleteFailedTransfers(params?: RgbLibWebDeleteTransfersParams) {
+    return this.backend.guarded('deleteFailedTransfers', () =>
+      this.backend.deleteFailedTransfers(params)
+    );
+  }
+  /**
+   * Links an IFA or BFA asset that has the link right to another contract.
+   * Mainnet needs `allowRecklessSchemas`. Engine-only.
+   */
+  link(params: Abortable<RgbLibWebLinkParams>) {
+    return this.backend.guarded('link', () => this.backend.link(params));
+  }
+  /**
+   * {@link link} in two steps: the unsigned PSBT to sign elsewhere; release
+   * its inputs with `failTransfers` if it is not approved. Engine-only.
+   */
+  linkBegin(params: Abortable<RgbLibWebLinkParams>) {
+    return this.backend.guarded('linkBegin', () =>
+      this.backend.linkBegin(params)
+    );
+  }
+  /** Broadcasts a signed {@link linkBegin} PSBT. Engine-only. */
+  linkEnd(params: { signedPsbt: string }) {
+    return this.backend.guarded('linkEnd', () => this.backend.linkEnd(params));
   }
 
   listTransfers(assetId?: string) {

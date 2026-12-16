@@ -41,9 +41,38 @@ export interface RgbLibWebOptions {
   witnessVersion?: RgbLibWebWitnessVersion;
   maxAllocationsPerUtxo?: number;
   /**
+   * Reuse the wallet's first vanilla (bitcoin) address: rgb-lib-wasm's
+   * `addressReuseVanilla`. Default `true`, as in wdk-wallet-rgb. With `true`,
+   * `getAddress()` always returns that address and the bitcoin change of the
+   * wallet's transactions goes to it, so **all the wallet's bitcoin activity
+   * is linkable on-chain**. With `false`, every `getAddress()` gives a new
+   * address.
+   *
+   * Fixed when the wallet is created: the wallet stores it, so opening it, or
+   * restoring a VSS backup into it, with another value fails with
+   * rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and
+   * `RgbLibWeb.restoreBackup()` refuses a file made with another value
+   * (`INVALID_PARAMS`). Colored addresses: see `reuseColoredAddresses`.
+   */
+  reuseAddresses?: boolean;
+  /**
+   * Reuse the wallet's first colored address for the colored outputs rgb-lib
+   * picks: rgb-lib-wasm's `addressReuseColoredAuto`. Default `false`. These
+   * are the UTXOs of `createUtxos` and the change of RGB operations; the new
+   * supply of an inflation and a witness receive without an address still
+   * get new addresses. With `true`, **those outputs are linkable on-chain**.
+   * Engine-only (React Native and WDK have no such option).
+   *
+   * Fixed when the wallet is created, as `reuseAddresses` is: another value
+   * on a stored wallet or a VSS backup fails with `WalletSettingMismatch`
+   * (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file
+   * (`INVALID_PARAMS`).
+   */
+  reuseColoredAddresses?: boolean;
+  /**
    * rgb-lib's `allowRecklessSchemas`, default `false`. rgb-lib refuses to
    * open a mainnet wallet that supports IFA or BFA unless it is `true`. With
-   * `false`, a mainnet wallet opens with NIA only, and the IFA and BFA
+   * `false`, a mainnet wallet opens with NIA, UDA and CFA, and the IFA and BFA
    * operations reject with `UNSUPPORTED_CAPABILITY`. With `true`, it opens
    * with every schema and rgb-lib logs a warning. Other networks always have
    * every schema.
@@ -280,12 +309,17 @@ export function validateWalletParams(params: RgbLibWebParams) {
     1,
     0xffffffff
   );
-  // Removed with @utexo/rgb-lib-wasm 1.0.0-beta.7, which has no address reuse.
-  const reuse = (params as { reuseAddresses?: unknown }).reuseAddresses;
-  if (reuse !== undefined && reuse !== false) {
-    invalidConfig(
-      'reuseAddresses was removed: every getAddress and witnessReceive gives a new address, as in rgb-lib'
-    );
+  if (
+    params.reuseAddresses !== undefined &&
+    typeof params.reuseAddresses !== 'boolean'
+  ) {
+    invalidConfig('reuseAddresses must be a boolean');
+  }
+  if (
+    params.reuseColoredAddresses !== undefined &&
+    typeof params.reuseColoredAddresses !== 'boolean'
+  ) {
+    invalidConfig('reuseColoredAddresses must be a boolean');
   }
   if (
     params.allowRecklessSchemas !== undefined &&
@@ -388,7 +422,7 @@ function url(value: string, protocols: readonly string[], field: string) {
   return value;
 }
 
-function proxyEndpoint(value: string) {
+export function proxyEndpoint(value: string) {
   url(value, ['https://', 'http://', 'rpcs://', 'rpc://'], 'proxyEndpoint');
   return value.replace(/^https:/, 'rpcs:').replace(/^http:/, 'rpc:');
 }

@@ -84,6 +84,36 @@ function plan(mods) {
           rejectListUrl: null,
         }),
     },
+    inspectPsbt: { call: (e) => e.inspectPsbt('cHNidP8=') },
+    getDescriptors: { call: (e) => e.getDescriptors() },
+    exportContract: { call: (e) => e.exportContract('rgb:golden') },
+    issueAssetUda: {
+      call: (e) =>
+        e.issueAssetUdaFromBytes({
+          ticker: 'GLU',
+          name: 'Golden UDA',
+          precision: 0,
+        }),
+    },
+    issueAssetCfa: {
+      call: (e) =>
+        e.issueAssetCfaFromBytes({
+          name: 'Golden CFA',
+          precision: 0,
+          amounts: [1],
+        }),
+    },
+    issueAssetBfa: {
+      call: (e) =>
+        e.issueAssetBfa({
+          ticker: 'GLB',
+          name: 'Golden BFA',
+          precision: 6,
+          mintRights: 1,
+          chainId: 42161,
+          contractAddress: `0x${'e'.repeat(40)}`,
+        }),
+    },
     blindReceive: {
       call: (e) => e.blindReceive({ assetId: ASSET, amount: 1 }),
     },
@@ -107,6 +137,14 @@ function plan(mods) {
     validateConsignment: {
       static: (runtime) =>
         RgbLibWeb.validateConsignment(CONSIGNMENT, {
+          network: 'regtest',
+          indexerUrl: ONLINE.indexerUrl,
+          runtime,
+        }),
+    },
+    fillSpvProofs: {
+      static: (runtime) =>
+        RgbLibWeb.fillSpvProofs(CONSIGNMENT, {
           network: 'regtest',
           indexerUrl: ONLINE.indexerUrl,
           runtime,

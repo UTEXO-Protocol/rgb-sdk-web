@@ -108,6 +108,18 @@ describe('RgbLibWeb.inspectConsignment', () => {
     assert.equal(concealed.isConcealed, true);
   });
 
+  for (const schema of ['Uda', 'Cfa'])
+    it(`decodes a ${schema} consignment`, async () => {
+      const runtime = fake({
+        inspectConsignment: () => ({
+          ...structuredClone(INSPECTION),
+          assetSchema: schema,
+        }),
+      });
+      const { value } = await inspect(BYTES, {}, runtime);
+      assert.equal(value.assetSchema, schema);
+    });
+
   it('maps a runtime error to its code', async () => {
     const runtime = fake({
       inspectConsignment: () => {
@@ -349,6 +361,18 @@ describe('RgbLibWeb.validateConsignment', () => {
     assert.equal('blockHash' in mined, false);
   });
 
+  for (const schema of ['Uda', 'Cfa'])
+    it(`decodes a valid ${schema} consignment and its inspection`, async () => {
+      const inspection = {
+        ...structuredClone(INSPECTION),
+        assetSchema: schema,
+      };
+      const value = wire({ assetSchema: schema, inspection });
+      const { value: result } = await run(BYTES, {}, runtimeWith(value));
+      assert.equal(result.assetSchema, schema);
+      assert.equal(result.inspection.assetSchema, schema);
+    });
+
   it('rejects unknown statuses, warnings and schemas as INVALID_NATIVE_RESPONSE', async () => {
     const bad = [
       wire({
@@ -361,7 +385,7 @@ describe('RgbLibWeb.validateConsignment', () => {
       }),
       wire({ warnings: [{ future: { details: 'x' } }] }),
       wire({ warnings: ['unsafeHistory'] }),
-      wire({ assetSchema: 'Cfa' }),
+      wire({ assetSchema: 'Rgb25' }),
       wire({ safeHeight: -1 }),
       wire({ witnesses: 'none' }),
     ];

@@ -61,7 +61,7 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
       { label: 'witness', witness: true, donation: false },
       { label: 'donation', witness: false, donation: true },
     ];
-    let paid = 0;
+    let paid = 0n;
     for (const v of variations) {
       // The receiver does not know the asset yet, so the invoice is blank and
       // the sender names the asset (rgb-lib refuses an unknown assetId).
@@ -86,7 +86,7 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
         batchTransferIdx: { type: 'number' },
       });
       expectNoWireKeys(sent);
-      paid += SEND_AMOUNT;
+      paid += BigInt(SEND_AMOUNT);
 
       await settle([receiver, sender], async () => {
         const ts = await wcall(sender, 'listTransfers', assetId);
@@ -102,7 +102,7 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
       report(`receiver: balance after ${v.label}`, recvBalance);
       expect(recvBalance.settled).toBe(paid);
       expect((await wcall(sender, 'getAssetBalance', assetId)).settled).toBe(
-        1000 - paid
+        1000n - paid
       );
     }
 
@@ -110,15 +110,13 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
     expectEach(senderTransfers, TRANSFER_FIELDS);
     // Each send reports what it sent, not its change.
     expect(
-      senderTransfers
-        .filter((t) => t.kind === 'Send')
-        .map((t) => t.amountBaseUnits)
-    ).toEqual(variations.map(() => String(SEND_AMOUNT)));
+      senderTransfers.filter((t) => t.kind === 'Send').map((t) => t.amount)
+    ).toEqual(variations.map(() => BigInt(SEND_AMOUNT)));
     const receiverTransfers = await wcall(receiver, 'listTransfers', assetId);
     report('receiver: listTransfers', receiverTransfers);
     expectEach(receiverTransfers, TRANSFER_FIELDS);
-    expect(receiverTransfers.map((t) => t.amountBaseUnits)).toEqual(
-      variations.map(() => String(SEND_AMOUNT))
+    expect(receiverTransfers.map((t) => t.amount)).toEqual(
+      variations.map(() => BigInt(SEND_AMOUNT))
     );
     expect(
       receiverTransfers.filter((t) => t.kind === 'ReceiveBlind').length
@@ -136,7 +134,7 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
       invoice: named.invoice,
     });
     expect(decoded.assetId).toBe(assetId);
-    expect(decoded.assignment).toMatchObject({ type: 'Fungible', amount: 7 });
+    expect(decoded.assignment).toMatchObject({ type: 'Fungible', amount: 7n });
   } finally {
     await close();
   }
@@ -186,7 +184,9 @@ test('D: onchainSend rejects a blank invoice with no assetId and a witness invoi
     expect(noWitnessData.operation).toBe('onchainSend');
 
     // Nothing was sent: the whole supply is still with the issuer.
-    expect((await wcall(sender, 'getAssetBalance', assetId)).settled).toBe(100);
+    expect((await wcall(sender, 'getAssetBalance', assetId)).settled).toBe(
+      100n
+    );
   } finally {
     await close();
   }

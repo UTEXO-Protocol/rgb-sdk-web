@@ -87,7 +87,7 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
   });
   report('burnEnd of a declined burn', refused.detail);
   expect(refused.operation).toBe('burnEnd');
-  expect(await settled(page, assetId)).toBe(ISSUED);
+  expect(await settled(page, assetId)).toBe(BigInt(ISSUED));
 
   // Approved: what was shown is what reaches the chain.
   const begun = await wcall(page, 'beginEnd.burnBegin', burn(BURNED));
@@ -125,7 +125,7 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
 
   await settle(
     [page],
-    async () => (await settled(page, assetId)) === ISSUED - BURNED
+    async () => (await settled(page, assetId)) === BigInt(ISSUED - BURNED)
   );
   expect(await wcall(page, 'beginEnd.burnEnd', { signedPsbt })).toEqual(ended);
   const transfer = (await wcall(page, 'listTransfers', assetId)).find(
@@ -135,7 +135,7 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
   expect(transfer).toMatchObject({
     kind: 'Burn',
     status: 'Settled',
-    amountBaseUnits: String(BURNED),
+    amount: BigInt(BURNED),
   });
 
   // The burn's consignment proves it (WebRGB's burn proof), as base64.
@@ -203,7 +203,7 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
     ).toEqual(inflated);
     await settle(
       [sender],
-      async () => (await settled(sender, assetId)) === ISSUED + INFLATED
+      async () => (await settled(sender, assetId)) === BigInt(ISSUED + INFLATED)
     );
 
     const invoice = await wcall(receiver, 'onchainReceive', {
@@ -233,7 +233,7 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
         (t) => t.recipientId === invoice.recipientId && t.status === 'Settled'
       );
     });
-    expect(await settled(receiver, assetId)).toBe(SENT);
+    expect(await settled(receiver, assetId)).toBe(BigInt(SENT));
     expect(
       await wcall(sender, 'beginEnd.onchainSendEnd', { signedPsbt: signedSend })
     ).toEqual(sent);
@@ -278,7 +278,7 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
         .flatMap((o) => o.transitions)
         .flatMap((t) => t.outputs)
         .filter((o) => o.isTerminal && o.assignment.type === 'Fungible');
-      expect(terminal.map((o) => o.assignment.amount)).toContain(SENT);
+      expect(terminal.map((o) => o.assignment.amount)).toContain(BigInt(SENT));
       // rgb-lib-wasm 1.0.0-beta.8 removed the offchain validator.
       const validation = await scallError(
         page,
@@ -556,7 +556,7 @@ test('H: a failed inflate, burn or send leaves no transfer, also after a reload'
     });
 
     // Each one needs the only allocation of its kind.
-    let balance = ISSUED;
+    let balance = BigInt(ISSUED);
     for (const [method, params, cut, change] of [
       [
         'inflate',
@@ -599,7 +599,7 @@ test('H: a failed inflate, burn or send leaves no transfer, also after a reload'
       const { txid } = await wcall(page, method, params);
       expect(txid).toMatch(HEX_32);
 
-      balance += change;
+      balance += BigInt(change);
       // A broadcast can reach the mining node late: 8 rounds can be too few.
       await settle(
         [receiver, page],
@@ -607,7 +607,7 @@ test('H: a failed inflate, burn or send leaves no transfer, also after a reload'
         20
       );
     }
-    expect(await settled(receiver, assetId)).toBe(SENT);
+    expect(await settled(receiver, assetId)).toBe(BigInt(SENT));
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }

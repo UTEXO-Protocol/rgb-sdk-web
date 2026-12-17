@@ -93,7 +93,7 @@ test('E: state survives destroy and a page reload; an empty profile starts empty
     const assets = await wcall(page, 'listAssets');
     report('reopened: listAssets', assets);
     expect((assets.nia ?? []).map((a) => a.assetId)).toContain(assetId);
-    expect((await wcall(page, 'getAssetBalance', assetId)).settled).toBe(42);
+    expect((await wcall(page, 'getAssetBalance', assetId)).settled).toBe(42n);
     const unspents = await wcall(page, 'listUnspents', { skipSync: true });
     expect(
       unspents.filter((u) => u.utxo.colorable).length
@@ -233,7 +233,7 @@ test('E: a byte backup restores into a new profile with RgbLibWeb.restoreBackup(
       indexerUrl: STAND.indexerUrl,
       proxyEndpoint: STAND.proxyEndpoint,
     });
-    expect((await wcall(other, 'getAssetBalance', assetId)).settled).toBe(77);
+    expect((await wcall(other, 'getAssetBalance', assetId)).settled).toBe(77n);
 
     const { mnemonic, dataDir } = boot;
     await checkAfterRestore(browser, other, { mnemonic, dataDir }, check);

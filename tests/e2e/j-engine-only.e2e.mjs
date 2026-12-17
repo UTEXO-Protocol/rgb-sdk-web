@@ -206,10 +206,10 @@ test('J: an invoice with no endpoint needs outOfBand, and the out-of-band flow s
 
     await settle([receiver, sender], async () => {
       const [got, left] = await Promise.all([
-        balanceOf(receiver, assetId).catch(() => 0),
+        balanceOf(receiver, assetId).catch(() => 0n),
         balanceOf(sender, assetId),
       ]);
-      return got === 7 && left === 93;
+      return got === 7n && left === 93n;
     });
   } finally {
     await close();
@@ -239,7 +239,7 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
       media: png,
     });
     report('issueAssetCfaFromBytes', cfa);
-    expect(cfa.issuedSupply).toBe(50);
+    expect(cfa.issuedSupply).toBe(50n);
     expect(cfa.media?.mime).toBeTruthy();
     const uda = await wcall(sender, 'issueAssetUdaFromBytes', {
       ticker: 'E2EU',
@@ -289,7 +289,7 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
       const got = await wcall(receiver, 'listAssets');
       const cfaGot = got.cfa.find((x) => x.assetId === cfa.assetId);
       const udaGot = got.uda.find((x) => x.assetId === uda.assetId);
-      return cfaGot?.balance.settled === 20 && udaGot?.balance.settled === 1;
+      return cfaGot?.balance.settled === 20n && udaGot?.balance.settled === 1n;
     });
     report('receiver assets', await wcall(receiver, 'listAssets'));
 
@@ -469,7 +469,7 @@ test('J: checkProxyUrl and fillSpvProofs need no wallet', async ({
     });
     await settle(
       [receiver, sender],
-      async () => (await balanceOf(sender, assetId)) === 7
+      async () => (await balanceOf(sender, assetId)) === 7n
     );
     const consignment = await wcall(
       sender,

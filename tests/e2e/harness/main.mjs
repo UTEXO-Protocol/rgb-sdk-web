@@ -39,11 +39,12 @@ let captureLabel = 'unlabeled';
 const captured = [];
 const statusEl = document.getElementById('status');
 
-// Bytes cross the page boundary as { $bytes: [...] }, both ways.
+// Bytes cross the page boundary as { $bytes: [...] }, both ways. A bigint
+// (every RGB amount) goes out as { $bigint: '<decimal>' }; client.mjs revives it.
 const enc = (v) =>
   JSON.stringify(v ?? null, (_k, x) =>
     typeof x === 'bigint'
-      ? x.toString()
+      ? { $bigint: x.toString() }
       : x instanceof Uint8Array
         ? { $bytes: Array.from(x) }
         : x

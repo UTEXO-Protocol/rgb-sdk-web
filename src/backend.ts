@@ -1090,7 +1090,7 @@ export class RgbLibWebBackend {
       params,
       false,
       (s, v, batch) =>
-        ops.onchainSendBatch.begin(s, v, batch, this.onlineContext(), false)
+        ops.onchainSendBatch.beginReserving(s, v, batch, this.onlineContext())
     );
   }
 

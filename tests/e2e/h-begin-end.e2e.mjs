@@ -211,17 +211,19 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
       durationSeconds: 3600,
       witness: false,
     });
-    const unsignedSend = await wcall(sender, 'beginEnd.onchainSendBegin', {
+    const begun = await wcall(sender, 'beginEnd.onchainSendBegin', {
       invoice: invoice.invoice,
       assetId,
       amount: SENT,
       feeRate: 2,
     });
-    const signedSend = await sign(sender, unsignedSend);
+    const signedSend = await sign(sender, begun.psbt);
     const sent = await wcall(sender, 'beginEnd.onchainSendEnd', {
       signedPsbt: signedSend,
     });
     expect(sent.txid).toMatch(HEX_32);
+    // The begin named the batch transfer the end completed.
+    expect(sent.batchTransferIdx).toBe(begun.batchTransferIdx);
     expect(
       await wcall(sender, 'beginEnd.onchainSendEnd', { signedPsbt: signedSend })
     ).toEqual(sent);

@@ -53,8 +53,26 @@ runEngineConformanceChecks({
   name: 'adapters/rgb-lib-wasm RgbLibWeb',
   engineClass: RgbLibWeb,
   createEngineSync: () => create().engine,
-  // Core contract v2 call checks, over the fake runtime.
-  createEngine: async () => (await ready()).engine,
+  // Core contract v2 call checks, over the fake runtime. The fake's
+  // blindReceive invoice decodes as the one core asks for: 5 units.
+  createEngine: async () =>
+    (
+      await ready({
+        invoice: {
+          recipientId: 'utxob:conformance',
+          assetSchema: 'Nia',
+          assetId: ASSET_ID,
+          assignment: { Fungible: 5n },
+          assignmentName: null,
+          network: 'Regtest',
+          expirationTimestamp: null,
+          transportEndpoints: ['rpc://proxy'],
+          publicKey: 'pk',
+          encryption: 'Required',
+          unknownQueryParams: {},
+        },
+      })
+    ).engine,
   extensions: [
     'maintenance',
     'burn',
@@ -503,8 +521,11 @@ describe('RgbLibWeb mapping', () => {
   it('refresh passes assetId, filter and skipSync to rgb-lib (C5)', async () => {
     const { engine, runtime } = await ready();
     await engine.refresh();
+    // Every rgb-lib RefreshTransferStatus (core RefreshFilterStatus).
     const filter = [
       { status: 'WaitingCounterparty', incoming: true },
+      { status: 'WaitingSafeHeight', incoming: false },
+      { status: 'WaitingBroadcast', incoming: true },
       { status: 'WaitingConfirmations', incoming: false },
     ];
     await engine.refresh({ assetId: ASSET_ID, filter, skipSync: true });
@@ -521,8 +542,8 @@ describe('RgbLibWeb mapping', () => {
 
   for (const [label, options] of [
     [
-      'a status rgb-lib refresh has but core does not',
-      { filter: [{ status: 'WaitingSafeHeight', incoming: true }] },
+      'a status rgb-lib refresh does not take',
+      { filter: [{ status: 'Initiated', incoming: true }] },
     ],
     ['a settled status', { filter: [{ status: 'Settled', incoming: true }] }],
     [
@@ -966,13 +987,13 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
         'rgb:b': invoiceOf({ recipientId: 'utxob:b' }),
       }),
     });
-    const psbt = await engine.beginEnd.onchainSendBatchBegin({
+    const begun = await engine.beginEnd.onchainSendBatchBegin({
       recipients: [
         { invoice: 'rgb:a', amount: 1 },
         { invoice: 'rgb:b', amount: 2 },
       ],
     });
-    assert.equal(psbt, 'psbt-send');
+    assert.deepEqual(begun, { psbt: 'psbt-send', batchTransferIdx: 9 });
     const begin = runtime.calls.find((c) => c.name === 'sendBegin').args;
     assert.equal(begin[1][ASSET_ID].length, 2);
     assert.equal(begin[8], false);
@@ -1005,11 +1026,11 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       'onchainSendBatch'
     );
     assert.equal(names().includes('sendBegin'), false);
-    assert.equal(
+    assert.deepEqual(
       await engine.beginEnd.onchainSendBatchBegin({
         recipients: [{ invoice: 'rgb:a', amount: 1 }],
       }),
-      'psbt-send'
+      { psbt: 'psbt-send', batchTransferIdx: 9 }
     );
   });
 });

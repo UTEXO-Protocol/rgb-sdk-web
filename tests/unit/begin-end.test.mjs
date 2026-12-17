@@ -305,11 +305,12 @@ describe('burnEnd', () => {
 describe('onchainSend in steps', () => {
   it('begin applies the invoice rules and returns the unsigned PSBT', async () => {
     const { engine, names } = await ready({ invoice: INVOICE });
-    const psbt = await engine.beginEnd.onchainSendBegin({
+    const begun = await engine.beginEnd.onchainSendBegin({
       invoice: 'rgb:invoice',
       feeRate: 2,
     });
-    assert.equal(psbt, PSBT);
+    // The batch transfer the begin recorded, to release it if abandoned.
+    assert.deepEqual(begun, { psbt: PSBT, batchTransferIdx: 9 });
     assert.ok(!names().includes('signPsbt'));
     assert.ok(!names().includes('sendEnd'));
   });

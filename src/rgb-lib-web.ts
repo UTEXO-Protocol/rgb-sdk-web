@@ -33,6 +33,7 @@ import type {
   ListAssetsOptions,
   OnchainReceiveParams,
   OnchainSendBatchRequestModel,
+  OnchainSendBeginResult,
   OnchainSendRequestModel,
   ReadOptions,
   ReceiveParams,
@@ -132,14 +133,14 @@ export interface RgbLibWebBeginEndFlows
   /** `outOfBand` (`RgbLibWebSendOptions`) is engine-only. */
   onchainSendBegin(
     params: Abortable<OnchainSendRequestModel & RgbLibWebSendOptions>
-  ): Promise<string>;
+  ): Promise<OnchainSendBeginResult>;
   /**
    * Begins `onchainSendBatch` and reserves its inputs; finish it with
    * `onchainSendEnd`, or release it with `failTransfers({ batchTransferIdx })`.
    */
   onchainSendBatchBegin(
     params: Abortable<OnchainSendBatchRequestModel>
-  ): Promise<string>;
+  ): Promise<OnchainSendBeginResult>;
   sendBtcBegin(params: Abortable<SendBtcBeginRequestModel>): Promise<string>;
   inflateBegin(params: Abortable<InflateAssetIfaRequestModel>): Promise<string>;
   /** Prepares a burn and reserves its inputs; nothing is signed or sent. */

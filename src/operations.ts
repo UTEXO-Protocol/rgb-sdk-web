@@ -47,9 +47,11 @@ import type {
   IssueAssetNiaRequestModel,
   ListAssetsOptions,
   OnchainSendBatchRequestModel,
+  OnchainSendBeginResult,
   OnchainSendRequestModel,
   ReceiveAssignmentKind,
   ReceiveParams,
+  RefreshFilterStatus,
   RefreshOptions,
   SendAssetEndRequestModel,
   SendBtcBeginRequestModel,
@@ -936,7 +938,7 @@ async function beginSend(
   v: ReturnType<typeof prepareSend>,
   online: OnlineContext,
   dryRun: boolean
-): Promise<string> {
+): Promise<SendBegun> {
   const handle = s.connected();
   const recipient = resolveRecipient(s, v, 'onchainSend');
   const begun = codec.record(
@@ -954,7 +956,36 @@ async function beginSend(
     ),
     'send begin result'
   );
-  return codec.str(begun.psbt, 'PSBT');
+  return sendBegun(begun);
+}
+
+/**
+ * rgb-lib's `SendBeginResult`: the PSBT, and the batch transfer the begin
+ * recorded (null for a dry run, which records nothing).
+ */
+interface SendBegun {
+  psbt: string;
+  batchTransferIdx: number | null;
+}
+
+function sendBegun(begun: Record<string, unknown>): SendBegun {
+  return {
+    psbt: codec.str(begun.psbt, 'PSBT'),
+    batchTransferIdx:
+      begun.batchTransferIdx === null || begun.batchTransferIdx === undefined
+        ? null
+        : codec.int(begun.batchTransferIdx, 'batch transfer idx', 'i32'),
+  };
+}
+
+/** What a send begin returns (core `OnchainSendBeginResult`). */
+function sendBeginResult(begun: SendBegun): OnchainSendBeginResult {
+  if (begun.batchTransferIdx === null)
+    throw new RgbLibWebError(
+      'INVALID_NATIVE_RESPONSE',
+      'The send begin recorded no batch transfer'
+    );
+  return { psbt: begun.psbt, batchTransferIdx: begun.batchTransferIdx };
 }
 
 // ── batch send (core onchainSendBatch, C4) ──────────────────────────────────
@@ -1000,13 +1031,6 @@ function witnessDataOf(value: unknown, field: string) {
  */
 export const onchainSendBatch = {
   prepare(p: OnchainSendBatchRequestModel): PreparedBatch {
-    if (p.skipSync === true)
-      throw new RgbLibWebError(
-        'UNSUPPORTED_CAPABILITY',
-        'onchainSendBatch always syncs on RGB_L1; skipSync: true is not supported',
-        'onchainSendBatch'
-      );
-    skipSyncOf(p.skipSync);
     if (!Array.isArray(p.recipients) || p.recipients.length === 0)
       throw new ValidationError(
         'recipients must be a non-empty array',
@@ -1083,7 +1107,7 @@ export const onchainSendBatch = {
     batch: ResolvedBatch,
     online: OnlineContext,
     dryRun: boolean
-  ): Promise<string> {
+  ): Promise<SendBegun> {
     const begun = codec.record(
       await s.wallet.sendBegin(
         s.connected(),
@@ -1099,7 +1123,16 @@ export const onchainSendBatch = {
       ),
       'send begin result'
     );
-    return codec.str(begun.psbt, 'PSBT');
+    return sendBegun(begun);
+  },
+  /** Begins and reserves (`onchainSendBatchBegin`). */
+  async beginReserving(
+    s: WasmSession,
+    v: PreparedBatch,
+    batch: ResolvedBatch,
+    online: OnlineContext
+  ): Promise<OnchainSendBeginResult> {
+    return sendBeginResult(await this.begin(s, v, batch, online, false));
   },
   /** Begin (a dry run), sign with the wallet keys, end: one queued task. */
   async execute(
@@ -1108,7 +1141,7 @@ export const onchainSendBatch = {
     batch: ResolvedBatch,
     online: OnlineContext
   ) {
-    const signed = s.sign(await this.begin(s, v, batch, online, true));
+    const signed = s.sign((await this.begin(s, v, batch, online, true)).psbt);
     return codec.publicOperation(
       codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
     );
@@ -1118,7 +1151,7 @@ export const onchainSendBatch = {
 export const onchainSend = operation({
   prepare: prepareSend,
   async execute(s: WasmSession, v, online: OnlineContext) {
-    const signed = s.sign(await beginSend(s, v, online, true));
+    const signed = s.sign((await beginSend(s, v, online, true)).psbt);
     return codec.publicOperation(
       codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
     );
@@ -1260,8 +1293,8 @@ export const abortPendingVanillaTx = {
 
 export const onchainSendBegin = operation({
   prepare: prepareSend,
-  execute: (s: WasmSession, v, online: OnlineContext) =>
-    beginSend(s, v, online, false),
+  execute: async (s: WasmSession, v, online: OnlineContext) =>
+    sendBeginResult(await beginSend(s, v, online, false)),
 });
 
 export const onchainSendEnd = operation({
@@ -1628,11 +1661,13 @@ function receivedMintAssetId(
   return assetId;
 }
 
-/** rgb-lib's `RefreshTransferStatus` values core's `RefreshFilter` allows. */
+/** rgb-lib's `RefreshTransferStatus` values: core's `RefreshFilterStatus`. */
 const REFRESH_FILTER_STATUSES = [
   'WaitingCounterparty',
+  'WaitingSafeHeight',
+  'WaitingBroadcast',
   'WaitingConfirmations',
-] as const;
+] as const satisfies readonly RefreshFilterStatus[];
 
 /** A checked `refresh()` call: rgb-lib's `refresh(assetId, filter, skipSync)`. */
 export interface PreparedRefresh {

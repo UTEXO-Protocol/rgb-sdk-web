@@ -130,7 +130,11 @@ void engine.onchainSendBatch({
 });
 void engine.beginEnd
   .onchainSendBatchBegin({ recipients: [{ invoice: 'rgb:a' }] })
-  .then((psbt) => engine.beginEnd.onchainSendEnd({ signedPsbt: psbt }));
+  .then(async ({ psbt, batchTransferIdx }) => {
+    // Abandoned: release it by its index; else end it.
+    if (psbt === '') await engine.failTransfers({ batchTransferIdx });
+    else await engine.beginEnd.onchainSendEnd({ signedPsbt: psbt });
+  });
 // refresh filters.
 void engine.refresh({
   assetId: 'rgb:x',

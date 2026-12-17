@@ -49,6 +49,7 @@ import type {
   OnchainSendRequestModel,
   ReceiveAssignmentKind,
   ReceiveParams,
+  RefreshOptions,
   SendAssetEndRequestModel,
   SendBtcBeginRequestModel,
   SendBtcEndRequestModel,
@@ -394,9 +395,23 @@ export const issueAssetNia = operation({
   },
 });
 
+/** An optional boolean flag: omitted is `false`. */
+function flag(value: unknown, field: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean')
+    throw new ValidationError(`${field} must be a boolean`, field);
+  return value;
+}
+
 export const issueAssetIfa = operation({
   prepare: (p: IssueAssetIfaRequestModel) => {
     const exact = issuanceAmounts(p.amounts, p.inflationAmounts);
+    const from = p.linkedFromContract ?? null;
+    if (from !== null && (typeof from !== 'string' || from.length === 0))
+      throw new ValidationError(
+        'linkedFromContract must be a non-empty string or null',
+        'linkedFromContract'
+      );
     return {
       ticker: p.ticker,
       name: p.name,
@@ -404,6 +419,9 @@ export const issueAssetIfa = operation({
       inflationAmounts: exact.inflationAmounts,
       precision: integer(p.precision, 'precision', 0, 18),
       rejectListUrl: p.rejectListUrl ?? null,
+      linkRight: flag(p.linkRight, 'linkRight'),
+      linkedFromContract: from,
+      skipContractChecks: flag(p.skipContractChecks, 'skipContractChecks'),
     };
   },
   async execute(s: WasmSession, v) {
@@ -416,10 +434,9 @@ export const issueAssetIfa = operation({
           v.amounts,
           v.inflationAmounts,
           v.rejectListUrl,
-          // As on React Native: no link right, not linked from a contract.
-          false,
-          null,
-          false
+          v.linkRight,
+          v.linkedFromContract,
+          v.skipContractChecks
         )
       )
     );
@@ -539,6 +556,34 @@ export interface RgbLibWebReceiveOptions {
 }
 
 const RECEIVE_AMOUNT_POLICIES = ['Whatever', 'Exact', 'AtLeast'] as const;
+
+/**
+ * The invoice's transport endpoints (core `InvoiceRequest`); omitted is the
+ * connected proxy. rgb-lib-wasm beta.8 takes at most one, and an empty list
+ * means out of band, which is `outOfBand: true` here.
+ */
+function transportEndpointsOf(value: unknown): string[] | null {
+  if (value === undefined) return null;
+  if (
+    !Array.isArray(value) ||
+    !value.every((e) => typeof e === 'string' && e.length > 0)
+  )
+    throw new ValidationError(
+      'transportEndpoints must be an array of non-empty strings',
+      'transportEndpoints'
+    );
+  if (value.length === 0)
+    throw new ValidationError(
+      'transportEndpoints must not be empty; for an invoice without one pass outOfBand: true',
+      'transportEndpoints'
+    );
+  if (value.length > 1)
+    throw new ValidationError(
+      'rgb-lib-wasm takes one transport endpoint per invoice',
+      'transportEndpoints'
+    );
+  return [...(value as string[])];
+}
 const ENCRYPTIONS = ['Required', 'Unsupported', 'Optional'] as const;
 
 function oneOf<T extends string>(
@@ -568,6 +613,17 @@ export const receive = operation({
       1,
       0xffffffff
     );
+    // Absolute expiry (core InvoiceRequest): wins over durationSeconds.
+    const expiresAt = p.expirationTimestamp;
+    if (
+      expiresAt !== undefined &&
+      (!Number.isSafeInteger(expiresAt) || expiresAt < 1)
+    )
+      throw new ValidationError(
+        'expirationTimestamp must be a positive integer of Unix seconds',
+        'expirationTimestamp'
+      );
+    const endpoints = transportEndpointsOf(p.transportEndpoints);
     const kind = resolveReceiveAssignment(p.assignmentKind, p.amount);
     const amount =
       p.amount === undefined ? null : wireU64(p.amount, 'amount', true);
@@ -617,11 +673,18 @@ export const receive = operation({
         'address needs a transport endpoint: not with outOfBand',
         'address'
       );
+    if (outOfBand && endpoints !== null)
+      throw new ValidationError(
+        'an out-of-band invoice has no transport endpoint: not with transportEndpoints',
+        'transportEndpoints'
+      );
     return {
       witness: useWitness,
       outOfBand,
       assetId: p.assetId ?? null,
       duration,
+      expiresAt: expiresAt ?? null,
+      endpoints,
       // An Assignment: { Fungible: n } and { InflationRight: n } carry the
       // amount; the other kinds are unit variants.
       assignment: amount === null ? kind : { [kind]: amount },
@@ -633,10 +696,9 @@ export const receive = operation({
     };
   },
   async execute(s: WasmSession, v, online: OnlineContext | undefined) {
-    // The expiry starts when the invoice is made.
-    const expiry = wireU64(
-      Math.floor(Date.now() / 1000) + v.duration,
-      'expirationTimestamp'
+    // An absolute expiry as given; else it starts when the invoice is made.
+    const expiry = BigInt(
+      v.expiresAt ?? Math.floor(Date.now() / 1000) + v.duration
     );
     // Without options: `Whatever` (any received amount is accepted, as
     // before beta.8), rgb-lib's encryption default and one transfer, as on
@@ -648,7 +710,7 @@ export const receive = operation({
       v.assignment,
       v.policy,
       expiry,
-      v.outOfBand ? [] : [online!.proxyEndpoint],
+      v.outOfBand ? [] : (v.endpoints ?? [online!.proxyEndpoint]),
       v.minConfirmations,
       v.encryption,
       v.quota,
@@ -1356,15 +1418,71 @@ function receivedMintAssetId(
   return assetId;
 }
 
+/** rgb-lib's `RefreshTransferStatus` values core's `RefreshFilter` allows. */
+const REFRESH_FILTER_STATUSES = [
+  'WaitingCounterparty',
+  'WaitingConfirmations',
+] as const;
+
+/** A checked `refresh()` call: rgb-lib's `refresh(assetId, filter, skipSync)`. */
+export interface PreparedRefresh {
+  assetId: string | null;
+  filter: { status: string; incoming: boolean }[];
+  skipSync: boolean;
+}
+
 export const refresh = {
-  async execute(s: WasmSession, skipSync: boolean) {
+  /** Core `RefreshOptions`; an unknown filter status is INVALID_PARAMS. */
+  prepare(o: RefreshOptions | null | undefined): PreparedRefresh {
+    const assetId = o?.assetId ?? null;
+    if (assetId !== null && (typeof assetId !== 'string' || !assetId))
+      throw new ValidationError(
+        'assetId must be a non-empty string',
+        'assetId'
+      );
+    const given: unknown = o?.filter ?? [];
+    if (!Array.isArray(given))
+      throw new ValidationError('filter must be an array', 'filter');
+    const filter = given.map((f: unknown, i) => {
+      const { status, incoming } = (f ?? {}) as Record<string, unknown>;
+      if (
+        typeof status !== 'string' ||
+        !(REFRESH_FILTER_STATUSES as readonly string[]).includes(status)
+      )
+        throw new ValidationError(
+          `filter[${i}].status must be one of ${REFRESH_FILTER_STATUSES.join(', ')}`,
+          'filter'
+        );
+      if (typeof incoming !== 'boolean')
+        throw new ValidationError(
+          `filter[${i}].incoming must be a boolean`,
+          'filter'
+        );
+      return { status, incoming };
+    });
+    return { assetId, filter, skipSync: skipSyncOf(o?.skipSync) };
+  },
+  async execute(s: WasmSession, v: PreparedRefresh) {
     return codec.publicRefresh(
       codec.decodeRefresh(
-        await s.wallet.refresh(s.connected(), null, [], skipSync, s.signal)
+        await s.wallet.refresh(
+          s.connected(),
+          v.assetId,
+          v.filter,
+          v.skipSync,
+          s.signal
+        )
       )
     );
   },
 };
+
+/** `refreshWallet()`: every pending transfer, after a sync. */
+export const REFRESH_ALL: PreparedRefresh = Object.freeze({
+  assetId: null,
+  filter: [],
+  skipSync: false,
+}) as PreparedRefresh;
 
 // ── VSS backup (ADR-0003) ───────────────────────────────────────────────────
 

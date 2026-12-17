@@ -37,6 +37,7 @@ import type {
   ReceiveParams,
   ReceivedMintApi,
   ReceivedMintOptions,
+  RefreshOptions,
   SendBtcBeginRequestModel,
   BackupExportApi,
   BackupRestoreApi,
@@ -560,7 +561,13 @@ export class RgbLibWeb
       this.backend.checkIndexerUrl(url)
     );
   }
-  /** `RgbLibWebReceiveOptions` (quota, amount policy, encryption) are engine-only. */
+  /**
+   * `RgbLibWebReceiveOptions` (quota, amount policy, encryption) are
+   * engine-only. Core's `expirationTimestamp` (absolute, wins over
+   * `durationSeconds`) and `transportEndpoints` (one endpoint: rgb-lib-wasm
+   * takes one; default the connected proxy) set the invoice's expiry and
+   * proxy; `outOfBand: true` makes one with none.
+   */
   blindReceive(params: ReceiveParams & RgbLibWebReceiveOptions) {
     return this.backend.guarded('blindReceive', () =>
       this.backend.receive('blindReceive', false, params)
@@ -753,8 +760,13 @@ export class RgbLibWeb
       this.backend.listTransactions(options)
     );
   }
-  /** Refreshes pending transfers; `skipSync: true` skips the sync first. */
-  refresh(options?: Abortable<ReadOptions>) {
+  /**
+   * Refreshes pending transfers; `skipSync: true` skips the sync first.
+   * `assetId` and `filter` (status `WaitingCounterparty` or
+   * `WaitingConfirmations`, incoming or outgoing) limit which transfers are
+   * refreshed; another status is `INVALID_PARAMS`.
+   */
+  refresh(options?: Abortable<RefreshOptions>) {
     return this.backend.guarded('refresh', () => this.backend.refresh(options));
   }
   /** `refresh()` without the result. */

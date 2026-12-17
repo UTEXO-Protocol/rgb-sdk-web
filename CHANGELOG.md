@@ -41,6 +41,18 @@
   `RgbLibWebDrainParams`, `RgbLibWebDrainBeginResult` and
   `RgbLibWebDeleteTransfersParams` are removed (use core's `DrainToParams`).
 
+### Added
+
+- `issueAssetIfa()` takes core's `linkRight`, `linkedFromContract` and
+  `skipContractChecks` and passes them to rgb-lib (was always `false`,
+  none, `false`).
+- `refresh()` takes core's `assetId` and `filter`
+  (`{ status: 'WaitingCounterparty' | 'WaitingConfirmations', incoming }`);
+  another status is `INVALID_PARAMS`.
+- The receives take core's `expirationTimestamp` (absolute Unix seconds,
+  wins over `durationSeconds`) and `transportEndpoints` (one endpoint,
+  rgb-lib-wasm's limit; not with `outOfBand`).
+
 ## 1.0.0-beta.20 (2026-12-16)
 
 ### Breaking

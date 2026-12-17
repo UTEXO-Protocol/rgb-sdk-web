@@ -54,6 +54,7 @@ import type {
   ReceivedMint,
   ReceivedMintOptions,
   ReceiveParams,
+  RefreshOptions,
   RefreshTransfersResult,
   SendAssetEndRequestModel,
   SendBtcBeginRequestModel,
@@ -1360,14 +1361,15 @@ export class RgbLibWebBackend {
   }
 
   refresh(
-    options?: ReadOptions & RgbLibWebCallOptions
+    options?: RefreshOptions & RgbLibWebCallOptions
   ): Promise<RefreshTransfersResult> {
+    let prepared: ops.PreparedRefresh | undefined;
     return this.withOptions(
       'refresh',
-      // Always online; the flag is checked here, before any connect.
-      (owned) => (skipSyncOf(owned?.skipSync), true),
+      // Always online; the options are checked here, before any connect.
+      (owned) => ((prepared = ops.refresh.prepare(owned)), true),
       options,
-      (s, owned) => ops.refresh.execute(s, skipSyncOf(owned?.skipSync)),
+      (s) => ops.refresh.execute(s, prepared!),
       true
     );
   }
@@ -1377,7 +1379,7 @@ export class RgbLibWebBackend {
       'refreshWallet',
       true,
       options,
-      (s) => ops.refresh.execute(s, false),
+      (s) => ops.refresh.execute(s, ops.REFRESH_ALL),
       true
     ).then(() => undefined);
   }

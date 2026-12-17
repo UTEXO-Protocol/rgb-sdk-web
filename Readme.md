@@ -105,6 +105,13 @@ const { invoice, recipientId } = await wallet.onchainReceive({
 
 `witnessReceive()` and `blindReceive()` are shortcuts for the two kinds.
 
+- `expirationTimestamp` (Unix seconds) sets an absolute expiry instead of
+  `durationSeconds` (default one day from now) and wins over it.
+- `transportEndpoints` names the proxy the invoice gives the sender, e.g.
+  `['rpcs://proxy.example.com/json-rpc']`; default: the wallet's
+  `proxyEndpoint`. rgb-lib-wasm takes one endpoint; for an invoice with none,
+  pass `outOfBand: true` (see [Engine-only methods](#engine-only-methods)).
+
 ## Send RGB assets
 
 ```ts
@@ -130,6 +137,10 @@ if (transfer?.status === 'Settled') {
   // done
 }
 ```
+
+`refresh({ assetId, filter })` refreshes only the transfers of one asset, or
+those that match a filter: `{ status: 'WaitingCounterparty' |
+'WaitingConfirmations', incoming: boolean }`.
 
 A transfer that cannot complete becomes `Failed`; `failTransfers()` marks
 stuck pending transfers as failed.
@@ -164,7 +175,10 @@ const asset = await wallet.issueAssetNia({
   `JSON.stringify` throws on a `bigint`: convert with `String()` first.
 - `feeRate` is in sat/vB.
 - `issueAssetIfa()` issues an inflatable asset, and `inflate()` issues more of
-  it.
+  it. `linkRight: true` issues a link right with it, `linkedFromContract`
+  names the contract it is linked from, and `skipContractChecks: true` skips
+  rgb-lib's checks of that contract (only for one the wallet does not know).
+  Mainnet needs `allowRecklessSchemas` for IFA.
 
 ## Burn an asset
 

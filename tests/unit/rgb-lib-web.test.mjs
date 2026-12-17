@@ -497,6 +497,48 @@ describe('RgbLibWeb mapping', () => {
     );
   });
 
+  it('refresh passes assetId, filter and skipSync to rgb-lib (C5)', async () => {
+    const { engine, runtime } = await ready();
+    await engine.refresh();
+    const filter = [
+      { status: 'WaitingCounterparty', incoming: true },
+      { status: 'WaitingConfirmations', incoming: false },
+    ];
+    await engine.refresh({ assetId: ASSET_ID, filter, skipSync: true });
+    await engine.refreshWallet();
+    const calls = runtime.calls
+      .filter((c) => c.name === 'refresh')
+      .map((c) => c.args.slice(1, 4));
+    assert.deepEqual(calls, [
+      [null, [], false],
+      [ASSET_ID, filter, true],
+      [null, [], false],
+    ]);
+  });
+
+  for (const [label, options] of [
+    [
+      'a status rgb-lib refresh has but core does not',
+      { filter: [{ status: 'WaitingSafeHeight', incoming: true }] },
+    ],
+    ['a settled status', { filter: [{ status: 'Settled', incoming: true }] }],
+    [
+      'a missing incoming flag',
+      { filter: [{ status: 'WaitingCounterparty' }] },
+    ],
+    ['a filter that is no array', { filter: 'WaitingCounterparty' }],
+    ['an empty assetId', { assetId: '' }],
+  ])
+    it(`refresh rejects ${label} with INVALID_PARAMS before any call`, async () => {
+      const { engine, names } = create({ params: ONLINE });
+      await rejects(
+        engine.refresh({ skipSync: true, ...options }),
+        'INVALID_PARAMS',
+        'refresh'
+      );
+      assert.deepEqual(names(), []);
+    });
+
   it('maps the refresh Map with RGB_LIB_ failure names', async () => {
     const { engine } = await ready();
     const result = await engine.refresh();
@@ -565,6 +607,43 @@ describe('RgbLibWeb operations', () => {
     assert.equal(data.batchTransferIdx, 4);
     assert.equal(typeof data.expirationTimestamp, 'number');
   });
+
+  it('a receive takes an absolute expirationTimestamp and transportEndpoints (C6)', async () => {
+    const { engine, runtime } = await ready();
+    const at = Math.floor(Date.now() / 1000) + 600;
+    await engine.witnessReceive({
+      amount: 5n,
+      expirationTimestamp: at,
+      durationSeconds: 99999,
+      transportEndpoints: ['rpcs://other.example/json-rpc'],
+    });
+    const args = runtime.calls.find((c) => c.name === 'witnessReceive').args;
+    assert.deepEqual(args[2], { Fungible: 5n });
+    assert.equal(args[4], BigInt(at));
+    assert.deepEqual(args[5], ['rpcs://other.example/json-rpc']);
+  });
+
+  for (const [label, over] of [
+    ['an empty endpoint list', { transportEndpoints: [] }],
+    ['two endpoints', { transportEndpoints: ['rpc://a', 'rpc://b'] }],
+    ['an endpoint that is no string', { transportEndpoints: [1] }],
+    [
+      'endpoints with outOfBand',
+      { transportEndpoints: ['rpc://a'], outOfBand: true },
+    ],
+    ['a fractional expiry', { expirationTimestamp: 1.5 }],
+    ['an expiry of 0', { expirationTimestamp: 0 }],
+  ])
+    it(`a receive with ${label} is INVALID_PARAMS before any call`, async () => {
+      const { engine, names } = await ready();
+      const before = names().length;
+      await rejects(
+        engine.blindReceive({ amount: 1, ...over }),
+        'INVALID_PARAMS',
+        'blindReceive'
+      );
+      assert.equal(names().length, before);
+    });
 
   it('onchainSend checks the invoice and sends one recipient', async () => {
     const exp = BigInt(Math.floor(Date.now() / 1000) + 7200);
@@ -758,7 +837,7 @@ describe('RgbLibWeb unsupported input (ADR-0001)', () => {
 });
 
 describe('RgbLibWeb IFA', () => {
-  it('issues IFA with BigInt amounts, no link right, and maps the supply', async () => {
+  it('issues IFA with BigInt amounts, no link right by default, and maps the supply', async () => {
     const { engine, runtime } = await ready();
     const asset = await engine.issueAssetIfa({
       ticker: 'IFA',
@@ -784,6 +863,77 @@ describe('RgbLibWeb IFA', () => {
     assert.equal(asset.maxSupply, 175n);
     assert.equal(asset.knownCirculatingSupply, 100n);
     assert.equal(asset.rejectListUrl, undefined);
+  });
+
+  it('passes the link params to rgb-lib (C3)', async () => {
+    const { engine, runtime } = await ready();
+    await engine.issueAssetIfa({
+      ticker: 'IFA',
+      name: 'Linked',
+      precision: 0,
+      amounts: [1],
+      inflationAmounts: [],
+      rejectListUrl: null,
+      linkRight: true,
+      linkedFromContract: 'rgb:from',
+      skipContractChecks: true,
+    });
+    const args = runtime.calls.find((c) => c.name === 'issueAssetIfa').args;
+    assert.deepEqual(args.slice(6), [true, 'rgb:from', true]);
+  });
+
+  for (const [label, over] of [
+    ['a linkRight that is no boolean', { linkRight: 'yes' }],
+    ['an empty linkedFromContract', { linkedFromContract: '' }],
+    ['a skipContractChecks that is no boolean', { skipContractChecks: 1 }],
+  ])
+    it(`refuses ${label} before any call`, async () => {
+      const { engine, names } = await ready();
+      const before = names().length;
+      await rejects(
+        engine.issueAssetIfa({
+          ticker: 'IFA',
+          name: 'N',
+          precision: 0,
+          amounts: [1],
+          inflationAmounts: [],
+          rejectListUrl: null,
+          ...over,
+        }),
+        'INVALID_PARAMS',
+        'issueAssetIfa'
+      );
+      assert.equal(names().length, before);
+    });
+
+  it('checks the max supply (amounts plus inflation) against u64::MAX', async () => {
+    const max = 2n ** 64n - 1n;
+    const { engine, runtime, names } = await ready();
+    const asset = await engine.issueAssetIfa({
+      ticker: 'IFA',
+      name: 'Max',
+      precision: 0,
+      amounts: [2n ** 53n + 1n],
+      inflationAmounts: [(max - 2n ** 53n - 1n).toString()],
+      rejectListUrl: null,
+    });
+    assert.equal(asset.initialSupply, 2n ** 53n + 1n);
+    assert.equal(asset.maxSupply, max);
+    assert.ok(names().includes('issueAssetIfa'));
+    const before = runtime.calls.length;
+    await rejects(
+      engine.issueAssetIfa({
+        ticker: 'IFA',
+        name: 'Over',
+        precision: 0,
+        amounts: [max],
+        inflationAmounts: [1],
+        rejectListUrl: null,
+      }),
+      'INVALID_AMOUNT',
+      'issueAssetIfa'
+    );
+    assert.equal(runtime.calls.length, before);
   });
 
   it('inflate runs begin, sign and end with BigInt amounts', async () => {

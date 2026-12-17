@@ -44,6 +44,7 @@ import type {
   VssBackupInfo,
 } from '@utexo/rgb-sdk-core';
 import type {
+  ConsignmentAmountTag,
   ConsignmentBridgeLocation,
   ConsignmentEvmContract,
   ConsignmentGenesis,
@@ -51,6 +52,7 @@ import type {
   ConsignmentInspection,
   ConsignmentOutput,
   ConsignmentRejectList,
+  ConsignmentTaggedValue,
   ConsignmentTransition,
   ConsignmentValidationWarning,
   ConsignmentWitness,
@@ -2019,21 +2021,28 @@ function decodeInput(value: unknown): ConsignmentInput {
 
 /** The variants that hold a `String`; the others hold a `u64`. */
 const TEXT_VALUES: readonly string[] = ['BurnReason', 'LinkedToContract'];
+/** The `u64` variants that are RGB amounts: `bigint`. `BeforeBlock` is not. */
+const AMOUNT_VALUES: readonly string[] = [
+  'IssuedSupply',
+  'BurnedAsset',
+  'BurnedInflation',
+  'AllowedInflation',
+] satisfies readonly ConsignmentAmountTag[];
 
 /** `TransitionGlobal` and `TransitionMetadata`: `{ Variant: value }`. */
 function decodeTaggedValue<T extends string>(
   value: unknown,
   variants: readonly T[],
   field: string
-): { type: T; value: string } {
+): ConsignmentTaggedValue<T> {
   const [variant, inner] = tagged(value, field);
   const type = known(variant, variants, field);
-  return {
-    type,
-    value: TEXT_VALUES.includes(type)
-      ? str(inner, `${field} value`)
-      : big(inner, `${field} value`).toString(),
-  };
+  const decoded = TEXT_VALUES.includes(type)
+    ? str(inner, `${field} value`)
+    : AMOUNT_VALUES.includes(type)
+      ? big(inner, `${field} value`)
+      : big(inner, `${field} value`).toString();
+  return { type, value: decoded } as ConsignmentTaggedValue<T>;
 }
 
 function decodeTransition(value: unknown): ConsignmentTransition {
@@ -2106,8 +2115,8 @@ function decodeGenesis(value: unknown): ConsignmentGenesis {
     ...some('ticker', ticker),
     ...some('details', details),
     precision: int(v.precision, 'precision', 'u8'),
-    ...some('issuedSupply', issued === null ? null : issued.toString()),
-    ...some('maxSupply', max === null ? null : max.toString()),
+    ...some('issuedSupply', issued),
+    ...some('maxSupply', max),
     ...some('linkedFromContract', from),
     ...some(
       'bridgeLocation',
@@ -2128,7 +2137,10 @@ function decodeGenesis(value: unknown): ConsignmentGenesis {
   };
 }
 
-/** `inspectConsignment`: the public inspection. u64 values are decimal strings. */
+/**
+ * `inspectConsignment`: the public inspection. RGB amounts are `bigint`;
+ * other u64 values (EVM chain IDs and blocks, blindings) are decimal strings.
+ */
 export function decodeConsignmentInspection(
   value: unknown
 ): ConsignmentInspection {

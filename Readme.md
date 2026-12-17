@@ -355,8 +355,11 @@ const inspection = await RgbLibWeb.inspectConsignment(consignment);
 - `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
   `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator;
   use `validateConsignment`.
-- Assignment amounts are `bigint`, as elsewhere; global state values and the
-  other 64-bit integers (blinding, EVM chain IDs) are decimal strings.
+- RGB amounts are `bigint`, as elsewhere: assignment amounts, the genesis
+  `issuedSupply` and `maxSupply`, and the amount entries of `globals` and
+  `metadata` (`IssuedSupply`, `BurnedAsset`, `BurnedInflation`,
+  `AllowedInflation`). The other 64-bit integers (blinding, EVM chain IDs,
+  the EVM block `BeforeBlock`) are decimal strings.
 - Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
   in the wallet config.
 

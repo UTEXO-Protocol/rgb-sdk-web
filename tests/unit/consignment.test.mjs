@@ -95,10 +95,10 @@ describe('RgbLibWeb.inspectConsignment', () => {
     );
   });
 
-  it('decodes the result: u64 as strings, absent fields left out', async () => {
+  it('decodes the result: amounts as bigint, other u64 as strings, absent fields left out', async () => {
     const { value } = await inspect(BYTES);
     assert.equal(value.assetSchema, 'Nia');
-    assert.equal(value.genesis.issuedSupply, '1500');
+    assert.equal(value.genesis.issuedSupply, 1500n);
     assert.equal('maxSupply' in value.genesis, false);
     const [witness] = value.witnesses;
     assert.equal(witness.closeMethod, 'OpretFirst');

@@ -278,7 +278,7 @@ export const golden = {
           name: "Capture NIA",
           ticker: "CAPN",
           precision: 2,
-          issuedSupply: "1500",
+          issuedSupply: 1500n,
           media: [],
           outputs: [
             {
@@ -1907,7 +1907,7 @@ export const golden = {
             name: "Capture NIA",
             ticker: "CAPN",
             precision: 2,
-            issuedSupply: "1500",
+            issuedSupply: 1500n,
             media: [],
             outputs: [
               {
@@ -2775,8 +2775,8 @@ export const golden = {
           name: "Capture NIA",
           ticker: "CAPN",
           precision: 2,
-          issuedSupply: "1500",
-          maxSupply: "18446744073709551615",
+          issuedSupply: 1500n,
+          maxSupply: 18446744073709551615n,
           linkedFromContract: "rgb:handmade-linked",
           rejectList: {
             type: "Url",
@@ -2856,15 +2856,15 @@ export const golden = {
                     globals: [
                       {
                         type: "IssuedSupply",
-                        value: "200",
+                        value: 200n,
                       },
                       {
                         type: "BurnedAsset",
-                        value: "18446744073709551615",
+                        value: 18446744073709551615n,
                       },
                       {
                         type: "BurnedInflation",
-                        value: "7",
+                        value: 7n,
                       },
                       {
                         type: "BurnReason",
@@ -2878,7 +2878,7 @@ export const golden = {
                     metadata: [
                       {
                         type: "AllowedInflation",
-                        value: "100",
+                        value: 100n,
                       },
                     ],
                   },

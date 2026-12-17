@@ -223,11 +223,20 @@ export interface ConsignmentOutput {
   isTerminal?: boolean;
 }
 
-/** A global state or metadata entry; amounts are exact decimal strings. */
-export interface ConsignmentTaggedValue<T extends string> {
-  type: T;
-  value: string;
-}
+/** The global state and metadata entries that hold an RGB amount. */
+export type ConsignmentAmountTag =
+  'IssuedSupply' | 'BurnedAsset' | 'BurnedInflation' | 'AllowedInflation';
+
+/**
+ * A global state or metadata entry. An RGB amount (`ConsignmentAmountTag`)
+ * is a `bigint` in base units, as everywhere in contract v2; a burn reason
+ * (32 hex bytes), a contract ID and an EVM block number (`BeforeBlock`, an
+ * exact decimal string like `ReceivedMint.beforeBlock`) are strings.
+ */
+export type ConsignmentTaggedValue<T extends string> =
+  T extends ConsignmentAmountTag
+    ? { type: T; value: bigint }
+    : { type: T; value: string };
 
 export interface ConsignmentTransition {
   type:
@@ -278,10 +287,10 @@ export interface ConsignmentGenesis {
   ticker?: string;
   details?: string;
   precision: number;
-  /** Supply of the genesis itself (not BFA); exact decimal string. */
-  issuedSupply?: string;
-  /** IFA only; exact decimal string. */
-  maxSupply?: string;
+  /** Supply of the genesis itself (not BFA), in base units. */
+  issuedSupply?: bigint;
+  /** IFA only, in base units. */
+  maxSupply?: bigint;
   linkedFromContract?: string;
   /** BFA only. */
   bridgeLocation?: ConsignmentBridgeLocation;

@@ -69,6 +69,9 @@
 
 ### Added
 
+- `mainnet` has a default indexer, UTEXO's Esplora
+  `https://esplora-01.mint.utexo.com`, so `network: 'mainnet'` alone is enough
+  (was none: the shared default is Electrum, which the browser cannot use).
 - Core contract v2 (`contractVersion: '2'`): needs `@utexo/rgb-sdk-core`
   with contract v2; the engine passes core's v2 conformance, call checks
   included.

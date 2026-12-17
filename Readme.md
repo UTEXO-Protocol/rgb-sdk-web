@@ -396,8 +396,8 @@ if (result.valid) {
 }
 ```
 
-- `indexerUrl` defaults to the network's Esplora server; on regtest,
-  signet_custom, signet and mainnet there is none in the browser, so pass one.
+- `indexerUrl` defaults to the network's Esplora server. Supply an Esplora
+  URL on `regtest`, `signet_custom` and `signet`.
 - `txid` takes a witness that may not be broadcast yet from the consignment
   (its status is `tentative`, `fromConsignment: true`).
 - `minConfirmations` (0 to 255) adds an `unsafeHistory` warning for
@@ -543,8 +543,9 @@ Network defaults:
 
 | Network                        | Enough to set `network` alone?                                                |
 | ------------------------------ | ----------------------------------------------------------------------------- |
-| `testnet`, `testnet4`, `utexo` | Yes: UTEXO Esplora and proxy                                                  |
-| `mainnet`, `signet`            | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
+| `mainnet`, `utexo`             | Yes: UTEXO Esplora and proxy                                                  |
+| `testnet`, `testnet4`          | Yes: UTEXO Esplora and proxy                                                  |
+| `signet`                       | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
 | `regtest`                      | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
 | `signet_custom`                | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
 

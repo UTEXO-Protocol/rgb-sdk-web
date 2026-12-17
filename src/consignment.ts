@@ -78,8 +78,7 @@ export interface ValidateConsignmentParams {
   /**
    * Esplora server that resolves the witnesses. Default: the network's
    * Esplora server, as for the wallet. Required (INVALID_CONFIG without it)
-   * on regtest and signet_custom, and on signet and mainnet, whose defaults
-   * are Electrum servers the browser cannot use.
+   * on regtest, signet_custom and signet.
    */
   indexerUrl?: string;
   /**

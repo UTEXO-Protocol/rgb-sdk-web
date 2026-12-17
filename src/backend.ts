@@ -97,7 +97,12 @@ import * as ops from './operations.js';
 import { changedWallet, skipSyncOf, syncs } from './operations.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
-import { putBack, takeSnapshot } from './runtime/snapshots.js';
+import {
+  dropStash,
+  stashSnapshot,
+  takeSnapshot,
+  unstashSnapshot,
+} from './runtime/snapshots.js';
 import {
   WasmSession,
   adoptableSetting,
@@ -1628,10 +1633,12 @@ export class RgbLibWebBackend {
    * restore runs again; a setting the config gives stays strict
    * (WALLET_SETTING_MISMATCH).
    *
-   * The reopen keeps the Web Lock: flush and free the wallet, take its
-   * snapshot out of IndexedDB, open a new wallet with the backup's settings,
-   * restore into it. If any step fails, the old snapshot is put back and the
-   * wallet reopened as it was, then the error is thrown.
+   * The reopen keeps the Web Lock: flush and free the wallet, move its
+   * snapshot to a stash key in IndexedDB (not to memory, so a tab closed
+   * mid-restore loses nothing: the next open puts it back), open a new wallet
+   * with the backup's settings, restore into it, drop the stash. If any step
+   * fails, the stash is put back and the wallet reopened as it was, then the
+   * error is thrown.
    */
   private async restoreVss(
     s: WasmSession,
@@ -1664,9 +1671,8 @@ export class RgbLibWebBackend {
     const before = s.reuse;
     const lease = await s.detach();
     this.session = undefined;
-    let previous: Awaited<ReturnType<typeof takeSnapshot>>;
     try {
-      previous = await takeSnapshot(s.snapshotKey, 'restoreFromVss');
+      await stashSnapshot(s.snapshotKey, 'restoreFromVss');
     } catch (error) {
       this.session = await open({ ...this.sessionOptions(), ...before }, lease);
       throw error;
@@ -1687,6 +1693,18 @@ export class RgbLibWebBackend {
             overwrite: true,
           });
           this.session = next;
+          try {
+            await dropStash(s.snapshotKey, 'restoreFromVss');
+          } catch (error) {
+            // The restore is saved; a stash left behind would undo it on the
+            // next open, so say so.
+            logger.error(
+              'RgbLibWeb: the VSS restore succeeded but its stash of the previous wallet could not be removed; the next open puts the previous wallet back',
+              {
+                message: error instanceof Error ? error.message : String(error),
+              }
+            );
+          }
           return restored;
         } catch (error) {
           const again = adoptableSetting(error, this.params);
@@ -1697,7 +1715,7 @@ export class RgbLibWebBackend {
     } catch (error) {
       try {
         if (next) await next.detach();
-        await putBack(s.snapshotKey, previous, 'restoreFromVss');
+        await unstashSnapshot(s.snapshotKey, 'restoreFromVss');
         this.session = await open(
           { ...this.sessionOptions(), ...before },
           lease

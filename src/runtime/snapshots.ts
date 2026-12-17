@@ -83,8 +83,13 @@ function openDb(operation: string): Promise<Database> {
     const request = idb.open(DB_NAME, DB_VERSION);
     // As rgb-lib-wasm opens it: version 1, one object store.
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE_NAME))
-        request.result.createObjectStore(STORE_NAME);
+      // A throw here would leave the promise pending: reject instead.
+      try {
+        if (!request.result.objectStoreNames.contains(STORE_NAME))
+          request.result.createObjectStore(STORE_NAME);
+      } catch (error) {
+        reject(error);
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -231,6 +236,86 @@ export function takeSnapshot(
       store.delete(key);
     };
   });
+}
+
+/**
+ * Where the VSS restore keeps a wallet's previous snapshot while it reopens the
+ * wallet with the backup's address reuse (`backend.ts` `restoreVss`). It is in
+ * IndexedDB, not in memory, so a tab closed mid-restore loses nothing: the
+ * next open puts it back (`recoverStash`). The leading NUL keeps it out of
+ * any `<dataDir>/` prefix that `snapshotKeys` lists.
+ */
+export function stashKey(key: string): string {
+  return `\u0000rgb-sdk-web/vss-restore/${key}`;
+}
+
+/**
+ * Moves the snapshot at `key` to `stashKey(key)` in one transaction (`null`
+ * there when `key` holds none). A stash already there is the older original
+ * and is kept.
+ */
+export function stashSnapshot(key: string, operation: string): Promise<void> {
+  const stash = stashKey(key);
+  return transact('readwrite', operation, (store, _tx, done) => {
+    const kept = store.get(stash);
+    kept.onsuccess = () => {
+      if (kept.result !== undefined) {
+        store.delete(key);
+        done(undefined);
+        return;
+      }
+      const current = store.get(key);
+      current.onsuccess = () => {
+        store.put(current.result === undefined ? null : current.result, stash);
+        store.delete(key);
+        done(undefined);
+      };
+    };
+  });
+}
+
+/**
+ * Puts the stash of `key` back at `key` and removes it, in one transaction:
+ * a `null` stash deletes `key`. Resolves `false`, changing nothing, when
+ * there is no stash.
+ */
+export function unstashSnapshot(
+  key: string,
+  operation: string
+): Promise<boolean> {
+  const stash = stashKey(key);
+  return transact<boolean>('readwrite', operation, (store, _tx, done) => {
+    const kept = store.get(stash);
+    kept.onsuccess = () => {
+      if (kept.result === undefined) {
+        done(false);
+        return;
+      }
+      if (kept.result === null) store.delete(key);
+      else store.put(kept.result, key);
+      store.delete(stash);
+      done(true);
+    };
+  });
+}
+
+/** Removes the stash of `key`: the restore that made it succeeded. */
+export function dropStash(key: string, operation: string): Promise<void> {
+  return deleteSnapshots([stashKey(key)], operation);
+}
+
+/**
+ * Before a wallet opens: a stash left by a VSS restore that never finished
+ * (the tab closed) is the wallet's last state the user kept, so it goes back
+ * to `key`. Nothing to do without IndexedDB (no stash can exist there).
+ */
+export async function recoverStash(
+  key: string,
+  operation: string
+): Promise<boolean> {
+  if (typeof (globalThis as { indexedDB?: unknown }).indexedDB === 'undefined')
+    return false;
+  return unstashSnapshot(key, operation);
 }
 
 /** Deletes `keys`. */

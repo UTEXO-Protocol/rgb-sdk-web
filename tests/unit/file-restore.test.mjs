@@ -865,6 +865,9 @@ describe('address reuse on open (core U1)', () => {
   });
 });
 
+/** Where the VSS restore keeps the previous snapshot (snapshots.ts `stashKey`). */
+const STASH = `\u0000rgb-sdk-web/vss-restore/${STORED}`;
+
 describe('address reuse on restoreFromVss (core U1)', () => {
   const VSS_BACKUP = {
     manifest: { ...MANIFEST, addressReuseVanilla: true },
@@ -888,6 +891,8 @@ describe('address reuse on restoreFromVss (core U1)', () => {
     // The reopened wallet is the engine's wallet.
     assert.ok(Array.isArray((await wallet.listAssets()).nia));
     await wallet.destroy();
+    // The previous wallet's stash is gone once the restore succeeded.
+    assert.equal(snapshots().get(STASH), undefined);
     // And it opens with the backup's value from now on.
     const again = await RgbLibWeb.create(vssConfig(config));
     assert.deepEqual(creates().at(-1), [true, false]);
@@ -945,7 +950,37 @@ describe('address reuse on restoreFromVss (core U1)', () => {
       [true, false],
       [false, false],
     ]);
+    assert.equal(snapshots().get(STASH), undefined);
     assert.ok(Array.isArray((await wallet.listAssets()).nia));
     await wallet.destroy();
+  });
+  it('a tab closed mid-restore loses nothing: the next open puts the previous wallet back', async () => {
+    const { config, runtime, snapshots, names } = reuseSetup({
+      vssBackup: VSS_BACKUP,
+    });
+    const wallet = await RgbLibWeb.create(vssConfig(config));
+    const before = snapshots().get(STORED);
+    const restoreFromStore = runtime.wallet.restoreFromStore;
+    let calls = 0;
+    // The second restore (after the reopen) never ends: the tab is closed.
+    runtime.wallet.restoreFromStore = async () => {
+      calls += 1;
+      if (calls === 2) return new Promise(() => {});
+      return restoreFromStore();
+    };
+    void wallet.restoreFromVss({ overwrite: true }).catch(() => {});
+    for (let i = 0; i < 200 && calls < 2; i++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(calls, 2);
+    // The previous state is in IndexedDB, not only in memory.
+    assert.equal(snapshots().get(STASH), before);
+    assert.notEqual(snapshots().get(STORED), before);
+    // A new page opens the wallet: the stash goes back first.
+    runtime.wallet.restoreFromStore = restoreFromStore;
+    const reopened = await RgbLibWeb.create(vssConfig(config));
+    assert.equal(snapshots().get(STORED), before);
+    assert.equal(snapshots().get(STASH), undefined);
+    assert.ok(names().includes('restoreFromStore'));
+    await reopened.destroy();
   });
 });

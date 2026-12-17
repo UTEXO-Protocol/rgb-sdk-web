@@ -9,6 +9,7 @@
  * wallet calls). Depends on: `types.ts`, `codec.ts` (scalars), `config.ts`,
  * `keys.ts`, `errors.ts`.
  */
+import { logger } from '@utexo/rgb-sdk-core';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { Network } from '@utexo/rgb-sdk-core';
@@ -20,7 +21,7 @@ import { record, str } from './codec.js';
 import { RgbLibWebError, wasmSettingMismatch } from '../errors.js';
 import type { AddressReuseOption } from '../errors.js';
 import type { RgbLibWebPublicKeys } from '../keys.js';
-import { snapshotKey } from './snapshots.js';
+import { recoverStash, snapshotKey } from './snapshots.js';
 import { acquireWalletLock, walletLockName } from './lock.js';
 import type { WalletLease } from './lock.js';
 import type { RgbLibWasmRuntime, RgbLibWasmWallet } from './types.js';
@@ -268,6 +269,20 @@ export class WasmSession {
       )
     );
     const release = lease ?? (await acquireWalletLock(profile.lockName));
+    // A VSS restore cut short (tab closed) left the previous snapshot in its
+    // stash: put it back before rgb-lib reads the key. A reopen inside that
+    // restore (`lease` given) keeps the stash.
+    if (!lease) {
+      try {
+        if (await recoverStash(profile.snapshotKey, 'init'))
+          logger.warn(
+            'RgbLibWeb: put back the wallet state an unfinished VSS restore had set aside'
+          );
+      } catch (error) {
+        release();
+        throw error;
+      }
+    }
     const reuse: AddressReuse = {
       reuseAddresses: options.reuseAddresses ?? false,
       reuseColoredAddresses: options.reuseColoredAddresses ?? false,

@@ -499,9 +499,24 @@ describe('other parity rules', () => {
       env,
       () => env.engine.onchainSend({ invoice: 'rgb:x', amount: 0 }),
       'INVALID_AMOUNT',
-      'amount is outside the supported u64 range'
+      'amount must be at least 1'
     );
   });
+
+  for (const [label, amount] of [
+    ['an unsafe number', 2 ** 53 + 2],
+    ['a negative bigint', -1n],
+    ['a string with leading zeros', '010'],
+    ['a value above u64::MAX', 2n ** 64n],
+  ])
+    it(`an amount that is ${label} is INVALID_AMOUNT before any call`, async () => {
+      const env = await ready({ invoice: invoice() });
+      await refused(
+        env,
+        () => env.engine.onchainSend({ invoice: 'rgb:x', amount }),
+        'INVALID_AMOUNT'
+      );
+    });
 
   it('estimateFeeRate takes 1..65535 blocks', async () => {
     for (const blocks of [1, 65535]) {

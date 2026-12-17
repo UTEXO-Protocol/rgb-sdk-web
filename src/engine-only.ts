@@ -212,7 +212,7 @@ export const issueAssetCfa = {
       name: nonEmpty(p.name, 'name'),
       details: optionalText(p.details, 'details'),
       precision: precision(p.precision),
-      amounts: issuanceAmounts(p.amounts).amounts.map((n) => BigInt(n)),
+      amounts: issuanceAmounts(p.amounts).amounts,
       media: optionalBytes(p.media, 'media'),
     };
   },

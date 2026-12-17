@@ -20,7 +20,11 @@
  * `runtime/codec.ts` (results), `config.ts` (`integer()`), `errors.ts`.
  */
 import {
+  InvalidAmountError,
+  U64_MAX,
   ValidationError,
+  normalizeAmount,
+  normalizeIssuanceAmounts,
   validateBurnParams,
   validateConsignmentLookup,
   seedFromMnemonic,
@@ -29,6 +33,7 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
+  AmountInput,
   BurnParams,
   BurnResult,
   CreateUtxosBeginRequestModel,
@@ -89,64 +94,52 @@ function fail(message: string): never {
 }
 
 // ── input amounts ───────────────────────────────────────────────────────────
-// Ported from `@utexo/rgb-sdk-rn` (`rgb-lib/amounts.ts`). They return checked
-// decimal strings; the wire helpers below turn them into BigInt. No u64 is
-// ever rounded. Output numbers are decoded
-// in `runtime/codec.ts`.
+// Core's `normalizeAmount` / `normalizeIssuanceAmounts` (contract v2): a safe
+// integer `number`, a `bigint` or a decimal string, up to u64::MAX, as the
+// BigInt the runtime takes. Anything else is INVALID_AMOUNT. No u64 is ever
+// rounded. Output amounts are decoded in `runtime/codec.ts`.
 
-const U64_MAX = 0xffffffffffffffffn;
+/** An amount that must not be zero: INVALID_AMOUNT, as a bad value is. */
+function nonZero(value: bigint, field: string): bigint {
+  if (value === 0n)
+    throw new InvalidAmountError(`${field} must be at least 1`, field);
+  return value;
+}
 
-function u64(
-  value: number | bigint | string,
+/** A u64 input (an RGB amount or sats), checked, as the BigInt the runtime takes. */
+export function wireU64(
+  value: AmountInput,
   field: string,
   positive = false
-): string {
-  if (
-    (typeof value === 'number' &&
-      (!Number.isSafeInteger(value) || value < 0)) ||
-    (typeof value !== 'number' &&
-      typeof value !== 'bigint' &&
-      typeof value !== 'string') ||
-    !/^(0|[1-9]\d{0,19})$/.test(String(value))
-  ) {
-    throw new RgbLibWebError(
-      'INVALID_AMOUNT',
-      `${field} must be an exact unsigned integer`
-    );
-  }
-  const n = BigInt(value);
-  if (n > U64_MAX || (positive && n === 0n)) {
-    throw new RgbLibWebError(
-      'INVALID_AMOUNT',
-      `${field} is outside the supported u64 range`
-    );
-  }
-  return n.toString();
+): bigint {
+  const n = normalizeAmount(value, field);
+  return positive ? nonZero(n, field) : n;
+}
+
+/** Issuance or inflation amounts: each at least 1, their total at most u64::MAX. */
+function allocationAmounts(amounts: readonly AmountInput[], field: string) {
+  return normalizeIssuanceAmounts(amounts, field).map((n, i) =>
+    nonZero(n, `${field}[${i}]`)
+  );
 }
 
 /**
- * Converts issuance allocations and checks, before any WASM call, that the
- * supply (and max supply including inflation) fits the numeric public asset
- * model. Balances never exceed the max supply, so this bounds them too.
+ * Issuance allocations and inflation rights, checked before any WASM call:
+ * each at least 1, and the max supply (issued plus inflatable) at most
+ * u64::MAX, which bounds every balance of the asset too.
  */
 export function issuanceAmounts(
-  amounts: readonly (number | bigint | string)[],
-  inflationAmounts: readonly (number | bigint | string)[] = []
-): { amounts: string[]; inflationAmounts: string[] } {
-  const exact = amounts.map((n) => u64(n, 'amount', true));
-  const inflation = inflationAmounts.map((n) =>
-    u64(n, 'inflationAmount', true)
-  );
-  const total = [...exact, ...inflation].reduce(
-    (sum, n) => sum + BigInt(n),
-    0n
-  );
-  if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new RgbLibWebError(
-      'AMOUNT_OVERFLOW',
-      'Total issued and inflatable supply cannot be represented by the numeric SDK fields'
+  amounts: readonly AmountInput[],
+  inflationAmounts: readonly AmountInput[] = []
+): { amounts: bigint[]; inflationAmounts: bigint[] } {
+  const exact = allocationAmounts(amounts, 'amounts');
+  const inflation = allocationAmounts(inflationAmounts, 'inflationAmounts');
+  const total = [...exact, ...inflation].reduce((sum, n) => sum + n, 0n);
+  if (total > U64_MAX)
+    throw new InvalidAmountError(
+      `The total of amounts and inflationAmounts (${total}) is above u64::MAX (${U64_MAX})`,
+      'inflationAmounts'
     );
-  }
   return { amounts: exact, inflationAmounts: inflation };
 }
 
@@ -186,7 +179,7 @@ const RECEIVE_KINDS: Record<ReceiveAssignmentKind, 'amount' | 'none'> = {
 /** The invoice assignment for a receive; the same rules as React Native. */
 function resolveReceiveAssignment(
   kind: ReceiveAssignmentKind | undefined,
-  amount: number | undefined
+  amount: AmountInput | undefined
 ): ReceiveAssignmentKind {
   const resolved = kind ?? (amount === undefined ? 'Any' : 'Fungible');
   // Own keys only: "constructor" or "toString" are not kinds.
@@ -224,14 +217,6 @@ function validateAssetSchemas(schemas: unknown): string[] {
   return [...schemas];
 }
 
-/** A u64 input, checked (INVALID_AMOUNT), as the BigInt the runtime takes. */
-export function wireU64(
-  value: number | bigint | string,
-  field: string,
-  positive = false
-): bigint {
-  return BigInt(u64(value, field, positive));
-}
 export function wireFeeRate(value: number | undefined): bigint {
   return BigInt(feeRate(value));
 }
@@ -396,7 +381,7 @@ export const issueAssetNia = operation({
   prepare: (p: IssueAssetNiaRequestModel) => ({
     ticker: p.ticker,
     name: p.name,
-    amounts: issuanceAmounts(p.amounts).amounts.map((n) => BigInt(n)),
+    amounts: issuanceAmounts(p.amounts).amounts,
     precision: integer(p.precision, 'precision', 0, 18),
   }),
   async execute(s: WasmSession, v) {
@@ -415,8 +400,8 @@ export const issueAssetIfa = operation({
     return {
       ticker: p.ticker,
       name: p.name,
-      amounts: exact.amounts.map((n) => BigInt(n)),
-      inflationAmounts: exact.inflationAmounts.map((n) => BigInt(n)),
+      amounts: exact.amounts,
+      inflationAmounts: exact.inflationAmounts,
       precision: integer(p.precision, 'precision', 0, 18),
       rejectListUrl: p.rejectListUrl ?? null,
     };
@@ -445,7 +430,7 @@ export const issueAssetIfa = operation({
 export const inflate = operation({
   prepare: (p: InflateAssetIfaRequestModel) => ({
     assetId: p.assetId,
-    amounts: p.inflationAmounts.map((n) => wireU64(n, 'inflationAmount', true)),
+    amounts: allocationAmounts(p.inflationAmounts, 'inflationAmounts'),
     feeRate: wireFeeRate(p.feeRate),
     minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
   }),

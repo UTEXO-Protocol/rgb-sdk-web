@@ -61,8 +61,13 @@ fixtures are still the beta.7 captures, converted to the beta.8 shapes by
 - Each result is decoded in two stages. `decode*` checks the raw value and
   keeps numbers exact (u64 and i64 stay `BigInt`); a value that breaks the
   Rust type fails with `INVALID_NATIVE_RESPONSE`. `public*` converts to the
-  core types; a number above `Number.MAX_SAFE_INTEGER` fails with
-  `AMOUNT_OVERFLOW`, never rounds.
+  core types (contract v2): RGB amounts stay `bigint`; sats, timestamps and
+  counts become `number`, and one above `Number.MAX_SAFE_INTEGER` fails with
+  `AMOUNT_OVERFLOW` rather than round (sats and timestamps always fit).
+- Input amounts go through core's `normalizeAmount` and
+  `normalizeIssuanceAmounts` in `prepare`: a safe-integer `number`, a
+  `bigint` or a decimal string up to u64::MAX, else `INVALID_AMOUNT`, before
+  any call; the runtime gets `bigint`.
 - Containers are strict: a `Map` where Rust has a map keyed by integers
   (`refresh`), a plain object for `unknownQueryParams`, `undefined` for an
   absent `Option`.

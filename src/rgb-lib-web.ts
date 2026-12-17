@@ -481,7 +481,7 @@ export class RgbLibWeb
   }
   /**
    * `AssetMetadataApi`: the contract's genesis data (schema, name, precision,
-   * supplies as exact decimal strings, …), as on React Native. Offline.
+   * supplies as exact `bigint`s, …), as on React Native. Offline.
    */
   getAssetMetadata(assetId: string): Promise<AssetMetadata> {
     return this.backend.guarded('getAssetMetadata', () =>
@@ -502,7 +502,8 @@ export class RgbLibWeb
     return this.backend.guarded('inflate', () => this.backend.inflate(params));
   }
   /**
-   * Burns `amount` (exact decimal base units) of an asset. Signs, so a
+   * Burns `amount` (base units: a number, bigint or decimal string) of an
+   * asset. Signs, so a
    * watch-only wallet rejects with `UNSUPPORTED_CAPABILITY`.
    */
   burn(params: Abortable<BurnParams>) {

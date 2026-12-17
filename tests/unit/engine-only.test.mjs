@@ -216,7 +216,7 @@ describe('UDA, CFA and BFA issuance', () => {
       [[3], [4]]
     );
     assert.equal(asset.ticker, 'UNQ');
-    assert.deepEqual(asset.balance, { settled: 1, future: 1, spendable: 1 });
+    assert.deepEqual(asset.balance, { settled: 1n, future: 1n, spendable: 1n });
     assert.deepEqual(
       asset.token.attachments.map((a) => a.key),
       [0, 1]
@@ -252,7 +252,7 @@ describe('UDA, CFA and BFA issuance', () => {
       [name, details, precision, amounts, media],
       ['Collectible', 'art', 2, [5n, 6n], null]
     );
-    assert.equal(asset.issuedSupply, 11);
+    assert.equal(asset.issuedSupply, 11n);
     assert.equal('ticker' in asset, false);
   });
 
@@ -287,7 +287,7 @@ describe('UDA, CFA and BFA issuance', () => {
       null,
       false,
     ]);
-    assert.equal(asset.knownCirculatingSupply, 0);
+    assert.equal(asset.knownCirculatingSupply, 0n);
   });
 
   it('issueAssetBfa refuses mintRights outside 1..255', async () => {

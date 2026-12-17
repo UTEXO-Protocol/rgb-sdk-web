@@ -155,6 +155,13 @@ const asset = await wallet.issueAssetNia({
 
 - `amount` and `amounts` are in the asset's smallest units. With
   `precision: 2`, `100_000` is 1000.00 of the asset.
+- RGB amounts are u64, exact at any size: every RGB amount the wallet returns
+  (balances, supplies, transfer and assignment amounts) is a `bigint`, and
+  inputs take a safe-integer `number`, a `bigint` or a decimal string
+  (`'18446744073709551615'`). Anything else, or a value above u64::MAX, is
+  `INVALID_AMOUNT` before any call; so is an issuance whose total (with the
+  inflation amounts) is above u64::MAX. BTC amounts in sats stay `number`.
+  `JSON.stringify` throws on a `bigint`: convert with `String()` first.
 - `feeRate` is in sat/vB.
 - `issueAssetIfa()` issues an inflatable asset, and `inflate()` issues more of
   it.
@@ -164,7 +171,7 @@ const asset = await wallet.issueAssetNia({
 ```ts
 const { txid } = await wallet.burn({
   assetId: asset.assetId,
-  amount: '500', // exact decimal string, smallest units
+  amount: 500n, // smallest units: a number, bigint or decimal string
   feeRate: 2,
   minConfirmations: 1,
   // burnRecipient: optional 32-byte commitment as 64 hex characters
@@ -192,7 +199,7 @@ const proof = await wallet.getConsignment(asset.assetId, txid);
 ```ts
 const begun = await wallet.beginEnd.burnBegin({
   assetId: asset.assetId,
-  amount: '500',
+  amount: 500n,
   feeRate: 2,
   minConfirmations: 1,
 });
@@ -260,7 +267,8 @@ const mint = await wallet.getReceivedMint(recipientId, {
 
 - `recipientId` is the one from the wallet's own `witnessReceive()` or
   `blindReceive()`.
-- Integer fields are decimal strings; parse them with `BigInt`.
+- `amount` is a `bigint`; the EVM fields (`beforeBlock`, `evmChainId`) are
+  decimal strings, parse them with `BigInt`.
 - `refreshIncoming` refreshes pending incoming transfers only, not sends.
 - `assetId` is read from the consignment the runtime checked, as on React
   Native, so an invoice without an asset works too. The mint's `opid` must be
@@ -285,7 +293,8 @@ const inspection = await RgbLibWeb.inspectConsignment(consignment);
 - `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
   `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator;
   use `validateConsignment`.
-- Amounts and other 64-bit integers are decimal strings, as elsewhere.
+- Assignment amounts are `bigint`, as elsewhere; global state values and the
+  other 64-bit integers (blinding, EVM chain IDs) are decimal strings.
 - Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
   in the wallet config.
 

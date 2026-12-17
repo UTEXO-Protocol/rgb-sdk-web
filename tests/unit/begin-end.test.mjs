@@ -228,7 +228,7 @@ describe('burnBegin', () => {
     const { engine, names } = await ready();
     await rejects(
       engine.beginEnd.burnBegin({ ...BURN, amount: '0' }),
-      'INVALID_PARAMS',
+      'INVALID_AMOUNT',
       'burnBegin'
     );
     assert.ok(!names().includes('burnBegin'));

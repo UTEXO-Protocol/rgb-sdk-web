@@ -393,30 +393,84 @@ describe('RgbLibWeb lifecycle', () => {
 });
 
 describe('RgbLibWeb mapping', () => {
-  it('maps BigInt values exactly and rejects unsafe numbers', async () => {
+  it('maps RGB amounts as exact bigints and sats as numbers', async () => {
     const { engine } = await ready();
     const unspents = await engine.listUnspents({ skipSync: true });
     assert.equal(unspents[0].utxo.btcAmount, 1000);
     assert.deepEqual(unspents[0].rgbAllocations[0].assignment, {
       type: 'Fungible',
-      amountBaseUnits: '10',
-      amount: 10,
+      amount: 10n,
     });
-    const big = await ready({
-      overrides: {
-        getAssetBalance: () => ({
-          settled: 2n ** 60n,
-          future: 0n,
-          spendable: 0n,
-        }),
-      },
+    assert.deepEqual(await engine.getBtcBalance({ skipSync: true }), {
+      vanilla: { settled: 5, future: 5, spendable: 5 },
+      colored: { settled: 7, future: 7, spendable: 7 },
     });
-    await rejects(
-      big.engine.getAssetBalance(ASSET_ID),
-      'AMOUNT_OVERFLOW',
-      'getAssetBalance'
-    );
   });
+
+  // Contract v2: no AMOUNT_OVERFLOW for RGB amounts, at any u64.
+  for (const [label, n] of [
+    ['2^53', 2n ** 53n],
+    ['2^53 + 1', 2n ** 53n + 1n],
+    ['u64::MAX', 2n ** 64n - 1n],
+  ])
+    it(`returns RGB amounts of ${label} exactly`, async () => {
+      const exact = { settled: n, future: n, spendable: n };
+      const { engine } = await ready({
+        overrides: {
+          getAssetBalance: () => exact,
+          listAssets: () => ({
+            nia: [
+              {
+                assetId: ASSET_ID,
+                ticker: 'BIG',
+                name: 'Big',
+                details: null,
+                precision: 0,
+                issuedSupply: n,
+                timestamp: 1n,
+                addedAt: 1n,
+                balance: exact,
+                media: null,
+              },
+            ],
+            uda: null,
+            cfa: null,
+            ifa: null,
+            bfa: [],
+          }),
+          listTransfers: () => [
+            {
+              idx: 1,
+              batchTransferIdx: 1,
+              createdAt: 1n,
+              updatedAt: 1n,
+              status: 'Settled',
+              requestedAssignment: null,
+              receiveAmountPolicy: null,
+              assignments: [{ Fungible: n }],
+              kind: 'Issuance',
+              txid: null,
+              recipientId: null,
+              receiveUtxo: null,
+              changeUtxos: [],
+              expirationTimestamp: null,
+              transportEndpoints: [],
+              senderTransportEndpoint: null,
+              invoiceString: null,
+              psbt: null,
+              burnReason: null,
+            },
+          ],
+        },
+      });
+      assert.deepEqual(await engine.getAssetBalance(ASSET_ID), exact);
+      const [asset] = (await engine.listAssets()).nia;
+      assert.equal(asset.issuedSupply, n);
+      assert.deepEqual(asset.balance, exact);
+      const [transfer] = await engine.listTransfers();
+      assert.equal(transfer.amount, n);
+      assert.deepEqual(transfer.assignments, [{ type: 'Fungible', amount: n }]);
+    });
 
   it('lists transfers of any asset and keeps the change UTXO', async () => {
     const { engine, runtime } = await ready();
@@ -426,7 +480,8 @@ describe('RgbLibWeb mapping', () => {
       ['AnyOrNone', 'All']
     );
     assert.deepEqual(transfer.changeUtxos, [{ txid: TXID, vout: 1 }]);
-    assert.equal(transfer.amountBaseUnits, '10');
+    assert.equal(transfer.amount, 10n);
+    assert.equal('amountBaseUnits' in transfer, false);
     assert.equal(transfer.expiration, 1700003600);
     await engine.listTransfers(ASSET_ID);
     assert.deepEqual(runtime.calls.at(-1).args, [{ Id: ASSET_ID }, 'All']);
@@ -435,7 +490,7 @@ describe('RgbLibWeb mapping', () => {
   it('lists assets into the contract buckets', async () => {
     const { engine } = await ready();
     const assets = await engine.listAssets();
-    assert.equal(assets.nia[0].issuedSupply, 1000);
+    assert.equal(assets.nia[0].issuedSupply, 1000n);
     assert.deepEqual(
       [assets.ifa, assets.cfa, assets.uda, assets.bfa],
       [[], [], [], []]
@@ -601,7 +656,45 @@ describe('RgbLibWeb operations', () => {
       runtime.calls.find((c) => c.name === 'issueAssetNia').args[3],
       [5n, 6n]
     );
-    assert.equal(asset.issuedSupply, 11);
+    assert.equal(asset.issuedSupply, 11n);
+  });
+
+  it('issues NIA with amounts as number, bigint and decimal string', async () => {
+    const { engine, runtime } = await ready();
+    await engine.issueAssetNia({
+      ticker: 'T',
+      name: 'N',
+      precision: 0,
+      amounts: [1, 2n ** 53n + 1n, '9007199254740993'],
+    });
+    assert.deepEqual(
+      runtime.calls.find((c) => c.name === 'issueAssetNia').args[3],
+      [1n, 2n ** 53n + 1n, 2n ** 53n + 1n]
+    );
+  });
+
+  it('issues NIA up to a total of u64::MAX, and not above', async () => {
+    const max = 2n ** 64n - 1n;
+    const { engine, runtime, names } = await ready();
+    const asset = await engine.issueAssetNia({
+      ticker: 'T',
+      name: 'N',
+      precision: 0,
+      amounts: [max - 1n, 1],
+    });
+    assert.equal(asset.issuedSupply, max);
+    assert.deepEqual(
+      runtime.calls.find((c) => c.name === 'issueAssetNia').args[3],
+      [max - 1n, 1n]
+    );
+    const before = names().length;
+    for (const amounts of [[max, 1], [0], [2 ** 53], ['01'], [-1n]])
+      await rejects(
+        engine.issueAssetNia({ ticker: 'T', name: 'N', precision: 0, amounts }),
+        'INVALID_AMOUNT',
+        'issueAssetNia'
+      );
+    assert.equal(names().length, before);
   });
 });
 
@@ -687,9 +780,9 @@ describe('RgbLibWeb IFA', () => {
       null,
       false,
     ]);
-    assert.equal(asset.initialSupply, 100);
-    assert.equal(asset.maxSupply, 175);
-    assert.equal(asset.knownCirculatingSupply, 100);
+    assert.equal(asset.initialSupply, 100n);
+    assert.equal(asset.maxSupply, 175n);
+    assert.equal(asset.knownCirculatingSupply, 100n);
     assert.equal(asset.rejectListUrl, undefined);
   });
 
@@ -785,7 +878,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     ],
   });
 
-  it('is offline by default, maps u64 values to exact decimal strings and adds the asset of the checked consignment', async () => {
+  it('is offline by default, maps the amount to a bigint and the EVM values to exact decimal strings, and adds the asset of the checked consignment', async () => {
     const { engine, names, runtime } = await ready({
       overrides: {
         ...receiveOn(1),
@@ -795,7 +888,7 @@ describe('RgbLibWeb getReceivedMint', () => {
     });
     assert.deepEqual(await engine.getReceivedMint('bcrt:utxob:rid'), {
       ...mint,
-      amount: '18446744073709551615',
+      amount: 18446744073709551615n,
       beforeBlock: '9007199254740993',
       evmChainId: '42161',
       assetId: 'rgb:minted',
@@ -950,18 +1043,35 @@ describe('RgbLibWeb burn', () => {
     assert.equal(begin[3], null);
   });
 
-  for (const [label, over] of [
-    ['a zero amount', { amount: '0' }],
-    ['a number amount', { amount: 5 }],
-    ['an amount above u64', { amount: '18446744073709551616' }],
-    ['a short burnRecipient', { burnRecipient: 'ab' }],
-    ['a zero feeRate', { feeRate: 0 }],
-    ['minConfirmations 0', { minConfirmations: 0 }],
+  for (const [label, amount] of [
+    ['a number', 5],
+    ['a bigint', 5n],
+  ])
+    it(`takes ${label} amount (AmountInput)`, async () => {
+      const { engine, runtime } = await ready();
+      await engine.burn(params({ amount }));
+      assert.equal(
+        runtime.calls.find((c) => c.name === 'burnBegin').args[2],
+        5n
+      );
+    });
+
+  for (const [label, over, code] of [
+    ['a zero amount', { amount: '0' }, 'INVALID_AMOUNT'],
+    ['an unsafe number amount', { amount: 2 ** 53 }, 'INVALID_AMOUNT'],
+    [
+      'an amount above u64',
+      { amount: '18446744073709551616' },
+      'INVALID_AMOUNT',
+    ],
+    ['a short burnRecipient', { burnRecipient: 'ab' }, 'INVALID_PARAMS'],
+    ['a zero feeRate', { feeRate: 0 }, 'INVALID_PARAMS'],
+    ['minConfirmations 0', { minConfirmations: 0 }, 'INVALID_PARAMS'],
   ]) {
     it(`rejects ${label} before any runtime call`, async () => {
       const { engine, names } = await ready();
       const before = names().length;
-      await rejects(engine.burn(params(over)), 'INVALID_PARAMS');
+      await rejects(engine.burn(params(over)), code);
       assert.equal(names().length, before);
     });
   }

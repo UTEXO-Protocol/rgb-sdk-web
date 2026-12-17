@@ -412,9 +412,9 @@ describe('getAssetMetadata', () => {
       precision: 2,
       ticker: 'IFA',
       timestamp: 1700000000,
-      initialSupply: '100',
-      maxSupply: '18446744073709551615',
-      knownCirculatingSupply: '100',
+      initialSupply: 100n,
+      maxSupply: 18446744073709551615n,
+      knownCirculatingSupply: 100n,
       rejectListUrl: 'https://reject.example',
     });
     assert.deepEqual(args('getAssetMetadata'), [ASSET_ID]);

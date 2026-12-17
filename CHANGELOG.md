@@ -13,6 +13,21 @@
   Pass `reuseAddresses: true` for those wallets. Wallets of 1.0.0-beta.19 and
   older open with the default again (README, "Upgrading from
   1.0.0-beta.20").
+- **RGB amounts are `bigint`** (core contract v2): balances
+  (`getAssetBalance()`, `listAssets()` `balance`), supplies (`issuedSupply`,
+  `initialSupply`, `maxSupply`, `knownCirculatingSupply`, also in
+  `getAssetMetadata()`, where they were decimal strings), transfer and
+  assignment `amount` (also in `listUnspents()`, `decodeRGBInvoice()` and
+  `inspectConsignment()`), and `getReceivedMint()` `amount` (was a decimal
+  string). `amountBaseUnits` is removed: `amount` is exact at any size.
+  RGB amounts never fail with `AMOUNT_OVERFLOW` any more. BTC amounts (sats)
+  stay `number`. `JSON.stringify` throws on `bigint`.
+- RGB amount inputs (`amount`, `amounts`, `inflationAmounts`) take a
+  safe-integer `number`, a `bigint` or a decimal string, checked by core's
+  `normalizeAmount`; anything else, zero where an amount must be positive, or
+  a value above u64::MAX is `INVALID_AMOUNT` (a bad burn amount was
+  `INVALID_PARAMS`). The issued plus inflatable supply may now reach
+  u64::MAX (was 2^53 - 1, `AMOUNT_OVERFLOW`).
 
 ## 1.0.0-beta.20 (2026-12-16)
 

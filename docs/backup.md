@@ -73,6 +73,13 @@ await wallet.unlock(); // online
 - A wallet with local data (assets, transfers, UTXOs or transactions) is
   refused unless `{ overwrite: true }`, so a restore never wipes newer local
   state by accident.
+- **Address reuse.** The backup carries the wallet's `reuseAddresses` and
+  `reuseColoredAddresses`. When the config leaves them out and the backup
+  has other values than the wallet `init()` opened, the engine reopens the
+  wallet with the backup's values (under the same Web Lock, its snapshot set
+  aside) and restores into it; if that fails, the old snapshot is put back
+  and the wallet reopened as it was. A value the config gives is strict:
+  another value is `WALLET_SETTING_MISMATCH` and nothing changes.
 - **Unrestored backup.** On the first connection of a wallet that was empty
   before it (judged before the connect: its chain scan brings in the UTXOs of
   this mnemonic) and was not restored, the engine asks the server whether a
@@ -110,8 +117,10 @@ wallet settings, keys and runtime options are read; nothing connects).
 - **Ownership.** The file is decrypted into a scratch location first and
   checked against the config: master fingerprint (from the mnemonic or the
   public keys), network, witness version and account keys. A mismatch is
-  `INVALID_PARAMS` and nothing is written. The scratch copy is always
-  deleted.
+  `INVALID_PARAMS` and nothing is written. Address reuse is checked only
+  when the config gives it (`WALLET_SETTING_MISMATCH`); left out, the
+  backup's values are kept and `create()` opens with them. The scratch copy
+  is always deleted.
 - **Existing wallet.** If the profile already has this wallet saved, the
   restore is `WALLET_INVALID_STATE` unless `overwrite: true`, which
   replaces only this wallet's snapshot, in one IndexedDB transaction.

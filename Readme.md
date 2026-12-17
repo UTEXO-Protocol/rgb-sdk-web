@@ -106,11 +106,14 @@ const { invoice, recipientId } = await wallet.onchainReceive({
 `witnessReceive()` and `blindReceive()` are shortcuts for the two kinds.
 
 - `expirationTimestamp` (Unix seconds) sets an absolute expiry instead of
-  `durationSeconds` (default one day from now) and wins over it.
+  `durationSeconds` (default one day from now); `durationSeconds` is then
+  ignored. rgb-lib takes from now to ten years ahead; a past expiry is
+  `INVALID_PARAMS` (core `validateReceiveExpiration`).
 - `transportEndpoints` names the proxy the invoice gives the sender, e.g.
   `['rpcs://proxy.example.com/json-rpc']`; default: the wallet's
-  `proxyEndpoint`. rgb-lib-wasm takes one endpoint; for an invoice with none,
-  pass `outOfBand: true` (see [Engine-only methods](#engine-only-methods)).
+  `proxyEndpoint`. rgb-lib takes at most one endpoint (core
+  `validateTransportEndpoints`); for an invoice with none, pass
+  `outOfBand: true` (see [Engine-only methods](#engine-only-methods)).
 
 ## Send RGB assets
 
@@ -139,8 +142,9 @@ if (transfer?.status === 'Settled') {
 ```
 
 `refresh({ assetId, filter })` refreshes only the transfers of one asset, or
-those that match a filter: `{ status: 'WaitingCounterparty' |
-'WaitingConfirmations', incoming: boolean }`.
+those that match a filter: `{ status, incoming: boolean }`, with any of
+rgb-lib's refresh statuses: `WaitingCounterparty`, `WaitingSafeHeight`,
+`WaitingBroadcast`, `WaitingConfirmations`.
 
 A transfer that cannot complete becomes `Failed`; `failTransfers()` marks
 stuck pending transfers as failed.
@@ -163,13 +167,19 @@ const { txid, batchTransferIdx } = await wallet.onchainSendBatch({
   `onchainSend`'s rules, a UDA from a blank invoice included.
 - An empty list, a recipient that appears twice, or an asset that neither the
   invoice nor `assetId` names is `INVALID_PARAMS`, checked before any network
-  call. An invoice with no transport endpoint is `UNSUPPORTED_CAPABILITY`:
-  pay it on its own with `onchainSend({ outOfBand: true })`.
+  call (`assetId: null` is the same as leaving it out). An invoice with no
+  transport endpoint is `UNSUPPORTED_CAPABILITY`: pay it on its own with
+  `onchainSend({ outOfBand: true })`.
 - `expirationTimestamp` sets the transfers' expiry; by default they expire
-  10 minutes before the earliest invoice does, or in one hour.
-- `beginEnd.onchainSendBatchBegin(params)` returns the unsigned PSBT and
-  reserves the inputs; finish with `beginEnd.onchainSendEnd({ signedPsbt })`,
-  or release them with `failTransfers()`.
+  10 minutes before the earliest invoice does, or in one hour. rgb-lib's
+  bounds, checked before any network call (core `validateSendExpiration`):
+  at least 5 minutes and at most ten years from now, and, unless a
+  `donation`, at least 10 minutes before the earliest invoice expiry. An
+  invoice that expires within 15 minutes is refused.
+- `beginEnd.onchainSendBatchBegin(params)` resolves with
+  `{ psbt, batchTransferIdx }` and reserves the inputs; finish with
+  `beginEnd.onchainSendEnd({ signedPsbt })`, or release them with
+  `failTransfers({ batchTransferIdx })`.
 
 ## Send Bitcoin
 
@@ -256,8 +266,10 @@ const { txid } = await wallet.beginEnd.burnEnd({ signedPsbt });
   resolves with the result if the burn was already submitted.
 - The wallet cannot return a PSBT later, so keeping the signed one is up to
   your app. A watch-only wallet has no `wallet.psbt`: sign elsewhere.
-- RGB sends work the same way with `onchainSendBegin` and `onchainSendEnd`;
-  fee details for any PSBT come from `wallet.psbt.estimateFee(psbt)`. One
+- RGB sends work the same way with `onchainSendBegin`, which resolves with
+  `{ psbt, batchTransferIdx }` (release a declined send with
+  `failTransfers({ batchTransferIdx })`), and `onchainSendEnd`; fee details
+  for any PSBT come from `wallet.psbt.estimateFee(psbt)`. One
   exception: if an end could not post the consignment after the signed TX
   was registered, the sender proxy revokes the TX and the send can never
   complete. The next `onchainSendEnd` with that PSBT rejects with
@@ -505,24 +517,24 @@ fixed in this SDK:
 
 One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 
-| Field                                              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `signet_custom`, `regtest` or `utexo`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `mnemonic`                                         | the wallet mnemonic; or use `keys`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `keys`                                             | a function or `{ getMnemonic }` that returns the mnemonic on `init()`, optionally with public keys that must match; or public keys alone for a watch-only wallet                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `dataDir`                                          | IndexedDB key prefix. Default `':memory:'`, which is a prefix too: the state is still saved to IndexedDB and restored with the same keys                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `allowRecklessSchemas`                             | rgb-lib's flag, default `false`. On mainnet rgb-lib opens IFA and BFA only with it; without it a mainnet wallet has NIA, UDA and CFA and the IFA and BFA calls reject with `UNSUPPORTED_CAPABILITY`. Other networks always have every schema                                                                                                                                                                                                                                                                                                                            |
-| `reuseAddresses`                                   | default `false`, as in rgb-lib-wasm and on React Native: `getAddress()` gives a new address each time. `true` makes `getAddress()` always return the first vanilla address and sends the bitcoin change to it, so **all the wallet's bitcoin activity is linkable on-chain**. Fixed when the wallet is created: opening it or restoring a VSS backup with another value fails with rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file (`INVALID_PARAMS`). Wallets created by 1.0.0-beta.20 need `true` (see below) |
-| `reuseColoredAddresses`                            | engine-only, default `false`: reuse the first colored address for the `createUtxos` UTXOs and the change of RGB operations, so **those outputs are linkable on-chain** (an inflation's new supply and a witness receive without an address still get new addresses). Fixed when the wallet is created, as `reuseAddresses`                                                                                                                                                                                                                                              |
-| `maxAllocationsPerUtxo`                            | default 5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `indexerUrl` / `indexer`                           | Esplora server; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `proxyEndpoint`                                    | RGB proxy; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `vssUrl`                                           | VSS backup server; default UTEXO's dev server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Field                                              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `signet_custom`, `regtest` or `utexo`                                                                                                                                                                                                                                                                                                                                                                               |
+| `mnemonic`                                         | the wallet mnemonic; or use `keys`                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `keys`                                             | a function or `{ getMnemonic }` that returns the mnemonic on `init()`, optionally with public keys that must match; or public keys alone for a watch-only wallet                                                                                                                                                                                                                                                                                                |
+| `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                                                                                                                                                                                                                                                         |
+| `dataDir`                                          | IndexedDB key prefix. Default `':memory:'`, which is a prefix too: the state is still saved to IndexedDB and restored with the same keys                                                                                                                                                                                                                                                                                                                        |
+| `allowRecklessSchemas`                             | rgb-lib's flag, default `false`. On mainnet rgb-lib opens IFA and BFA only with it; without it a mainnet wallet has NIA, UDA and CFA and the IFA and BFA calls reject with `UNSUPPORTED_CAPABILITY`. Other networks always have every schema                                                                                                                                                                                                                    |
+| `reuseAddresses`                                   | `true` makes `getAddress()` always return the first vanilla address and sends the bitcoin change to it, so **all the wallet's bitcoin activity is linkable on-chain**; `false` gives a new address each time. Fixed when the wallet is created. Left out: the value stored in the wallet or the backup being restored, `false` for a new wallet (as in rgb-lib-wasm and on React Native). Given: another value than the stored one is `WALLET_SETTING_MISMATCH` |
+| `reuseColoredAddresses`                            | engine-only, default `false`: reuse the first colored address for the `createUtxos` UTXOs and the change of RGB operations, so **those outputs are linkable on-chain** (an inflation's new supply and a witness receive without an address still get new addresses). Fixed when the wallet is created, as `reuseAddresses`                                                                                                                                      |
+| `maxAllocationsPerUtxo`                            | default 5                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `indexerUrl` / `indexer`                           | Esplora server; default per network                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `proxyEndpoint`                                    | RGB proxy; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                                                                                                                                                                                                                                             |
+| `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                                                                                                                                                                                                                                               |
+| `vssUrl`                                           | VSS backup server; default UTEXO's dev server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                                                                                                                                                                                                                                         |
+| `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                                                                                                                                                                                                                                                     |
 
 Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and
 `wasmUrl`.
@@ -552,25 +564,19 @@ each.
 
 ### Upgrading from 1.0.0-beta.20
 
-`reuseAddresses` defaults to `false` again, as in rgb-lib-wasm and on React
-Native (1.0.0-beta.20 defaulted to `true`). The value is fixed in the wallet,
-so a wallet, a VSS backup or a backup file that 1.0.0-beta.20 created without
-`reuseAddresses` opens only with `reuseAddresses: true`; with the new default,
-`init()` and `restoreFromVss()` reject with `NATIVE_ERROR`
-(`WalletSettingMismatch`) and `RgbLibWeb.restoreBackup()` with
-`INVALID_PARAMS`. Pass `reuseAddresses: true` for those wallets:
+A **new** wallet gets `reuseAddresses: false`, as in rgb-lib-wasm and on React
+Native (1.0.0-beta.20 created it with `true`). The value is fixed in the
+wallet and its backups, and an **existing** wallet keeps its own: with
+`reuseAddresses` left out, `init()`, `RgbLibWeb.restoreBackup()` and
+`restoreFromVss()` use the value stored in the wallet or the backup. So
+wallets, VSS backups and backup files of 1.0.0-beta.20 open unchanged, as do
+older ones and wallets moved between this engine and React Native.
 
-```ts
-const wallet = new RgbLibWeb({
-  network: 'utexo',
-  mnemonic,
-  reuseAddresses: true, // created by 1.0.0-beta.20 with its default
-});
-```
-
-Wallets created by 1.0.0-beta.19 or older, and beta.20 wallets created with
-`reuseAddresses: false`, open with the default and need no change.
-`reuseColoredAddresses` keeps its default, `false`.
+Only an app that passes the option explicitly must match the stored value:
+`reuseAddresses: false` on a wallet beta.20 created with its default rejects
+with `WALLET_SETTING_MISMATCH` (see [Error handling](#error-handling)), before
+the wallet opens or a restore replaces anything. Leave the option out, or
+pass the stored value. The same holds for `reuseColoredAddresses`.
 
 ### One open wallet per browser profile
 
@@ -662,12 +668,35 @@ try {
 }
 ```
 
-Common codes: `INVALID_CONFIG`, `INVALID_PARAMS`, `INSUFFICIENT_FUNDS`,
-`KEYS_UNAVAILABLE`, `CONSIGNMENT_NOT_FOUND`, `UNSUPPORTED_CAPABILITY` (for
-example sending from a watch-only wallet), `WALLET_INVALID_STATE`,
-`WALLET_STORAGE_IN_USE` (the wallet is open elsewhere), `ABORTED` (the call's
-`signal` fired), `SEND_CANCELLED` (a send that must begin again),
-`NATIVE_ERROR`.
+Common codes: `INVALID_CONFIG`, `INVALID_PARAMS`, `INVALID_AMOUNT`,
+`INSUFFICIENT_FUNDS`, `KEYS_UNAVAILABLE`, `CONSIGNMENT_NOT_FOUND`,
+`UNSUPPORTED_CAPABILITY` (for example sending from a watch-only wallet),
+`WALLET_INVALID_STATE`, `WALLET_SETTING_MISMATCH`, `WALLET_STORAGE_IN_USE`
+(the wallet is open elsewhere), `ABORTED` (the call's `signal` fired),
+`SEND_CANCELLED` (a send that must begin again), `NATIVE_ERROR`.
+
+`WALLET_SETTING_MISMATCH` means an option given to `init()`,
+`RgbLibWeb.restoreBackup()` or `restoreFromVss()` differs from the value the
+wallet or the backup was created with. The error has `setting` (the option
+name, e.g. `reuseAddresses`), `expected` (the stored value) and `provided`,
+as text. Find it with core's `findWalletSettingMismatch()`, which also looks
+in the `cause` chain, so the same code works with the React Native engine,
+which may wrap it in a failed restore:
+
+```ts
+import { findWalletSettingMismatch } from '@utexo/rgb-sdk-core';
+
+try {
+  await wallet.init();
+} catch (error) {
+  const mismatch = findWalletSettingMismatch(error);
+  if (mismatch?.setting === 'reuseAddresses') {
+    // leave reuseAddresses out to open with the stored value
+  } else {
+    throw error;
+  }
+}
+```
 
 ## With the facade
 

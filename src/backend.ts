@@ -640,7 +640,7 @@ export class RgbLibWebBackend {
       witnessVersion: this.params.witnessVersion ?? 'taproot',
       maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
       allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
-      reuseAddresses: this.params.reuseAddresses ?? true,
+      reuseAddresses: this.params.reuseAddresses ?? false,
       reuseColoredAddresses: this.params.reuseColoredAddresses ?? false,
     };
   }

@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.0.0-beta.20 (unreleased)
+## 1.0.0-beta.21 (unreleased)
+
+### Breaking
+
+- **`reuseAddresses` defaults to `false`** (was `true` in 1.0.0-beta.20), as
+  in rgb-lib-wasm and on React Native: `getAddress()` gives a new address
+  each time. **Migration:** a wallet, VSS backup or backup file created by
+  1.0.0-beta.20 without the option has `true` stored, so with the new default
+  `init()` and `restoreFromVss()` fail with `WalletSettingMismatch`
+  (`NATIVE_ERROR`) and `RgbLibWeb.restoreBackup()` with `INVALID_PARAMS`.
+  Pass `reuseAddresses: true` for those wallets. Wallets of 1.0.0-beta.19 and
+  older open with the default again (README, "Upgrading from
+  1.0.0-beta.20").
+
+## 1.0.0-beta.20 (2026-12-16)
 
 ### Breaking
 

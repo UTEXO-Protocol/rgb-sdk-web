@@ -49,11 +49,11 @@ test('J: reuseAddresses keeps one vanilla address, change included, and a restor
   const { list, close } = await pages(browser, 3);
   const [reusing, rotating, restored] = list;
   try {
-    const boot = await bootWallet(reusing);
+    const boot = await bootWallet(reusing, { reuseAddresses: true });
     const first = await wcall(reusing, 'getAddress');
     expect(await wcall(reusing, 'getAddress')).toBe(first);
 
-    await bootWallet(rotating, { reuseAddresses: false });
+    await bootWallet(rotating); // the default: reuseAddresses false
     const a = await wcall(rotating, 'getAddress');
     expect(await wcall(rotating, 'getAddress')).not.toBe(a);
 
@@ -81,6 +81,7 @@ test('J: reuseAddresses keeps one vanilla address, change included, and a restor
       mnemonic: boot.mnemonic,
       dataDir: boot.dataDir,
       vssUrl: null,
+      reuseAddresses: true,
     };
     const mismatch = await scallError(
       restored,

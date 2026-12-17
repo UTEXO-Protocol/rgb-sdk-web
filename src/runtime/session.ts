@@ -228,7 +228,6 @@ export class WasmSession {
     const release = await acquireWalletLock(profile.lockName);
     let wallet: RgbLibWasmWallet;
     try {
-      // addressReuseColoredAuto stays at its default, off.
       wallet = await runtime.Wallet.create(
         {
           dataDir: options.dataDir,

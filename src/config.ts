@@ -42,11 +42,14 @@ export interface RgbLibWebOptions {
   maxAllocationsPerUtxo?: number;
   /**
    * Reuse the wallet's first vanilla (bitcoin) address: rgb-lib-wasm's
-   * `addressReuseVanilla`. Default `true`, as in wdk-wallet-rgb. With `true`,
+   * `addressReuseVanilla`. Default `false`, as in rgb-lib-wasm and on React
+   * Native: every `getAddress()` gives a new address. With `true`,
    * `getAddress()` always returns that address and the bitcoin change of the
    * wallet's transactions goes to it, so **all the wallet's bitcoin activity
-   * is linkable on-chain**. With `false`, every `getAddress()` gives a new
-   * address.
+   * is linkable on-chain**.
+   *
+   * A wallet created by 1.0.0-beta.20 without this option has `true` (that
+   * release's default): keep passing `reuseAddresses: true` for it.
    *
    * Fixed when the wallet is created: the wallet stores it, so opening it, or
    * restoring a VSS backup into it, with another value fails with

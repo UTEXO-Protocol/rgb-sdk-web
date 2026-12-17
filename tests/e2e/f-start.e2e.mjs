@@ -61,12 +61,12 @@ test('F: the default config persists to IndexedDB across a reload', async ({
 }) => {
   wirePageLogging(page);
   // No dataDir: the default ':memory:' is only a key prefix.
-  // New addresses (not the default) so the address index shows the state.
-  const { mnemonic } = await startWallet(page, { reuseAddresses: false });
+  // New addresses (the default) so the address index shows the state.
+  const { mnemonic } = await startWallet(page);
   const first = await wcall(page, 'getAddress');
   await wcall(page, 'destroy');
 
-  await startWallet(page, { mnemonic, reuseAddresses: false }); // reloads the page
+  await startWallet(page, { mnemonic }); // reloads the page
   const next = await wcall(page, 'getAddress');
   // A fresh wallet would return the first address again; this one resumes.
   expect(next).not.toBe(first);

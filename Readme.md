@@ -439,7 +439,7 @@ One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 | `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                                                                                                                                                                                                                                                                 |
 | `dataDir`                                          | IndexedDB key prefix. Default `':memory:'`, which is a prefix too: the state is still saved to IndexedDB and restored with the same keys                                                                                                                                                                                                                                                                                                                                |
 | `allowRecklessSchemas`                             | rgb-lib's flag, default `false`. On mainnet rgb-lib opens IFA and BFA only with it; without it a mainnet wallet has NIA, UDA and CFA and the IFA and BFA calls reject with `UNSUPPORTED_CAPABILITY`. Other networks always have every schema                                                                                                                                                                                                                            |
-| `reuseAddresses`                                   | default `true` (as in wdk-wallet-rgb): `getAddress()` always returns the first vanilla address and the bitcoin change goes to it, so **all the wallet's bitcoin activity is linkable on-chain**; `false` gives a new address each time. Fixed when the wallet is created: opening it or restoring a VSS backup with another value fails with rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file (`INVALID_PARAMS`) |
+| `reuseAddresses`                                   | default `false`, as in rgb-lib-wasm and on React Native: `getAddress()` gives a new address each time. `true` makes `getAddress()` always return the first vanilla address and sends the bitcoin change to it, so **all the wallet's bitcoin activity is linkable on-chain**. Fixed when the wallet is created: opening it or restoring a VSS backup with another value fails with rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file (`INVALID_PARAMS`). Wallets created by 1.0.0-beta.20 need `true` (see below) |
 | `reuseColoredAddresses`                            | engine-only, default `false`: reuse the first colored address for the `createUtxos` UTXOs and the change of RGB operations, so **those outputs are linkable on-chain** (an inflation's new supply and a witness receive without an address still get new addresses). Fixed when the wallet is created, as `reuseAddresses`                                                                                                                                              |
 | `maxAllocationsPerUtxo`                            | default 5                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `indexerUrl` / `indexer`                           | Esplora server; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -476,25 +476,27 @@ each.
 `{ indexerProtocol: 'esplora' }`, and an Electrum URL (`ssl://`, `tcp://`) is
 `UNSUPPORTED_CAPABILITY` in the browser.
 
-### Upgrading from 1.0.0-beta.19
+### Upgrading from 1.0.0-beta.20
 
-1.0.0-beta.19 created every wallet without address reuse, and `reuseAddresses`
-now defaults to `true`. The value is fixed in the wallet, so a wallet, a VSS
-backup or a backup file made by beta.19 opens only with
-`reuseAddresses: false`; with the default, `init()` rejects with
-`NATIVE_ERROR` (`WalletSettingMismatch`) and `RgbLibWeb.restoreBackup()` with
-`INVALID_PARAMS`. Keep passing `reuseAddresses: false` for those wallets:
+`reuseAddresses` defaults to `false` again, as in rgb-lib-wasm and on React
+Native (1.0.0-beta.20 defaulted to `true`). The value is fixed in the wallet,
+so a wallet, a VSS backup or a backup file that 1.0.0-beta.20 created without
+`reuseAddresses` opens only with `reuseAddresses: true`; with the new default,
+`init()` and `restoreFromVss()` reject with `NATIVE_ERROR`
+(`WalletSettingMismatch`) and `RgbLibWeb.restoreBackup()` with
+`INVALID_PARAMS`. Pass `reuseAddresses: true` for those wallets:
 
 ```ts
 const wallet = new RgbLibWeb({
   network: 'utexo',
   mnemonic,
-  reuseAddresses: false,
+  reuseAddresses: true, // created by 1.0.0-beta.20 with its default
 });
 ```
 
-Only a new wallet can use the default. `reuseColoredAddresses` was not in
-beta.19 and defaults to `false`, so it needs no change.
+Wallets created by 1.0.0-beta.19 or older, and beta.20 wallets created with
+`reuseAddresses: false`, open with the default and need no change.
+`reuseColoredAddresses` keeps its default, `false`.
 
 ### One open wallet per browser profile
 

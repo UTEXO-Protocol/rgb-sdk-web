@@ -131,7 +131,7 @@ const MANIFEST = {
   witnessVersion: 'Taproot',
   accountXpubVanilla: KEYS.accountXpubVanilla,
   accountXpubColored: KEYS.accountXpubColored,
-  addressReuseVanilla: true,
+  addressReuseVanilla: false,
 };
 
 function backupFile(manifest = {}, password = PASSWORD, assets = ['rgb:a']) {
@@ -319,13 +319,8 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     ['account keys', { accountXpubColored: 'tpubOther' }, /other account keys/],
     [
       'address reuse',
-      { addressReuseVanilla: false },
-      /reuseAddresses: false, this config has true/,
-    ],
-    [
-      'address reuse (absent is false)',
-      { addressReuseVanilla: undefined },
-      /reuseAddresses: false, this config has true/,
+      { addressReuseVanilla: true },
+      /reuseAddresses: true, this config has false/,
     ],
     [
       'colored address reuse',
@@ -360,12 +355,24 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     assert.equal(snapshots().size, 0);
   });
 
-  it('a backup without address reuse restores with reuseAddresses: false', async () => {
+  it('a backup with address reuse restores with reuseAddresses: true', async () => {
     const { config, snapshots } = setup();
-    await restore(config({ reuseAddresses: false }), {
-      bytes: backupFile({ addressReuseVanilla: false }),
+    await restore(config({ reuseAddresses: true }), {
+      bytes: backupFile({ addressReuseVanilla: true }),
     });
     assert.ok(snapshots().has(`:memory:/${KEYS.masterFingerprint}`));
+  });
+
+  it('a backup without the field (rgb-lib default false) needs reuseAddresses: false', async () => {
+    const { config, snapshots } = setup();
+    await rejects(
+      restore(config({ reuseAddresses: true }), {
+        bytes: backupFile({ addressReuseVanilla: undefined }),
+      }),
+      'INVALID_PARAMS',
+      /reuseAddresses: false, this config has true/
+    );
+    assert.equal(snapshots().size, 0);
   });
 
   it('a backup with colored address reuse restores with reuseColoredAddresses: true', async () => {
@@ -376,17 +383,17 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     assert.ok(snapshots().has(`:memory:/${KEYS.masterFingerprint}`));
   });
 
-  it('reuseAddresses: true refuses to overwrite a saved wallet without it', async () => {
+  it('the default reuseAddresses (false) refuses to overwrite a saved wallet with it', async () => {
     const { config, snapshots } = setup();
     const saved = JSON.stringify({
-      manifest: { ...MANIFEST, addressReuseVanilla: false },
+      manifest: { ...MANIFEST, addressReuseVanilla: true },
       assets: ['rgb:old'],
     });
     snapshots().set(`:memory:/${KEYS.masterFingerprint}`, saved);
     await rejects(
       restore(config(), { overwrite: true }),
       'INVALID_PARAMS',
-      /saved wallet has reuseAddresses: false/
+      /saved wallet has reuseAddresses: true/
     );
     assert.equal(snapshots().get(`:memory:/${KEYS.masterFingerprint}`), saved);
   });

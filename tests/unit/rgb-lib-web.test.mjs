@@ -177,7 +177,7 @@ describe('RgbLibWeb lifecycle', () => {
       // rgb-lib-wasm rejects an empty list ("no supported schemas").
       supportedSchemas: ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'],
       allowRecklessSchemas: false,
-      addressReuseVanilla: true,
+      addressReuseVanilla: false,
       addressReuseColoredAuto: false,
     });
     assert.equal(keys.accountXpubVanilla, KEYS.accountXpubVanilla);

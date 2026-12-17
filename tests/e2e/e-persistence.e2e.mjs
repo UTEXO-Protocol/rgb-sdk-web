@@ -71,8 +71,8 @@ test('E: state survives destroy and a page reload; an empty profile starts empty
   try {
     const page = await ctx.newPage();
     wirePageLogging(page);
-    // New addresses (not the default) so the address index shows the state.
-    const boot = await bootWallet(page, { reuseAddresses: false });
+    // New addresses (the default) so the address index shows the state.
+    const boot = await bootWallet(page);
     await fundAndCreateUtxos(page, 3);
     const { assetId } = await wcall(page, 'issueAssetNia', {
       ticker: 'E2EP',
@@ -89,7 +89,6 @@ test('E: state survives destroy and a page reload; an empty profile starts empty
       mnemonic: boot.mnemonic,
       dataDir: boot.dataDir,
       unlock: false,
-      reuseAddresses: false,
     });
     const assets = await wcall(page, 'listAssets');
     report('reopened: listAssets', assets);

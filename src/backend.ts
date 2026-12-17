@@ -97,7 +97,12 @@ import * as ops from './operations.js';
 import { changedWallet, skipSyncOf, syncs } from './operations.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
-import { WasmSession, walletProfile } from './runtime/session.js';
+import { putBack, takeSnapshot } from './runtime/snapshots.js';
+import {
+  WasmSession,
+  adoptableSetting,
+  walletProfile,
+} from './runtime/session.js';
 import type { SessionOptions } from './runtime/session.js';
 
 /**
@@ -651,8 +656,9 @@ export class RgbLibWebBackend {
       witnessVersion: this.params.witnessVersion ?? 'taproot',
       maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
       allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
-      reuseAddresses: this.params.reuseAddresses ?? false,
-      reuseColoredAddresses: this.params.reuseColoredAddresses ?? false,
+      // Left out: the stored value, false for a new wallet (core U1 rule).
+      reuseAddresses: this.params.reuseAddresses,
+      reuseColoredAddresses: this.params.reuseColoredAddresses,
     };
   }
 
@@ -1598,7 +1604,7 @@ export class RgbLibWebBackend {
       // In the task: a connect queued ahead of this one (unlock() called
       // first, without awaiting) has finished by now and counts too.
       if (this.online) throw this.restoreTooLate('restoreFromVss');
-      const restored = await ops.restoreFromVss.execute(s, prepared);
+      const restored = await this.restoreVss(s, prepared);
       // The local state is the server copy now: nothing is due. A version
       // that could not be read is unknown, not the old one.
       const target = this.vssTarget!;
@@ -1612,6 +1618,105 @@ export class RgbLibWebBackend {
       this.cloudChecked = true;
       this.backupHeld = false;
     });
+  }
+
+  /**
+   * `restoreFromStore`, adopting the backup's address reuse (core U1). The
+   * runtime refuses a backup made with other address reuse settings and
+   * changes nothing (`WalletSettingMismatch`). For a setting the config
+   * leaves out, the wallet is reopened with the backup's value and the
+   * restore runs again; a setting the config gives stays strict
+   * (WALLET_SETTING_MISMATCH).
+   *
+   * The reopen keeps the Web Lock: flush and free the wallet, take its
+   * snapshot out of IndexedDB, open a new wallet with the backup's settings,
+   * restore into it. If any step fails, the old snapshot is put back and the
+   * wallet reopened as it was, then the error is thrown.
+   */
+  private async restoreVss(
+    s: WasmSession,
+    prepared: { overwrite: boolean }
+  ): Promise<{ version: number | null }> {
+    let adopt: ReturnType<typeof adoptableSetting>;
+    try {
+      return await ops.restoreFromVss.execute(s, prepared);
+    } catch (error) {
+      adopt = adoptableSetting(error, this.params);
+      if (!adopt) throw error;
+    }
+    const runtime =
+      this.runtime ??
+      (await loadRgbLibWasm(this.params.wasmUrl, 'restoreFromVss'));
+    let mnemonic: string | null = null;
+    if (this.keys.readMnemonic)
+      mnemonic = await readMnemonic(this.keys.readMnemonic, 'restoreFromVss');
+    const open = async (reuse: SessionOptions, lease: () => void) => {
+      const next = await WasmSession.open(
+        runtime,
+        reuse,
+        mnemonic,
+        this.keys.publicKeys,
+        lease
+      );
+      ops.configureVss(next, this.vss, mnemonic, this.vssProfile());
+      return next;
+    };
+    const before = s.reuse;
+    const lease = await s.detach();
+    this.session = undefined;
+    let previous: Awaited<ReturnType<typeof takeSnapshot>>;
+    try {
+      previous = await takeSnapshot(s.snapshotKey, 'restoreFromVss');
+    } catch (error) {
+      this.session = await open({ ...this.sessionOptions(), ...before }, lease);
+      throw error;
+    }
+    let next: WasmSession | undefined;
+    try {
+      const reuse = { ...before };
+      // One reopen per setting at most: rgb-lib reports one at a time.
+      for (let attempt = 0; ; attempt++) {
+        reuse[adopt.option] = adopt.value;
+        if (next) {
+          await next.detach();
+          await takeSnapshot(next.snapshotKey, 'restoreFromVss');
+        }
+        next = await open({ ...this.sessionOptions(), ...reuse }, lease);
+        try {
+          const restored = await ops.restoreFromVss.execute(next, {
+            overwrite: true,
+          });
+          this.session = next;
+          return restored;
+        } catch (error) {
+          const again = adoptableSetting(error, this.params);
+          if (!again || attempt >= 1) throw error;
+          adopt = again;
+        }
+      }
+    } catch (error) {
+      try {
+        if (next) await next.detach();
+        await putBack(s.snapshotKey, previous, 'restoreFromVss');
+        this.session = await open(
+          { ...this.sessionOptions(), ...before },
+          lease
+        );
+      } catch (undo) {
+        // The old snapshot is back (or the put failed and was logged); the
+        // wallet is closed: init() is needed again.
+        lease();
+        logger.error(
+          'RgbLibWeb: could not reopen the wallet after a failed VSS restore',
+          {
+            message: undo instanceof Error ? undo.message : String(undo),
+          }
+        );
+      }
+      throw error;
+    } finally {
+      mnemonic = null;
+    }
   }
 
   private vssProfile(): ops.VssProfile {

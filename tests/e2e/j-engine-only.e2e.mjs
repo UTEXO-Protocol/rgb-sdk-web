@@ -89,15 +89,22 @@ test('J: reuseAddresses keeps one vanilla address, change included, and a restor
       { bytes: backup, password: 'e2e-pw' },
       { ...config, reuseAddresses: false }
     );
-    expect(mismatch.code).toBe('INVALID_PARAMS');
-    expect(mismatch.message).toContain('reuseAddresses: true');
+    // A given value is strict: core WALLET_SETTING_MISMATCH.
+    expect(mismatch.code).toBe('WALLET_SETTING_MISMATCH');
+    expect(mismatch.detail).toMatchObject({
+      setting: 'reuseAddresses',
+      expected: 'true',
+      provided: 'false',
+    });
     await scall(
       restored,
       'restoreBackup',
       { bytes: backup, password: 'e2e-pw' },
       config
     );
-    await bootWallet(restored, { ...config, unlock: false });
+    // Left out, the wallet opens with its stored value (core U1).
+    const { reuseAddresses: _stored, ...leftOut } = config;
+    await bootWallet(restored, { ...leftOut, unlock: false });
     expect(await wcall(restored, 'getAddress')).toBe(first);
   } finally {
     await close();

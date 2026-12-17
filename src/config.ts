@@ -42,34 +42,34 @@ export interface RgbLibWebOptions {
   maxAllocationsPerUtxo?: number;
   /**
    * Reuse the wallet's first vanilla (bitcoin) address: rgb-lib-wasm's
-   * `addressReuseVanilla`. Default `false`, as in rgb-lib-wasm and on React
-   * Native: every `getAddress()` gives a new address. With `true`,
-   * `getAddress()` always returns that address and the bitcoin change of the
-   * wallet's transactions goes to it, so **all the wallet's bitcoin activity
-   * is linkable on-chain**.
+   * `addressReuseVanilla`. With `true`, `getAddress()` always returns that
+   * address and the bitcoin change of the wallet's transactions goes to it,
+   * so **all the wallet's bitcoin activity is linkable on-chain**; with
+   * `false` every `getAddress()` gives a new address.
    *
-   * A wallet created by 1.0.0-beta.20 without this option has `true` (that
-   * release's default): keep passing `reuseAddresses: true` for it.
+   * Fixed when the wallet is created: rgb-lib stores it with the wallet and
+   * in its backups (core `AddressReuseOptions`).
+   * - **Left out:** the stored value of the wallet, or of the backup being
+   *   restored (file or VSS). A new wallet gets `false`, as in rgb-lib-wasm
+   *   and on React Native. So a wallet created by 1.0.0-beta.20 (default
+   *   `true`) opens unchanged.
+   * - **Given:** checked strictly. Another value than the stored one rejects
+   *   with `WALLET_SETTING_MISMATCH` (`RgbLibWebSettingMismatchError`:
+   *   `setting: 'reuseAddresses'`, `expected`, `provided`) before the wallet
+   *   opens or a restore replaces anything.
    *
-   * Fixed when the wallet is created: the wallet stores it, so opening it, or
-   * restoring a VSS backup into it, with another value fails with
-   * rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and
-   * `RgbLibWeb.restoreBackup()` refuses a file made with another value
-   * (`INVALID_PARAMS`). Colored addresses: see `reuseColoredAddresses`.
+   * Colored addresses: see `reuseColoredAddresses`.
    */
   reuseAddresses?: boolean;
   /**
    * Reuse the wallet's first colored address for the colored outputs rgb-lib
-   * picks: rgb-lib-wasm's `addressReuseColoredAuto`. Default `false`. These
-   * are the UTXOs of `createUtxos` and the change of RGB operations; the new
-   * supply of an inflation and a witness receive without an address still
-   * get new addresses. With `true`, **those outputs are linkable on-chain**.
+   * picks: rgb-lib-wasm's `addressReuseColoredAuto`. These are the UTXOs of
+   * `createUtxos` and the change of RGB operations; the new supply of an
+   * inflation and a witness receive without an address still get new
+   * addresses. With `true`, **those outputs are linkable on-chain**.
    * Engine-only (React Native and WDK have no such option).
    *
-   * Fixed when the wallet is created, as `reuseAddresses` is: another value
-   * on a stored wallet or a VSS backup fails with `WalletSettingMismatch`
-   * (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file
-   * (`INVALID_PARAMS`).
+   * Left out, given: as `reuseAddresses` (a new wallet gets `false`).
    */
   reuseColoredAddresses?: boolean;
   /**

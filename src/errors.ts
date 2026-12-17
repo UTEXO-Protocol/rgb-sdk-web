@@ -4,7 +4,11 @@
 // `rgb-lib/errors.ts`).
 
 import { isEngineError, SDKError } from '@utexo/rgb-sdk-core';
-import type { EngineError, WalletProtocol } from '@utexo/rgb-sdk-core';
+import type {
+  EngineError,
+  WalletProtocol,
+  WalletSettingMismatchError,
+} from '@utexo/rgb-sdk-core';
 import { RGB_LIB_MESSAGES } from './runtime/rgb-lib-messages.generated.js';
 
 export type RgbLibWebErrorCode =
@@ -14,6 +18,12 @@ export type RgbLibWebErrorCode =
   | 'WALLET_INVALID_STATE'
   | 'WALLET_DISPOSED'
   | 'WALLET_CONFIG_MISMATCH'
+  /**
+   * The wallet, or the backup being restored, was created with another value
+   * of a fixed setting: an `RgbLibWebSettingMismatchError` (core
+   * `WalletSettingMismatchError`) with `setting`, `expected` and `provided`.
+   */
+  | 'WALLET_SETTING_MISMATCH'
   /** The wallet is open in another tab or instance (its Web Lock is held). */
   | 'WALLET_STORAGE_IN_USE'
   /** The caller's `AbortSignal` fired; the wallet is as before the call. */
@@ -63,6 +73,89 @@ export class RgbLibWebError extends SDKError implements EngineError {
   }
 }
 
+/**
+ * `WALLET_SETTING_MISMATCH` (core `WalletSettingMismatchError`): rgb-lib's
+ * `WalletSettingMismatch`, or a restore the SDK refuses for the same reason.
+ * `setting` is the config option (`reuseAddresses`, `reuseColoredAddresses`)
+ * or else rgb-lib's snake_case name; `expected` is the stored value and
+ * `provided` the given one, as text (`"true"`). The original runtime error,
+ * if any, is the `cause`. Find it in a cause chain with core's
+ * `findWalletSettingMismatch()`.
+ */
+export class RgbLibWebSettingMismatchError
+  extends RgbLibWebError
+  implements WalletSettingMismatchError
+{
+  declare readonly code: 'WALLET_SETTING_MISMATCH';
+
+  constructor(
+    readonly setting: string,
+    readonly expected: string,
+    readonly provided: string,
+    message: string,
+    operation?: string,
+    cause?: Error
+  ) {
+    super('WALLET_SETTING_MISMATCH', message, operation, cause);
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = 'RgbLibWebSettingMismatchError';
+  }
+}
+
+/** rgb-lib's wallet manifest fields, by the config option that sets them. */
+const SETTING_OPTIONS: Readonly<Record<string, string>> = {
+  address_reuse_vanilla: 'reuseAddresses',
+  address_reuse_colored_auto: 'reuseColoredAddresses',
+};
+
+/** The config options rgb-lib stores with the wallet (core `AddressReuseOptions`). */
+export type AddressReuseOption = 'reuseAddresses' | 'reuseColoredAddresses';
+
+/**
+ * rgb-lib-wasm's `WalletSettingMismatch`, with the setting under its config
+ * option name; `undefined` for any other value.
+ */
+export function wasmSettingMismatch(
+  error: unknown
+): { setting: string; expected: string; provided: string } | undefined {
+  const e = error as Record<string, unknown> | null;
+  if (
+    e === null ||
+    typeof e !== 'object' ||
+    e.code !== 'WalletSettingMismatch' ||
+    typeof e.setting !== 'string' ||
+    typeof e.expected !== 'string' ||
+    typeof e.provided !== 'string'
+  )
+    return undefined;
+  return {
+    setting: SETTING_OPTIONS[e.setting] ?? e.setting,
+    expected: e.expected,
+    provided: e.provided,
+  };
+}
+
+/** The public error of a setting mismatch. */
+export function settingMismatchError(
+  mismatch: { setting: string; expected: string; provided: string },
+  operation?: string,
+  cause?: unknown
+): RgbLibWebSettingMismatchError {
+  const { setting, expected, provided } = mismatch;
+  const option = Object.values(SETTING_OPTIONS).includes(setting);
+  return new RgbLibWebSettingMismatchError(
+    setting,
+    expected,
+    provided,
+    `The wallet was created with ${setting}: ${expected}, this call has ${provided}; ` +
+      (option
+        ? `the value is fixed when a wallet is created: pass ${setting}: ${expected} or leave it out`
+        : 'the value is fixed when a wallet is created'),
+    operation,
+    asCause(cause)
+  );
+}
+
 /** A rejection value that is not an `Error` (rgb-lib-wasm before beta.8 threw strings), kept whole. */
 export class WasmRejection extends Error {
   constructor(readonly rejection: unknown) {
@@ -104,6 +197,8 @@ export function isCannotEndTransfer(error: unknown): boolean {
 /** A WASM rejection as an engine error; engine errors pass through. */
 export function toBackendError(error: unknown, operation: string): EngineError {
   if (isEngineError(error)) return error;
+  const mismatch = wasmSettingMismatch(error);
+  if (mismatch) return settingMismatchError(mismatch, operation, error);
   const message = messageOf(error);
   const code = rgbLibWasmErrorCode(message);
   return new RgbLibWebError(
@@ -127,6 +222,22 @@ export function withOperation(
     error instanceof RgbLibWebError && error.cause instanceof Error
       ? error.cause
       : asCause(error);
+  // The details are own properties: they go with it.
+  const m = error as Partial<WalletSettingMismatchError>;
+  if (
+    error.code === 'WALLET_SETTING_MISMATCH' &&
+    typeof m.setting === 'string' &&
+    typeof m.expected === 'string' &&
+    typeof m.provided === 'string'
+  )
+    return new RgbLibWebSettingMismatchError(
+      m.setting,
+      m.expected,
+      m.provided,
+      error.message,
+      operation,
+      cause
+    );
   return new RgbLibWebError(
     // A code from another copy is kept even if this copy does not list it.
     error.code as RgbLibWebErrorCode,

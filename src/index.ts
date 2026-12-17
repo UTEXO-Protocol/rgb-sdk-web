@@ -63,7 +63,7 @@ export type {
   ValidateConsignmentParams,
   ValidatedConsignment,
 } from './consignment.js';
-export { RgbLibWebError } from './errors.js';
+export { RgbLibWebError, RgbLibWebSettingMismatchError } from './errors.js';
 export type { RgbLibWebErrorCode } from './errors.js';
 export {
   DEFAULT_EVM_MINT_LOCK_BLOCKS,

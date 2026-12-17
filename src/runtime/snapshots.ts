@@ -1,6 +1,7 @@
 /**
  * rgb-lib-wasm's own wallet snapshots in IndexedDB, for the file restore
- * (`RgbLibWeb.restoreBackup()`) only. rgb-lib-wasm 1.0.0-beta.8 keeps each
+ * (`RgbLibWeb.restoreBackup()`) and the VSS restore's reopen. rgb-lib-wasm
+ * 1.0.0-beta.8 keeps each
  * wallet as one string value in the database `rgb_lib_wallet`, object store
  * `snapshots`, under the key `<dataDir>/<masterFingerprint>` (Rust's
  * `PathBuf::join`). The value holds no key or path, so a snapshot restored
@@ -12,7 +13,8 @@
  * keys. The layout is pinned by `tests/unit/file-restore.test.mjs` and the
  * e2e restore against the real runtime.
  *
- * Called by: `backend.ts` (file restore). Depends on: `errors.ts`.
+ * Called by: `backend.ts` (file restore; the VSS restore that adopts the
+ * backup's address reuse). Depends on: `errors.ts`.
  */
 import { RgbLibWebError, unsupported } from '../errors.js';
 
@@ -206,6 +208,28 @@ export function putBack(
     if (previous) store.put(previous.value, key);
     else store.delete(key);
     done(undefined);
+  });
+}
+
+/**
+ * Removes the snapshot at `key` in one transaction and resolves with it, for
+ * `putBack`. The VSS restore uses it to reopen a wallet with the backup's
+ * address reuse settings (`backend.ts`).
+ */
+export function takeSnapshot(
+  key: string,
+  operation: string
+): Promise<Previous> {
+  return transact<Previous>('readwrite', operation, (store, _tx, done) => {
+    const request = store.get(key);
+    request.onsuccess = () => {
+      if (request.result === undefined) {
+        done(undefined);
+        return;
+      }
+      done({ value: request.result });
+      store.delete(key);
+    };
   });
 }
 

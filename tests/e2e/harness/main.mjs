@@ -66,6 +66,10 @@ async function run(fn) {
         operation: e?.operation,
         message: e?.message ?? String(e),
         cause: e?.cause?.message,
+        // WALLET_SETTING_MISMATCH details (core WalletSettingMismatchError).
+        setting: e?.setting,
+        expected: e?.expected,
+        provided: e?.provided,
       },
     });
   }

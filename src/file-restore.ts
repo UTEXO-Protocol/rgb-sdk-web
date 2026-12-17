@@ -10,7 +10,9 @@
  * 1. restore into a scratch data directory, which proves the password and
  *    the format;
  * 2. check the restored wallet belongs to the config: fingerprint, network,
- *    address reuse, witness version and xpubs; a mismatch is INVALID_PARAMS;
+ *    witness version and xpubs (a mismatch is INVALID_PARAMS), and address
+ *    reuse when the config gives it (WALLET_SETTING_MISMATCH; left out, the
+ *    backup's value is kept and `create()` opens with it);
  * 3. write it at the wallet's key: with rgb-lib-wasm's own restore when the
  *    key is free, or, with `overwrite`, by copying the scratch snapshot over
  *    the old one in one IndexedDB transaction (`snapshots.ts`); without
@@ -30,7 +32,12 @@
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { logger } from '@utexo/rgb-sdk-core';
-import { RgbLibWebError, toBackendError, unsupported } from './errors.js';
+import {
+  RgbLibWebError,
+  settingMismatchError,
+  toBackendError,
+  unsupported,
+} from './errors.js';
 import { record, str } from './runtime/codec.js';
 import { acquireWalletLock } from './runtime/lock.js';
 import type { WalletProfile } from './runtime/session.js';
@@ -166,9 +173,11 @@ async function checkProfile(
         profile.keys.accountXpubColored
     )
       throw invalid(`The ${source} has other account keys than this config`);
-    // rgb-lib refuses to open a snapshot with other values; say it here.
-    // Absent is rgb-lib's serde default, false.
-    for (const [field, option, expected] of [
+    // rgb-lib refuses to open a snapshot with other values; say it here,
+    // as rgb-lib does (WALLET_SETTING_MISMATCH). A value the config leaves
+    // out is the stored one: create() then opens with it. Absent in the
+    // snapshot is rgb-lib's serde default, false.
+    for (const [field, option, given] of [
       ['addressReuseVanilla', 'reuseAddresses', profile.reuseAddresses],
       [
         'addressReuseColoredAuto',
@@ -183,9 +192,10 @@ async function checkProfile(
           `${field} is not a boolean`,
           OPERATION
         );
-      if (reuse !== expected)
-        throw invalid(
-          `The ${source} has ${option}: ${reuse}, this config has ${expected}; the value is fixed when a wallet is created`
+      if (given !== undefined && reuse !== given)
+        throw settingMismatchError(
+          { setting: option, expected: String(reuse), provided: String(given) },
+          OPERATION
         );
     }
   } finally {

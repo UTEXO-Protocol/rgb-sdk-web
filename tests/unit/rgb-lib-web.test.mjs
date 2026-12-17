@@ -657,6 +657,17 @@ describe('RgbLibWeb operations', () => {
     ],
     ['a fractional expiry', { expirationTimestamp: 1.5 }],
     ['an expiry of 0', { expirationTimestamp: 0 }],
+    [
+      'an expiry in the past',
+      { expirationTimestamp: Math.floor(Date.now() / 1000) - 60 },
+    ],
+    [
+      'an expiry more than ten years ahead',
+      {
+        expirationTimestamp:
+          Math.floor(Date.now() / 1000) + 10 * 365 * 86400 + 3600,
+      },
+    ],
   ])
     it(`a receive with ${label} is INVALID_PARAMS before any call`, async () => {
       const { engine, names } = await ready();
@@ -668,6 +679,27 @@ describe('RgbLibWeb operations', () => {
       );
       assert.equal(names().length, before);
     });
+
+  it('a receive with expirationTimestamp does not read durationSeconds', async () => {
+    const { engine, runtime } = await ready();
+    const at = Math.floor(Date.now() / 1000) + 600;
+    await engine.blindReceive({
+      amount: 1,
+      expirationTimestamp: at,
+      durationSeconds: -1,
+    });
+    const args = runtime.calls.find((c) => c.name === 'blindReceive').args;
+    assert.equal(args[4], BigInt(at));
+  });
+
+  it('a receive names rgb-lib in the one-endpoint refusal', async () => {
+    const { engine } = await ready();
+    await assert.rejects(
+      engine.blindReceive({ transportEndpoints: ['rpc://a', 'rpc://b'] }),
+      (e) =>
+        isEngineError(e, 'INVALID_PARAMS') && /^rgb-lib takes/.test(e.message)
+    );
+  });
 
   it('onchainSend checks the invoice and sends one recipient', async () => {
     const exp = BigInt(Math.floor(Date.now() / 1000) + 7200);
@@ -885,6 +917,58 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       runtime.calls.find((c) => c.name === 'sendBegin').args[5],
       BigInt(at)
     );
+  });
+
+  // rgb-lib's bounds (core validateSendExpiration): now + 300 s to ten
+  // years, and 600 s before the earliest invoice expiry unless a donation.
+  const now = () => Math.floor(Date.now() / 1000);
+  for (const [label, over, invoiceAt] of [
+    ['an expiry under 300 s from now', { expirationTimestamp: now() + 100 }],
+    ['an expiry in the past', { expirationTimestamp: now() - 60 }],
+    [
+      'an expiry more than ten years ahead',
+      { expirationTimestamp: now() + 10 * 365 * 86400 + 3600 },
+    ],
+    [
+      'an expiry less than 600 s before the invoice expires',
+      { expirationTimestamp: now() + 1500 },
+      now() + 2000,
+    ],
+    ['a donation flag that is no boolean', { donation: 'yes' }],
+  ])
+    it(`refuses ${label} with INVALID_PARAMS before any network call`, async () => {
+      const { engine, names } = await ready({
+        invoice: invoiceOf(
+          invoiceAt === undefined
+            ? {}
+            : { expirationTimestamp: BigInt(invoiceAt) }
+        ),
+      });
+      await rejects(
+        engine.onchainSendBatch({
+          recipients: [{ invoice: 'rgb:a', amount: 1 }],
+          ...over,
+        }),
+        'INVALID_PARAMS',
+        'onchainSendBatch'
+      );
+      assert.equal(names().includes('goOnline'), false);
+      assert.equal(names().includes('sendBegin'), false);
+    });
+
+  it('a donation may outlast the invoice; assetId null means absent', async () => {
+    const at = now() + 1500;
+    const { engine, runtime } = await ready({
+      invoice: invoiceOf({ expirationTimestamp: BigInt(now() + 2000) }),
+    });
+    await engine.onchainSendBatch({
+      recipients: [{ invoice: 'rgb:a', assetId: null, amount: 1 }],
+      donation: true,
+      expirationTimestamp: at,
+    });
+    const args = runtime.calls.find((c) => c.name === 'sendBegin').args;
+    assert.equal(args[2], true);
+    assert.equal(args[5], BigInt(at));
   });
 
   it('moves a UDA whole per recipient (blank invoice: NonFungible)', async () => {

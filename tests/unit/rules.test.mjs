@@ -286,16 +286,16 @@ describe('onchainSend invoice rules', () => {
     assert.equal(args[4], BigInt(NOW + 3600));
   });
 
-  it('the expiry margin is 600 s: now + 601 passes, now + 600 is refused', async (t) => {
+  it('an invoice must expire after now + 900 s (600 s margin, 300 s lead)', async (t) => {
     clock(t);
     const ok = await ready({
-      invoice: invoice({ expirationTimestamp: BigInt(NOW + 601) }),
+      invoice: invoice({ expirationTimestamp: BigInt(NOW + 901) }),
     });
     await ok.engine.onchainSend({ invoice: 'rgb:x', amount: 10 });
-    assert.equal(begin(ok.runtime)[4], BigInt(NOW + 1));
+    assert.equal(begin(ok.runtime)[4], BigInt(NOW + 301));
 
     const late = await ready({
-      invoice: invoice({ expirationTimestamp: BigInt(NOW + 600) }),
+      invoice: invoice({ expirationTimestamp: BigInt(NOW + 900) }),
     });
     await assert.rejects(
       late.engine.onchainSend({ invoice: 'rgb:x', amount: 10 }),

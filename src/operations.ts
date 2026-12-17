@@ -26,6 +26,9 @@ import {
   normalizeAmount,
   normalizeIssuanceAmounts,
   validateBurnParams,
+  validateReceiveExpiration,
+  validateSendExpiration,
+  validateTransportEndpoints,
   validateConsignmentLookup,
   seedFromMnemonic,
 } from '@utexo/rgb-sdk-core';
@@ -562,30 +565,19 @@ const RECEIVE_AMOUNT_POLICIES = ['Whatever', 'Exact', 'AtLeast'] as const;
 
 /**
  * The invoice's transport endpoints (core `InvoiceRequest`); omitted is the
- * connected proxy. rgb-lib-wasm beta.8 takes at most one, and an empty list
- * means out of band, which is `outOfBand: true` here.
+ * connected proxy. rgb-lib takes at most one (core
+ * `validateTransportEndpoints`), and an empty list means out of band, which
+ * is `outOfBand: true` here.
  */
 function transportEndpointsOf(value: unknown): string[] | null {
   if (value === undefined) return null;
-  if (
-    !Array.isArray(value) ||
-    !value.every((e) => typeof e === 'string' && e.length > 0)
-  )
-    throw new ValidationError(
-      'transportEndpoints must be an array of non-empty strings',
-      'transportEndpoints'
-    );
+  validateTransportEndpoints(value);
   if (value.length === 0)
     throw new ValidationError(
       'transportEndpoints must not be empty; for an invoice without one pass outOfBand: true',
       'transportEndpoints'
     );
-  if (value.length > 1)
-    throw new ValidationError(
-      'rgb-lib-wasm takes one transport endpoint per invoice',
-      'transportEndpoints'
-    );
-  return [...(value as string[])];
+  return [...value];
 }
 const ENCRYPTIONS = ['Required', 'Unsupported', 'Optional'] as const;
 
@@ -610,22 +602,14 @@ export const receive = operation({
   ) => {
     // The same check order as before the split: the first error is the same.
     const useWitness = witness ?? p.witness ?? true;
-    const duration = integer(
-      p.durationSeconds ?? 86400,
-      'durationSeconds',
-      1,
-      0xffffffff
-    );
-    // Absolute expiry (core InvoiceRequest): wins over durationSeconds.
+    // Absolute expiry (core InvoiceRequest): wins over durationSeconds, which
+    // is then not read. rgb-lib's bounds: now to ten years from now.
     const expiresAt = p.expirationTimestamp;
-    if (
-      expiresAt !== undefined &&
-      (!Number.isSafeInteger(expiresAt) || expiresAt < 1)
-    )
-      throw new ValidationError(
-        'expirationTimestamp must be a positive integer of Unix seconds',
-        'expirationTimestamp'
-      );
+    if (expiresAt !== undefined) validateReceiveExpiration(expiresAt);
+    const duration =
+      expiresAt === undefined
+        ? integer(p.durationSeconds ?? 86400, 'durationSeconds', 1, 0xffffffff)
+        : 0;
     const endpoints = transportEndpointsOf(p.transportEndpoints);
     const kind = resolveReceiveAssignment(p.assignmentKind, p.amount);
     const amount =
@@ -751,6 +735,12 @@ export const decodeRGBInvoice = {
 const DEFAULT_SEND_EXPIRY_SECONDS = 3600n;
 /** Time left to detect the ACK and broadcast before the invoice expires. */
 const SEND_EXPIRY_MARGIN_SECONDS = 600n;
+/**
+ * rgb-lib's shortest transfer expiry from now (core `validateSendExpiration`).
+ * An invoice must expire after both: the derived expiry is the earliest
+ * invoice expiry less the margin.
+ */
+const SEND_MIN_LEAD_SECONDS = 300n;
 
 /**
  * Send options of rgb-lib-wasm beta.8 that React Native and WDK do not have,
@@ -796,7 +786,7 @@ function prepareSend(p: OnchainSendRequestModel & RgbLibWebSendOptions) {
     amount,
     witnessData,
     outOfBand: p.outOfBand ?? false,
-    donation: p.donation ?? false,
+    donation: flag(p.donation, 'donation'),
     feeRate: wireFeeRate(p.feeRate),
     minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
   };
@@ -893,7 +883,8 @@ function resolveRecipient(
   const now = BigInt(Math.floor(Date.now() / 1000));
   if (
     invoice.expirationTimestamp !== null &&
-    invoice.expirationTimestamp <= now + SEND_EXPIRY_MARGIN_SECONDS
+    invoice.expirationTimestamp <=
+      now + SEND_EXPIRY_MARGIN_SECONDS + SEND_MIN_LEAD_SECONDS
   )
     fail('Invoice expires too soon');
   return {
@@ -904,9 +895,8 @@ function resolveRecipient(
       recipientId: invoice.recipientId,
       witnessData: r.witnessData,
       assignment,
-      // rgb-lib-wasm beta.8 takes at most one endpoint per recipient
-      // (MAX_TRANSPORT_ENDPOINTS = 1); a native rgb-lib invoice may list up
-      // to three, in the receiver's order of preference: the first is used.
+      // rgb-lib takes at most one endpoint per invoice
+      // (MAX_TRANSPORT_ENDPOINTS = 1); the first is the receiver's choice.
       transportEndpoints: invoice.transportEndpoints.slice(0, 1),
       publicKey: invoice.publicKey,
       encryption: invoice.encryption,
@@ -1046,8 +1036,10 @@ export const onchainSendBatch = {
           `${field}.invoice must be a non-empty string`,
           `${field}.invoice`
         );
+      // Absent: undefined or null, as on React Native (`nullableString`).
       if (
         x.assetId !== undefined &&
+        x.assetId !== null &&
         (typeof x.assetId !== 'string' || x.assetId.length === 0)
       )
         throw new ValidationError(
@@ -1065,6 +1057,7 @@ export const onchainSendBatch = {
         outOfBand: false as const,
       };
     });
+    // Bounds in `resolve`: they depend on the invoices' expiry.
     const expiresAt = p.expirationTimestamp;
     if (
       expiresAt !== undefined &&
@@ -1076,7 +1069,7 @@ export const onchainSendBatch = {
       );
     return {
       recipients,
-      donation: p.donation ?? false,
+      donation: flag(p.donation, 'donation'),
       feeRate: wireFeeRate(p.feeRate),
       minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
       expirationTimestamp: expiresAt === undefined ? null : BigInt(expiresAt),
@@ -1096,6 +1089,14 @@ export const onchainSendBatch = {
     // One entry per asset, recipients in the given order.
     const recipientMap: Record<string, Record<string, unknown>[]> = {};
     for (const r of resolved) (recipientMap[r.asset] ??= []).push(r.wire);
+    // rgb-lib's bounds, before any network call.
+    if (v.expirationTimestamp !== null)
+      validateSendExpiration(Number(v.expirationTimestamp), {
+        invoiceExpirations: resolved.map((r) =>
+          r.invoiceExpiry === null ? null : Number(r.invoiceExpiry)
+        ),
+        donation: v.donation,
+      });
     return {
       recipientMap,
       expiry: v.expirationTimestamp ?? sendExpiry(resolved),

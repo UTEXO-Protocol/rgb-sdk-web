@@ -252,6 +252,28 @@ await wallet.beginEnd.abortPendingVanillaTx(txid);
   transaction's status.
 - Do not abort everything on startup: another review may still be open.
 
+## Empty the wallet
+
+`drainTo` is rgb-lib's: it spends **every** UTXO of the wallet, the colored
+ones too, to one address. **It destroys every RGB asset of the wallet** for
+good, so it needs `destroyAssets: true`; without it the call rejects with
+`INVALID_PARAMS` before anything else. To move BTC only, use `sendBtc`.
+
+```ts
+const txid = await wallet.drainTo({
+  address,
+  feeRate: 2,
+  destroyAssets: true, // the wallet's RGB assets are lost
+});
+```
+
+- `beginEnd.drainToBegin(params)` returns the unsigned PSBT and reserves the
+  inputs (a watch-only wallet can call it); `beginEnd.drainToEnd({ signedPsbt })`
+  broadcasts it and resolves with the txid. Release a declined drain with
+  `abortPendingVanillaTx(getPsbtTxid(psbt))`.
+- `deleteTransfers({ batchTransferIdx?, noAssetOnly? })` removes failed
+  transfers from the wallet; it resolves `true` when it deleted any.
+
 ## Check a received BFA mint
 
 Before a bridge user pays the EVM lock of a mint, the receiving wallet can
@@ -545,6 +567,7 @@ await wallet.syncWallet({ signal: controller.signal });
 | Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
 | Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`                                                        |
 | Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                             |
+| Maintenance | `drainTo()`, `deleteTransfers()`; `beginEnd.drainToBegin()`, `beginEnd.drainToEnd()` |
 | Backup    | `exportBackup()`, static `RgbLibWeb.restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                        |
 
 ### Engine-only methods
@@ -562,7 +585,6 @@ facade) as they are; the new methods are not on the facade: call them on
 | UDA, CFA, BFA     | `issueAssetUdaFromBytes()`, `issueAssetCfaFromBytes()` (media as bytes), `issueAssetBfa()`; `listAssets()` and `onchainSend()` handle UDA and CFA                           |
 | Contracts         | `exportContract()`, `importContract()`                                                                                                                                      |
 | PSBT and keys     | `inspectPsbt()`, `getDescriptors()` (**holds the account private keys** of a wallet opened from a mnemonic)                                                                 |
-| Drain and cleanup | `drainWalletTo()`, `drainWalletBegin()`, `drainWalletEnd()` (spend every UTXO and **destroy the RGB assets**: `destroyAssets: true` is required), `deleteFailedTransfers()` |
 | Link              | `link()`, `linkBegin()`, `linkEnd()` (IFA and BFA)                                                                                                                          |
 | No wallet         | static `RgbLibWeb.checkProxyUrl()`, `RgbLibWeb.fillSpvProofs()`                                                                                                             |
 | Config            | `reuseColoredAddresses`                                                                                                                                                     |

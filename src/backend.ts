@@ -39,6 +39,8 @@ import type {
   BurnParams,
   CreateUtxosBeginRequestModel,
   CreateUtxosEndRequestModel,
+  DrainToEndParams,
+  DrainToParams,
   FailTransfersRequest,
   InflateAssetIfaRequestModel,
   InflateEndRequestModel,
@@ -203,10 +205,10 @@ const AUTO_BACKUP: ReadonlySet<string> = new Set([
   'provideOutOfBandAck',
   'provideOutOfBandConsignment',
   'importContract',
-  'drainWalletTo',
-  'drainWalletBegin',
-  'drainWalletEnd',
-  'deleteFailedTransfers',
+  'drainTo',
+  'drainToBegin',
+  'drainToEnd',
+  'deleteTransfers',
   'link',
   'linkBegin',
   'linkEnd',
@@ -1224,43 +1226,52 @@ export class RgbLibWebBackend {
     );
   }
 
-  drainWalletTo(params: only.RgbLibWebDrainParams & RgbLibWebCallOptions) {
+  /**
+   * `WalletMaintenanceApi.drainTo`. The `destroyAssets` consent is checked
+   * first, before the params object, watch-only, state or network checks.
+   */
+  drainTo(params: DrainToParams & RgbLibWebCallOptions): Promise<string> {
+    only.drainConsent(params, 'drainTo');
     return this.checked(
-      'drainWalletTo',
+      'drainTo',
       true,
       params,
-      { signs: true, abortable: true, prepare: only.drainWallet.prepare },
-      (s, _p, v) => only.drainWallet.execute(s, v)
+      { signs: true, abortable: true, prepare: only.drainTo.prepare },
+      (s, _p, v) => only.drainTo.execute(s, v)
     );
   }
 
-  drainWalletBegin(params: only.RgbLibWebDrainParams & RgbLibWebCallOptions) {
+  drainToBegin(params: DrainToParams & RgbLibWebCallOptions): Promise<string> {
+    only.drainConsent(params, 'drainToBegin');
     return this.checked(
-      'drainWalletBegin',
+      'drainToBegin',
       true,
       params,
-      { abortable: true, prepare: only.drainWalletBegin.prepare },
-      (s, _p, v) => only.drainWalletBegin.execute(s, v)
+      { abortable: true, prepare: only.drainToBegin.prepare },
+      (s, _p, v) => only.drainToBegin.execute(s, v)
     );
   }
 
-  drainWalletEnd(params: { signedPsbt: string }) {
+  drainToEnd(params: DrainToEndParams): Promise<string> {
     return this.checked(
-      'drainWalletEnd',
+      'drainToEnd',
       true,
       params,
-      { prepare: only.drainWalletEnd.prepare },
-      (s, _p, v) => only.drainWalletEnd.execute(s, v)
+      { prepare: only.drainToEnd.prepare },
+      (s, _p, v) => only.drainToEnd.execute(s, v)
     );
   }
 
-  deleteFailedTransfers(params: only.RgbLibWebDeleteTransfersParams = {}) {
+  /** `WalletMaintenanceApi.deleteTransfers`. Offline. */
+  deleteTransfers(
+    params: { batchTransferIdx?: number; noAssetOnly?: boolean } = {}
+  ): Promise<boolean> {
     return this.checked(
-      'deleteFailedTransfers',
+      'deleteTransfers',
       false,
       params,
-      { prepare: only.deleteFailedTransfers.prepare },
-      (s, _p, v) => only.deleteFailedTransfers.execute(s, v)
+      { prepare: only.deleteTransfers.prepare },
+      (s, _p, v) => only.deleteTransfers.execute(s, v)
     );
   }
 

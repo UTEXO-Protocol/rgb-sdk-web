@@ -19,6 +19,7 @@ import type {
   BurnResult,
   ConsignmentApi,
   CreateUtxosBeginRequestModel,
+  DrainToParams,
   EngineCapabilities,
   FailTransfersRequest,
   IBeginEndFlows,
@@ -43,6 +44,7 @@ import type {
   VssBackupApi,
   VssBackupInfoApi,
   VssRestoreApi,
+  WalletMaintenanceApi,
 } from '@utexo/rgb-sdk-core';
 import { RgbLibWebBackend } from './backend.js';
 import * as consignments from './consignment.js';
@@ -74,8 +76,6 @@ import type {
   RgbLibWebSendOptions,
 } from './operations.js';
 import type {
-  RgbLibWebDeleteTransfersParams,
-  RgbLibWebDrainParams,
   RgbLibWebImportContractOptions,
   RgbLibWebIssueAssetBfaParams,
   RgbLibWebIssueAssetCfaParams,
@@ -90,9 +90,6 @@ export type {
   RgbLibWebSendOptions,
 } from './operations.js';
 export type {
-  RgbLibWebDeleteTransfersParams,
-  RgbLibWebDrainBeginResult,
-  RgbLibWebDrainParams,
   RgbLibWebImportContractOptions,
   RgbLibWebIssueAssetBfaParams,
   RgbLibWebIssueAssetCfaParams,
@@ -119,8 +116,9 @@ type Abortable<P> = P & RgbLibWebCallOptions;
  * If the end is interrupted, call it again with the same signed PSBT:
  * `onchainSendEnd`, `inflateEnd` and `burnEnd` resolve with the result when
  * the operation was already submitted. To abandon a begun RGB operation, call
- * `failTransfers({ batchTransferIdx })`. To abandon `sendBtcBegin` or
- * `createUtxosBegin`, call `abortPendingVanillaTx(txid)` (see core's
+ * `failTransfers({ batchTransferIdx })`. To abandon `sendBtcBegin`,
+ * `createUtxosBegin` or `drainToBegin`, call `abortPendingVanillaTx(txid)`
+ * (see core's
  * `IPendingVanillaTxs` for when it is safe). If its save fails, call it again.
  */
 export interface RgbLibWebBeginEndFlows
@@ -139,6 +137,12 @@ export interface RgbLibWebBeginEndFlows
   burnBegin(params: Abortable<BurnParams>): Promise<BurnBeginResult>;
   /** Broadcasts a burn signed after `burnBegin`. */
   burnEnd(params: { signedPsbt: string }): Promise<BurnResult>;
+  /**
+   * Prepares a drain (`drainTo`) and reserves **every** UTXO of the wallet;
+   * signing it and calling `drainToEnd` destroys every RGB asset. Rejects
+   * with `INVALID_PARAMS` unless `destroyAssets: true`.
+   */
+  drainToBegin(params: Abortable<DrainToParams>): Promise<string>;
 }
 
 /**
@@ -199,6 +203,7 @@ export class RgbLibWeb
     AssetMetadataApi,
     IndexerCheckApi,
     ReceivedMintApi,
+    WalletMaintenanceApi,
     BackupExportApi,
     BackupRestoreApi,
     VssBackupApi,
@@ -389,6 +394,10 @@ export class RgbLibWeb
       burnBegin: (p) =>
         backend.guarded('burnBegin', () => backend.burnBegin(p)),
       burnEnd: (p) => backend.guarded('burnEnd', () => backend.burnEnd(p)),
+      drainToBegin: (p) =>
+        backend.guarded('drainToBegin', () => backend.drainToBegin(p)),
+      drainToEnd: (p) =>
+        backend.guarded('drainToEnd', () => backend.drainToEnd(p)),
     };
   }
 
@@ -594,6 +603,33 @@ export class RgbLibWeb
     );
   }
 
+  // ── WalletMaintenanceApi ──────────────────────────────────────────────────
+
+  /**
+   * rgb-lib's `drainTo`: sends **every** UTXO of the wallet, colored ones
+   * included, to `address`, and resolves with the txid. **It destroys every
+   * RGB asset of the wallet**, so `destroyAssets: true` is required: without
+   * it the call rejects with `INVALID_PARAMS` before any other check. To move
+   * BTC only, use `sendBtc`. Signs, so a watch-only wallet uses
+   * `beginEnd.drainToBegin` instead. Takes a `signal` (engine-only).
+   */
+  drainTo(params: Abortable<DrainToParams>): Promise<string> {
+    return this.backend.guarded('drainTo', () => this.backend.drainTo(params));
+  }
+  /**
+   * rgb-lib's `deleteTransfers`: deletes failed transfers, one batch or all
+   * (`noAssetOnly`: only those with no asset). Resolves `true` when any was
+   * deleted. Offline.
+   */
+  deleteTransfers(params?: {
+    batchTransferIdx?: number;
+    noAssetOnly?: boolean;
+  }): Promise<boolean> {
+    return this.backend.guarded('deleteTransfers', () =>
+      this.backend.deleteTransfers(params)
+    );
+  }
+
   // ── engine-only: rgb-lib-wasm features React Native and WDK do not have ──
 
   /**
@@ -684,42 +720,6 @@ export class RgbLibWeb
   getDescriptors() {
     return this.backend.guarded('getDescriptors', () =>
       this.backend.getDescriptors()
-    );
-  }
-  /**
-   * rgb-lib's `drainTo`: sends every UTXO, colored ones included, to
-   * `address`. **It destroys the wallet's RGB assets**, so
-   * `destroyAssets: true` is required. Resolves with the txid. Engine-only;
-   * not core's `drainTo`, which sends the vanilla balance only.
-   */
-  drainWalletTo(params: Abortable<RgbLibWebDrainParams>) {
-    return this.backend.guarded('drainWalletTo', () =>
-      this.backend.drainWalletTo(params)
-    );
-  }
-  /**
-   * {@link drainWalletTo} in two steps: the unsigned PSBT to sign elsewhere,
-   * with its inputs reserved until {@link drainWalletEnd} or
-   * `abortPendingVanillaTx`. Engine-only.
-   */
-  drainWalletBegin(params: Abortable<RgbLibWebDrainParams>) {
-    return this.backend.guarded('drainWalletBegin', () =>
-      this.backend.drainWalletBegin(params)
-    );
-  }
-  /** Broadcasts a signed {@link drainWalletBegin} PSBT. Engine-only. */
-  drainWalletEnd(params: { signedPsbt: string }) {
-    return this.backend.guarded('drainWalletEnd', () =>
-      this.backend.drainWalletEnd(params)
-    );
-  }
-  /**
-   * rgb-lib's `deleteTransfers`: deletes failed transfers, one batch or all.
-   * Resolves `true` when any was deleted. Engine-only.
-   */
-  deleteFailedTransfers(params?: RgbLibWebDeleteTransfersParams) {
-    return this.backend.guarded('deleteFailedTransfers', () =>
-      this.backend.deleteFailedTransfers(params)
     );
   }
   /**

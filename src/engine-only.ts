@@ -3,7 +3,9 @@
  * React Native and WDK do not expose, so the platform-neutral facade
  * (`UTEXOWallet`, core's `SharedWalletApi`) has no method for them. They use
  * the same two parts as `operations.ts`: a pure `prepare` before admission,
- * and an `execute` that runs as one queued task.
+ * and an `execute` that runs as one queued task. Also here, as they use the
+ * same optional runtime methods: core's `WalletMaintenanceApi` (`drainTo`,
+ * `deleteTransfers`) and the drain begin/end.
  *
  * The runtime methods they call are optional in `RgbLibWasmWallet`: a custom
  * runtime without one rejects with `UNSUPPORTED_CAPABILITY`.
@@ -12,7 +14,11 @@
  * (byte inputs), `errors.ts`.
  */
 import { ValidationError } from '@utexo/rgb-sdk-core';
-import type { RefreshTransfersResult } from '@utexo/rgb-sdk-core';
+import type {
+  DrainToEndParams,
+  DrainToParams,
+  RefreshTransfersResult,
+} from '@utexo/rgb-sdk-core';
 import * as codec from './runtime/codec.js';
 import { consignmentBytes } from './consignment.js';
 import { integer } from './config.js';
@@ -379,29 +385,32 @@ export const getDescriptors = {
   },
 };
 
-// ── drain and delete ────────────────────────────────────────────────────────
+// ── drain and delete (core WalletMaintenanceApi) ────────────────────────────
 
 /**
- * `drainWalletTo`: rgb-lib's `drainTo`. Sends every UTXO of the wallet,
- * colored ones included, to `address`, which **destroys the wallet's RGB
- * assets**. `destroyAssets: true` is required to say so. Not core's
- * `drainTo` (vanilla balance only), which the facade would call by that name.
+ * Core's `drainTo` consent: `destroyAssets` must be `true`. Checked first,
+ * before the params are owned or any other check, so a call without it
+ * never reaches the wallet (INVALID_PARAMS).
  */
-export interface RgbLibWebDrainParams {
-  address: string;
-  /** sat/vB. Default: the SDK's fee rate. */
-  feeRate?: number;
-  /** Must be `true`: the colored UTXOs are spent and their assets destroyed. */
-  destroyAssets: true;
+export function drainConsent(params: unknown, operation: string): void {
+  const consent =
+    typeof params === 'object' && params !== null
+      ? (params as { destroyAssets?: unknown }).destroyAssets
+      : undefined;
+  if (consent !== true)
+    throw new ValidationError(
+      `${operation} spends every UTXO, the colored ones too, and destroys the wallet's RGB assets; pass destroyAssets: true`,
+      'destroyAssets'
+    );
 }
 
-export const drainWallet = {
-  prepare(p: RgbLibWebDrainParams) {
-    if (p.destroyAssets !== true)
-      throw new ValidationError(
-        'drainWalletTo spends the colored UTXOs too and destroys their RGB assets; pass destroyAssets: true',
-        'destroyAssets'
-      );
+/**
+ * `drainTo`: rgb-lib's `drainTo`. Sends every UTXO of the wallet, colored
+ * ones included, to `address`, which **destroys the wallet's RGB assets**.
+ */
+export const drainTo = {
+  prepare(p: DrainToParams) {
+    drainConsent(p, 'drainTo');
     return {
       address: nonEmpty(p.address, 'address'),
       feeRate: wireFeeRate(p.feeRate),
@@ -419,54 +428,37 @@ export const drainWallet = {
       'PSBT'
     );
   },
+  /** Begin (a dry run: nothing reserved), sign with the wallet keys, end. */
   async execute(s: WasmSession, v: ReturnType<typeof this.prepare>) {
-    const psbt = await this.begin(s, v, true, 'drainWalletTo');
-    const end = walletMethod(s, 'drainToEnd', 'drainWalletTo');
-    return { txid: codec.str(await end(s.connected(), s.sign(psbt)), 'txid') };
+    const psbt = await this.begin(s, v, true, 'drainTo');
+    const end = walletMethod(s, 'drainToEnd', 'drainTo');
+    return codec.str(await end(s.connected(), s.sign(psbt)), 'txid');
   },
 };
 
-/** What `drainWalletBegin` shows before approval. */
-export interface RgbLibWebDrainBeginResult {
-  /** The unsigned PSBT (base64) to show and sign. */
-  psbt: string;
-  txid: string;
-}
-
-export const drainWalletBegin = {
-  prepare: drainWallet.prepare,
-  async execute(
-    s: WasmSession,
-    v: ReturnType<typeof drainWallet.prepare>
-  ): Promise<RgbLibWebDrainBeginResult> {
-    const psbt = await drainWallet.begin(s, v, false, 'drainWalletBegin');
-    return { psbt, txid: summarizePsbt(psbt).txid };
-  },
+/** `beginEnd.drainToBegin`: the unsigned PSBT, its inputs reserved. */
+export const drainToBegin = {
+  prepare: drainTo.prepare,
+  execute: (s: WasmSession, v: ReturnType<typeof drainTo.prepare>) =>
+    drainTo.begin(s, v, false, 'drainToBegin'),
 };
 
-export const drainWalletEnd = {
-  prepare: (p: { signedPsbt: string }) => signedPsbtOf(p),
+/** `beginEnd.drainToEnd`: broadcasts a signed `drainToBegin` PSBT. */
+export const drainToEnd = {
+  prepare: (p: DrainToEndParams) => signedPsbtOf(p),
   async execute(s: WasmSession, signedPsbt: string) {
-    const end = walletMethod(s, 'drainToEnd', 'drainWalletEnd');
-    return {
-      txid: codec.str(await end(s.connected(), signedPsbt), 'txid'),
-    };
+    const end = walletMethod(s, 'drainToEnd', 'drainToEnd');
+    return codec.str(await end(s.connected(), signedPsbt), 'txid');
   },
 };
 
 /**
- * `deleteFailedTransfers`: rgb-lib's `deleteTransfers`. Deletes failed
+ * `deleteTransfers`: rgb-lib's `deleteTransfers`. Deletes failed
  * transfers: one batch, or every failed one. Resolves `true` when any was
  * deleted.
  */
-export interface RgbLibWebDeleteTransfersParams {
-  batchTransferIdx?: number;
-  /** Without `batchTransferIdx`: only the transfers with no asset. */
-  noAssetOnly?: boolean;
-}
-
-export const deleteFailedTransfers = {
-  prepare(p: RgbLibWebDeleteTransfersParams) {
+export const deleteTransfers = {
+  prepare(p: { batchTransferIdx?: number; noAssetOnly?: boolean }) {
     const idx =
       p.batchTransferIdx === undefined
         ? null
@@ -477,7 +469,7 @@ export const deleteFailedTransfers = {
     s: WasmSession,
     v: ReturnType<typeof this.prepare>
   ): Promise<boolean> {
-    const fn = walletMethod(s, 'deleteTransfers', 'deleteFailedTransfers');
+    const fn = walletMethod(s, 'deleteTransfers', 'deleteTransfers');
     const deleted = codec.bool(fn(v.idx, v.noAssetOnly), 'deleted');
     await s.persisted(undefined);
     return deleted;

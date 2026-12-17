@@ -28,6 +28,18 @@
   a value above u64::MAX is `INVALID_AMOUNT` (a bad burn amount was
   `INVALID_PARAMS`). The issued plus inflatable supply may now reach
   u64::MAX (was 2^53 - 1, `AMOUNT_OVERFLOW`).
+- **`drainWalletTo()`, `drainWalletBegin()`, `drainWalletEnd()` and
+  `deleteFailedTransfers()` are removed**; they are now core's
+  `WalletMaintenanceApi` and `IBeginEndFlows` methods, with the same
+  behaviour: `drainTo({ address, feeRate?, destroyAssets: true })` resolves
+  with the txid (was `{ txid }`), `beginEnd.drainToBegin()` with the unsigned
+  PSBT (was `{ psbt, txid }`: use `getPsbtTxid(psbt)`),
+  `beginEnd.drainToEnd({ signedPsbt })` with the txid (was `{ txid }`), and
+  `deleteTransfers()` as `deleteFailedTransfers()` did. A drain without
+  `destroyAssets: true` is still `INVALID_PARAMS`, now before any other
+  check, also on a destroyed or watch-only wallet. The types
+  `RgbLibWebDrainParams`, `RgbLibWebDrainBeginResult` and
+  `RgbLibWebDeleteTransfersParams` are removed (use core's `DrainToParams`).
 
 ## 1.0.0-beta.20 (2026-12-16)
 

@@ -320,7 +320,7 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
   }
 });
 
-test('J: inspectPsbt, descriptors, receive address, deleteFailedTransfers, link and drain', async ({
+test('J: inspectPsbt, descriptors, receive address, deleteTransfers, link and drainTo', async ({
   browser,
 }) => {
   test.setTimeout(600_000);
@@ -385,7 +385,7 @@ test('J: inspectPsbt, descriptors, receive address, deleteFailedTransfers, link 
       batchTransferIdx: blind.batchTransferIdx,
     });
     expect(
-      await wcall(page, 'deleteFailedTransfers', {
+      await wcall(page, 'deleteTransfers', {
         batchTransferIdx: blind.batchTransferIdx,
       })
     ).toBe(true);
@@ -409,16 +409,16 @@ test('J: inspectPsbt, descriptors, receive address, deleteFailedTransfers, link 
     report('link of an NIA', { code: linked.code, message: linked.message });
     expect(linked.operation).toBe('link');
 
-    // drainWalletTo needs destroyAssets, then empties the wallet.
-    const refused = await wcallError(page, 'drainWalletTo', { address: to });
+    // drainTo (core) needs destroyAssets, then empties the wallet.
+    const refused = await wcallError(page, 'drainTo', { address: to });
     expect(refused.code).toBe('INVALID_PARAMS');
-    const drained = await wcall(page, 'drainWalletTo', {
+    const drainedTxid = await wcall(page, 'drainTo', {
       address: to,
       feeRate: 2,
       destroyAssets: true,
     });
     await mine(1);
-    expect(await outputAddresses(drained.txid)).toEqual([to]);
+    expect(await outputAddresses(drainedTxid)).toEqual([to]);
     const btc = await wcall(page, 'getBtcBalance');
     expect(btc.vanilla.settled + btc.colored.settled).toBe(0);
   } finally {

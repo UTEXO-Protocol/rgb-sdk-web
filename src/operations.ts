@@ -46,6 +46,7 @@ import type {
   IssueAssetIfaRequestModel,
   IssueAssetNiaRequestModel,
   ListAssetsOptions,
+  OnchainSendBatchRequestModel,
   OnchainSendRequestModel,
   ReceiveAssignmentKind,
   ReceiveParams,
@@ -819,35 +820,54 @@ function schemaOf(
   return codec.decodeAssetMetadata(metadata).assetSchema;
 }
 
-/** The Kotlin bridge's `send()` up to signing: invoice checks, then begin. */
-async function beginSend(
+/** One recipient of a send, checked against its invoice. */
+interface ResolvedRecipient {
+  asset: string;
+  recipientId: string;
+  /** The invoice's expiry, or null when it has none. */
+  invoiceExpiry: bigint | null;
+  /** rgb-lib-wasm's `Recipient`. */
+  wire: Record<string, unknown>;
+}
+
+/**
+ * The Kotlin bridge's invoice checks for one recipient: network, asset
+ * override, transport endpoint, the assignment rules (a blank invoice of a
+ * UDA moves its token: `NonFungible`, amount 1 or absent) and the expiry
+ * margin. Offline: it reads the invoice and the wallet's asset records only.
+ */
+function resolveRecipient(
   s: WasmSession,
-  v: ReturnType<typeof prepareSend>,
-  online: OnlineContext,
-  dryRun: boolean
-): Promise<string> {
-  const handle = s.connected();
-  const invoice = codec.decodeInvoice(s.invoiceData(v.invoice));
+  r: {
+    invoice: string;
+    assetId: string | null;
+    amount: bigint | null;
+    witnessData: unknown;
+    outOfBand: boolean;
+  },
+  operation: string
+): ResolvedRecipient {
+  const invoice = codec.decodeInvoice(s.invoiceData(r.invoice));
   if (invoice.wasmNetwork !== s.wasmNetwork)
     fail('Invoice network does not match wallet');
   if (
-    v.assetId !== null &&
+    r.assetId !== null &&
     invoice.assetId !== null &&
-    v.assetId !== invoice.assetId
+    r.assetId !== invoice.assetId
   )
     fail('Asset override does not match invoice');
   // rgb-lib-wasm beta.8 pays an invoice with no transport endpoint out of
   // band: the send waits for provideOutOfBandAck, which only RgbLibWeb has,
   // so the caller must ask for it, or the assets stay locked in the send.
-  if (invoice.transportEndpoints.length === 0 && !v.outOfBand)
+  if (invoice.transportEndpoints.length === 0 && !r.outOfBand)
     throw unsupported(
-      'onchainSend',
-      'the invoice has no transport endpoint, so it would be paid out of band; pass outOfBand: true to RgbLibWeb to do so'
+      operation,
+      'the invoice has no transport endpoint, so it would be paid out of band; pass outOfBand: true to RgbLibWeb onchainSend to do so'
     );
-  if (invoice.transportEndpoints.length > 0 && v.outOfBand)
+  if (invoice.transportEndpoints.length > 0 && r.outOfBand)
     fail('outOfBand: the invoice has a transport endpoint');
-  const asset = invoice.assetId ?? v.assetId ?? fail('Asset ID is required');
-  const n = v.amount;
+  const asset = invoice.assetId ?? r.assetId ?? fail('Asset ID is required');
+  const n = r.amount;
   let assignment: unknown;
   if (
     invoice.assignment.type === 'Any' &&
@@ -869,32 +889,64 @@ async function beginSend(
     assignment = codec.encodeAssignment(invoice.assignment);
   }
   const now = BigInt(Math.floor(Date.now() / 1000));
-  const invoiceExpiry = invoice.expirationTimestamp;
-  let expiry: bigint;
-  if (invoiceExpiry === null) expiry = now + DEFAULT_SEND_EXPIRY_SECONDS;
-  else if (invoiceExpiry <= now + SEND_EXPIRY_MARGIN_SECONDS)
+  if (
+    invoice.expirationTimestamp !== null &&
+    invoice.expirationTimestamp <= now + SEND_EXPIRY_MARGIN_SECONDS
+  )
     fail('Invoice expires too soon');
-  else expiry = invoiceExpiry - SEND_EXPIRY_MARGIN_SECONDS;
-  const recipient = {
+  return {
+    asset,
     recipientId: invoice.recipientId,
-    witnessData: v.witnessData,
-    assignment,
-    // rgb-lib-wasm beta.8 takes at most one endpoint per recipient
-    // (MAX_TRANSPORT_ENDPOINTS = 1); a native rgb-lib invoice may list up to
-    // three, in the receiver's order of preference: the first is used.
-    transportEndpoints: invoice.transportEndpoints.slice(0, 1),
-    publicKey: invoice.publicKey,
-    encryption: invoice.encryption,
-    expirationTimestamp: invoiceExpiry,
+    invoiceExpiry: invoice.expirationTimestamp,
+    wire: {
+      recipientId: invoice.recipientId,
+      witnessData: r.witnessData,
+      assignment,
+      // rgb-lib-wasm beta.8 takes at most one endpoint per recipient
+      // (MAX_TRANSPORT_ENDPOINTS = 1); a native rgb-lib invoice may list up
+      // to three, in the receiver's order of preference: the first is used.
+      transportEndpoints: invoice.transportEndpoints.slice(0, 1),
+      publicKey: invoice.publicKey,
+      encryption: invoice.encryption,
+      expirationTimestamp: invoice.expirationTimestamp,
+    },
   };
+}
+
+/**
+ * The transfer expiry rgb-lib's `send` takes: the earliest invoice expiry
+ * less the margin to detect the ACK and broadcast, else rgb-lib's default of
+ * one hour from now.
+ */
+function sendExpiry(recipients: readonly ResolvedRecipient[]): bigint {
+  const expiries = recipients
+    .map((r) => r.invoiceExpiry)
+    .filter((e): e is bigint => e !== null);
+  if (expiries.length === 0)
+    return BigInt(Math.floor(Date.now() / 1000)) + DEFAULT_SEND_EXPIRY_SECONDS;
+  return (
+    expiries.reduce((min, e) => (e < min ? e : min)) -
+    SEND_EXPIRY_MARGIN_SECONDS
+  );
+}
+
+/** The Kotlin bridge's `send()` up to signing: invoice checks, then begin. */
+async function beginSend(
+  s: WasmSession,
+  v: ReturnType<typeof prepareSend>,
+  online: OnlineContext,
+  dryRun: boolean
+): Promise<string> {
+  const handle = s.connected();
+  const recipient = resolveRecipient(s, v, 'onchainSend');
   const begun = codec.record(
     await s.wallet.sendBegin(
       handle,
-      { [asset]: [recipient] },
+      { [recipient.asset]: [recipient.wire] },
       v.donation,
       v.feeRate,
       v.minConfirmations,
-      expiry,
+      sendExpiry([recipient]),
       online.proxyEndpoint,
       null,
       dryRun,
@@ -904,6 +956,164 @@ async function beginSend(
   );
   return codec.str(begun.psbt, 'PSBT');
 }
+
+// ── batch send (core onchainSendBatch, C4) ──────────────────────────────────
+
+/** The checked params of `onchainSendBatch` and `onchainSendBatchBegin`. */
+export interface PreparedBatch {
+  recipients: {
+    invoice: string;
+    assetId: string | null;
+    amount: bigint | null;
+    witnessData: { amountSat: bigint; blinding: bigint | null } | null;
+    outOfBand: false;
+  }[];
+  donation: boolean;
+  feeRate: bigint;
+  minConfirmations: number;
+  expirationTimestamp: bigint | null;
+}
+
+/** The recipients of a batch, checked against their invoices, by asset. */
+export interface ResolvedBatch {
+  recipientMap: Record<string, Record<string, unknown>[]>;
+  expiry: bigint;
+}
+
+function witnessDataOf(value: unknown, field: string) {
+  if (value === undefined || value === null) return null;
+  const w = value as { amountSat: AmountInput; blinding?: AmountInput };
+  return {
+    amountSat: wireU64(w.amountSat, `${field}.amountSat`, true),
+    blinding:
+      w.blinding === undefined
+        ? null
+        : wireU64(w.blinding, `${field}.blinding`),
+  };
+}
+
+/**
+ * `onchainSendBatch` in three parts: `prepare` (pure), `resolve` (one
+ * offline queued task: decodes every invoice and applies the rules of
+ * `onchainSend` to each, so a duplicate recipient or an unknown asset is
+ * refused before any network call), then `begin` and `execute` online.
+ */
+export const onchainSendBatch = {
+  prepare(p: OnchainSendBatchRequestModel): PreparedBatch {
+    if (p.skipSync === true)
+      throw new RgbLibWebError(
+        'UNSUPPORTED_CAPABILITY',
+        'onchainSendBatch always syncs on RGB_L1; skipSync: true is not supported',
+        'onchainSendBatch'
+      );
+    skipSyncOf(p.skipSync);
+    if (!Array.isArray(p.recipients) || p.recipients.length === 0)
+      throw new ValidationError(
+        'recipients must be a non-empty array',
+        'recipients'
+      );
+    const recipients = p.recipients.map((r: unknown, i) => {
+      const field = `recipients[${i}]`;
+      if (typeof r !== 'object' || r === null)
+        throw new ValidationError(`${field} must be an object`, field);
+      const x = r as Record<string, unknown>;
+      if (typeof x.invoice !== 'string' || x.invoice.length === 0)
+        throw new ValidationError(
+          `${field}.invoice must be a non-empty string`,
+          `${field}.invoice`
+        );
+      if (
+        x.assetId !== undefined &&
+        (typeof x.assetId !== 'string' || x.assetId.length === 0)
+      )
+        throw new ValidationError(
+          `${field}.assetId must be a non-empty string`,
+          `${field}.assetId`
+        );
+      return {
+        invoice: x.invoice,
+        assetId: (x.assetId as string | undefined) ?? null,
+        amount:
+          x.amount === undefined
+            ? null
+            : wireU64(x.amount as AmountInput, `${field}.amount`, true),
+        witnessData: witnessDataOf(x.witnessData, `${field}.witnessData`),
+        outOfBand: false as const,
+      };
+    });
+    const expiresAt = p.expirationTimestamp;
+    if (
+      expiresAt !== undefined &&
+      (!Number.isSafeInteger(expiresAt) || expiresAt < 1)
+    )
+      throw new ValidationError(
+        'expirationTimestamp must be a positive integer of Unix seconds',
+        'expirationTimestamp'
+      );
+    return {
+      recipients,
+      donation: p.donation ?? false,
+      feeRate: wireFeeRate(p.feeRate),
+      minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
+      expirationTimestamp: expiresAt === undefined ? null : BigInt(expiresAt),
+    };
+  },
+  resolve(s: WasmSession, v: PreparedBatch): ResolvedBatch {
+    const seen = new Set<string>();
+    const resolved = v.recipients.map((r, i) => {
+      const one = resolveRecipient(s, r, 'onchainSendBatch');
+      if (seen.has(one.recipientId))
+        fail(
+          `recipients[${i}]: recipient ${one.recipientId} appears more than once`
+        );
+      seen.add(one.recipientId);
+      return one;
+    });
+    // One entry per asset, recipients in the given order.
+    const recipientMap: Record<string, Record<string, unknown>[]> = {};
+    for (const r of resolved) (recipientMap[r.asset] ??= []).push(r.wire);
+    return {
+      recipientMap,
+      expiry: v.expirationTimestamp ?? sendExpiry(resolved),
+    };
+  },
+  async begin(
+    s: WasmSession,
+    v: PreparedBatch,
+    batch: ResolvedBatch,
+    online: OnlineContext,
+    dryRun: boolean
+  ): Promise<string> {
+    const begun = codec.record(
+      await s.wallet.sendBegin(
+        s.connected(),
+        batch.recipientMap,
+        v.donation,
+        v.feeRate,
+        v.minConfirmations,
+        batch.expiry,
+        online.proxyEndpoint,
+        null,
+        dryRun,
+        s.signal
+      ),
+      'send begin result'
+    );
+    return codec.str(begun.psbt, 'PSBT');
+  },
+  /** Begin (a dry run), sign with the wallet keys, end: one queued task. */
+  async execute(
+    s: WasmSession,
+    v: PreparedBatch,
+    batch: ResolvedBatch,
+    online: OnlineContext
+  ) {
+    const signed = s.sign(await this.begin(s, v, batch, online, true));
+    return codec.publicOperation(
+      codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
+    );
+  },
+};
 
 export const onchainSend = operation({
   prepare: prepareSend,

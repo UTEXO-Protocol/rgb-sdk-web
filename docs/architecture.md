@@ -7,7 +7,7 @@ For contributors to this package. Users need only the [README](../Readme.md).
 ```
 src/
   index.ts            exports only
-  rgb-lib-web.ts      RgbLibWeb: the public API, 29 SharedWalletApi methods, burn
+  rgb-lib-web.ts      RgbLibWeb: the public API, 30 SharedWalletApi methods (contract v2), burn
   backend.ts          lifecycle (init, connect, destroy), admission, serial queue
   operations.ts       per method: prepare (checks, WASM arguments) and execute
   engine-only.ts      the same for the methods only RgbLibWeb has (not on the facade)

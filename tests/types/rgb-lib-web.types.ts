@@ -94,3 +94,52 @@ void consignment;
 void engine
   .checkIndexerUrl('https://esplora.example')
   .then(({ indexerProtocol }) => indexerProtocol);
+
+// Core contract v2.
+const v2: '2' = engine.contractVersion;
+void v2;
+// RGB amounts are bigint out; sats stay number.
+void engine.getAssetBalance('rgb:x').then((b) => {
+  const settled: bigint = b.settled;
+  return settled;
+});
+void engine.getBtcBalance().then((b) => {
+  const sats: number = b.vanilla.settled;
+  return sats;
+});
+// Amounts in: number, bigint or decimal string.
+void engine.issueAssetNia({
+  ticker: 'T',
+  name: 'N',
+  precision: 0,
+  amounts: [1, 2n, '3'],
+});
+// drainTo needs destroyAssets: true.
+void engine.drainTo({ address: 'a', destroyAssets: true });
+// @ts-expect-error destroyAssets must be the literal true
+void engine.drainTo({ address: 'a', destroyAssets: false });
+// @ts-expect-error destroyAssets is required
+void engine.drainTo({ address: 'a' });
+void engine.beginEnd.drainToBegin({ address: 'a', destroyAssets: true });
+void engine.beginEnd.drainToEnd({ signedPsbt: 'p' });
+void engine.deleteTransfers({ batchTransferIdx: 1 });
+// Batch send: begin, then the one end.
+void engine.onchainSendBatch({
+  recipients: [{ invoice: 'rgb:a', amount: 1n }, { invoice: 'rgb:b' }],
+  feeRate: 2,
+});
+void engine.beginEnd
+  .onchainSendBatchBegin({ recipients: [{ invoice: 'rgb:a' }] })
+  .then((psbt) => engine.beginEnd.onchainSendEnd({ signedPsbt: psbt }));
+// refresh filters.
+void engine.refresh({
+  assetId: 'rgb:x',
+  filter: [{ status: 'WaitingCounterparty', incoming: true }],
+});
+// @ts-expect-error a refresh filter status core does not allow
+void engine.refresh({ filter: [{ status: 'Settled', incoming: true }] });
+// The engine-only drain and delete names are gone.
+// @ts-expect-error removed in favour of drainTo
+void engine.drainWalletTo;
+// @ts-expect-error removed in favour of deleteTransfers
+void engine.deleteFailedTransfers;

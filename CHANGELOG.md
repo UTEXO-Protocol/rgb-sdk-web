@@ -43,6 +43,15 @@
 
 ### Added
 
+- Core contract v2 (`contractVersion: '2'`): needs `@utexo/rgb-sdk-core`
+  with contract v2; the engine passes core's v2 conformance, call checks
+  included.
+- `onchainSendBatch({ recipients, donation?, feeRate?, minConfirmations?,
+expirationTimestamp? })` pays several RGB invoices, of one or more assets,
+  in one transaction (rgb-lib `send` with a recipient map), and
+  `beginEnd.onchainSendBatchBegin()` begins it for `onchainSendEnd()`. An
+  empty list, a duplicate recipient or an asset the invoice and `assetId` do
+  not name is `INVALID_PARAMS` before any network call.
 - `issueAssetIfa()` takes core's `linkRight`, `linkedFromContract` and
   `skipContractChecks` and passes them to rgb-lib (was always `false`,
   none, `false`).

@@ -1,7 +1,7 @@
-// Public API: the RgbLibWeb class, the 29 SharedWalletApi methods, burn
-// (BurnApi), consignments (ConsignmentApi), contract metadata
-// (AssetMetadataApi), the indexer check
-// (IndexerCheckApi) and the backup extensions (BackupExportApi,
+// Public API: the RgbLibWeb class, the 30 SharedWalletApi methods of core
+// contract v2, burn (BurnApi), consignments (ConsignmentApi), contract
+// metadata (AssetMetadataApi), the indexer check (IndexerCheckApi), drain and
+// cleanup (WalletMaintenanceApi) and the backup extensions (BackupExportApi,
 // BackupRestoreApi, VssBackupApi, VssRestoreApi, VssBackupInfoApi). Each method passes through `backend.guarded()`
 // (synchronous argument errors become rejected Promises) to RgbLibWebBackend;
 // no wallet logic here. The static `inspectConsignment()`,
@@ -32,6 +32,7 @@ import type {
   IssueAssetNiaRequestModel,
   ListAssetsOptions,
   OnchainReceiveParams,
+  OnchainSendBatchRequestModel,
   OnchainSendRequestModel,
   ReadOptions,
   ReceiveParams,
@@ -132,6 +133,13 @@ export interface RgbLibWebBeginEndFlows
   onchainSendBegin(
     params: Abortable<OnchainSendRequestModel & RgbLibWebSendOptions>
   ): Promise<string>;
+  /**
+   * Begins `onchainSendBatch` and reserves its inputs; finish it with
+   * `onchainSendEnd`, or release it with `failTransfers({ batchTransferIdx })`.
+   */
+  onchainSendBatchBegin(
+    params: Abortable<OnchainSendBatchRequestModel>
+  ): Promise<string>;
   sendBtcBegin(params: Abortable<SendBtcBeginRequestModel>): Promise<string>;
   inflateBegin(params: Abortable<InflateAssetIfaRequestModel>): Promise<string>;
   /** Prepares a burn and reserves its inputs; nothing is signed or sent. */
@@ -148,8 +156,9 @@ export interface RgbLibWebBeginEndFlows
 
 /**
  * The RGB_L1 engine for browsers, over `@utexo/rgb-lib-wasm`. It implements
- * the 29 `SharedWalletApi` methods, `burn()` (`BurnApi`), `getConsignment()`
- * (`ConsignmentApi`), `checkIndexerUrl()` and the backup
+ * the 30 `SharedWalletApi` methods of core contract v2, `burn()`
+ * (`BurnApi`), `getConsignment()` (`ConsignmentApi`), `checkIndexerUrl()`,
+ * `drainTo()` and `deleteTransfers()` (`WalletMaintenanceApi`) and the backup
  * extensions (ADR-0003):
  * `exportBackup()`, `restoreBackup()` (bytes) and `backupToVss()`,
  * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Static methods need no
@@ -212,7 +221,7 @@ export class RgbLibWeb
     VssBackupInfoApi
 {
   /** Embedded, never read from core: a newer core must not make this engine claim more. */
-  readonly contractVersion = '1' as const;
+  readonly contractVersion = '2' as const;
   readonly protocol = 'RGB_L1' as const;
   /** Signing with this wallet's keys; absent on a watch-only wallet. */
   readonly psbt: IPsbtSigning | undefined;
@@ -377,6 +386,10 @@ export class RgbLibWeb
         backend.guarded('createUtxosEnd', () => backend.createUtxosEnd(p)),
       onchainSendBegin: (p) =>
         backend.guarded('onchainSendBegin', () => backend.onchainSendBegin(p)),
+      onchainSendBatchBegin: (p) =>
+        backend.guarded('onchainSendBatchBegin', () =>
+          backend.onchainSendBatchBegin(p)
+        ),
       onchainSendEnd: (p) =>
         backend.guarded('onchainSendEnd', () => backend.onchainSendEnd(p)),
       sendBtcBegin: (p) =>
@@ -607,6 +620,24 @@ export class RgbLibWeb
   ) {
     return this.backend.guarded('onchainSend', () =>
       this.backend.onchainSend(params)
+    );
+  }
+
+  /**
+   * Pays several RGB invoices, of one or more assets, in one Bitcoin
+   * transaction (rgb-lib `send` with a recipient map: the recipients of one
+   * asset go into one entry). Each recipient follows `onchainSend`'s rules
+   * (a blank invoice of a UDA moves its token: amount 1 or absent). An empty
+   * list, a recipient that appears twice or an asset that the invoice and
+   * `assetId` do not name is `INVALID_PARAMS`, before any network call. An
+   * invoice with no transport endpoint is `UNSUPPORTED_CAPABILITY` (pay it
+   * with `onchainSend({ outOfBand: true })`). Without `expirationTimestamp`
+   * the transfers expire 10 minutes before the earliest invoice does, or in
+   * one hour. Takes a `signal` (engine-only).
+   */
+  onchainSendBatch(params: Abortable<OnchainSendBatchRequestModel>) {
+    return this.backend.guarded('onchainSendBatch', () =>
+      this.backend.onchainSendBatch(params)
     );
   }
 

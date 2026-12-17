@@ -49,6 +49,7 @@ import type {
   ListAssetsOptions,
   Network,
   OnchainReceiveParams,
+  OnchainSendBatchRequestModel,
   OnchainSendRequestModel,
   ReadOptions,
   ReceivedMint,
@@ -202,6 +203,8 @@ const AUTO_BACKUP: ReadonlySet<string> = new Set([
   'onchainSend',
   'onchainSendBegin',
   'onchainSendEnd',
+  'onchainSendBatch',
+  'onchainSendBatchBegin',
   'failTransfers',
   'provideOutOfBandAck',
   'provideOutOfBandConsignment',
@@ -388,7 +391,9 @@ export class RgbLibWebBackend {
     operation: string,
     requiresOnline: boolean,
     action: (session: WasmSession) => Promise<T>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Queue the automatic VSS upload; `false` for a read-only step. */
+    autoBackup = AUTO_BACKUP.has(operation)
   ): Promise<T> {
     try {
       this.assertAccepting();
@@ -402,7 +407,7 @@ export class RgbLibWebBackend {
     // A failure that still changed the wallet (a cancelled send whose
     // inputs were released) is uploaded too, so a restore does not bring the
     // reservation back.
-    const task = AUTO_BACKUP.has(operation)
+    const task = autoBackup
       ? async (session: WasmSession) => {
           let result: T;
           try {
@@ -597,6 +602,8 @@ export class RgbLibWebBackend {
       abortable?: boolean;
       /** An IFA or BFA operation (see `refuseReckless`). */
       reckless?: boolean;
+      /** `false`: a read-only step, no automatic VSS upload. */
+      autoBackup?: boolean;
       prepare: (owned: P) => R;
     },
     action: (session: WasmSession, owned: P, prepared: R) => Promise<T>
@@ -620,7 +627,8 @@ export class RgbLibWebBackend {
       operation,
       requiresOnline,
       (session) => action(session, owned, prepared),
-      signal
+      signal,
+      rules.autoBackup
     );
   }
 
@@ -1031,6 +1039,58 @@ export class RgbLibWebBackend {
       params,
       { abortable: true, prepare: ops.onchainSendBegin.prepare },
       (s, _p, v) => ops.onchainSendBegin.execute(s, v, this.onlineContext())
+    );
+  }
+
+  /**
+   * `onchainSendBatch` and `onchainSendBatchBegin`: an offline queued step
+   * decodes the invoices and applies the send rules (no connect, no network),
+   * then the send runs online as its own queued task.
+   */
+  private sendBatch<T>(
+    operation: 'onchainSendBatch' | 'onchainSendBatchBegin',
+    params: OnchainSendBatchRequestModel & RgbLibWebCallOptions,
+    signs: boolean,
+    send: (
+      s: WasmSession,
+      v: ops.PreparedBatch,
+      batch: ops.ResolvedBatch
+    ) => Promise<T>
+  ): Promise<T> {
+    const { signal } = splitSignal(params);
+    return this.checked(
+      operation,
+      false,
+      params,
+      {
+        signs,
+        abortable: true,
+        autoBackup: false,
+        prepare: ops.onchainSendBatch.prepare,
+      },
+      async (s, _p, v) => ({ v, batch: ops.onchainSendBatch.resolve(s, v) })
+    ).then(({ v, batch }) =>
+      this.run(operation, true, (s) => send(s, v, batch), signal)
+    );
+  }
+
+  onchainSendBatch(
+    params: OnchainSendBatchRequestModel & RgbLibWebCallOptions
+  ) {
+    return this.sendBatch('onchainSendBatch', params, true, (s, v, batch) =>
+      ops.onchainSendBatch.execute(s, v, batch, this.onlineContext())
+    );
+  }
+
+  onchainSendBatchBegin(
+    params: OnchainSendBatchRequestModel & RgbLibWebCallOptions
+  ) {
+    return this.sendBatch(
+      'onchainSendBatchBegin',
+      params,
+      false,
+      (s, v, batch) =>
+        ops.onchainSendBatch.begin(s, v, batch, this.onlineContext(), false)
     );
   }
 

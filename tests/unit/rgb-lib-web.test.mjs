@@ -53,7 +53,10 @@ runEngineConformanceChecks({
   name: 'adapters/rgb-lib-wasm RgbLibWeb',
   engineClass: RgbLibWeb,
   createEngineSync: () => create().engine,
+  // Core contract v2 call checks, over the fake runtime.
+  createEngine: async () => (await ready()).engine,
   extensions: [
+    'maintenance',
     'burn',
     'consignment',
     'assetMetadata',
@@ -774,6 +777,240 @@ describe('RgbLibWeb operations', () => {
         'issueAssetNia'
       );
     assert.equal(names().length, before);
+  });
+});
+
+describe('RgbLibWeb onchainSendBatch (C4)', () => {
+  const OTHER = 'rgb:other-asset';
+  const exp = () => BigInt(Math.floor(Date.now() / 1000) + 7200);
+  const invoiceOf = (over = {}) => ({
+    recipientId: 'utxob:one',
+    assetSchema: 'Nia',
+    assetId: ASSET_ID,
+    assignment: 'Any',
+    assignmentName: null,
+    network: 'Regtest',
+    expirationTimestamp: null,
+    transportEndpoints: ['rpc://proxy'],
+    publicKey: 'pk',
+    encryption: 'Required',
+    unknownQueryParams: {},
+    ...over,
+  });
+  /** Invoices by string: `rgb:<recipientId>` → its data. */
+  const invoices = (byString) => (value) => {
+    const data = byString[value];
+    if (!data) throw new Error(`unknown invoice ${value}`);
+    return data;
+  };
+  const sendMapOf = (runtime) =>
+    runtime.calls.find((c) => c.name === 'sendBegin').args[1];
+
+  it('groups the recipients of one asset into one entry and sends once', async () => {
+    const soon = exp();
+    const { engine, runtime, names } = await ready({
+      invoice: invoices({
+        'rgb:a': invoiceOf({ recipientId: 'utxob:a' }),
+        'rgb:b': invoiceOf({
+          recipientId: 'utxob:b',
+          assignment: { Fungible: 7n },
+          expirationTimestamp: soon,
+        }),
+        'rgb:c': invoiceOf({ recipientId: 'utxob:c', assetId: OTHER }),
+      }),
+    });
+    const result = await engine.onchainSendBatch({
+      recipients: [
+        { invoice: 'rgb:a', amount: 2n ** 53n + 1n },
+        { invoice: 'rgb:c', amount: '5' },
+        { invoice: 'rgb:b' },
+      ],
+      feeRate: 3,
+      donation: true,
+    });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9 });
+    const begin = runtime.calls.find((c) => c.name === 'sendBegin').args;
+    const map = begin[1];
+    assert.deepEqual(Object.keys(map), [ASSET_ID, OTHER]);
+    assert.deepEqual(
+      map[ASSET_ID].map((r) => [r.recipientId, r.assignment]),
+      [
+        ['utxob:a', { Fungible: 2n ** 53n + 1n }],
+        ['utxob:b', { Fungible: 7n }],
+      ]
+    );
+    assert.deepEqual(map[OTHER][0].assignment, { Fungible: 5n });
+    // donation, feeRate, minConfirmations, expiry, endpoint, lockTime, dryRun
+    assert.deepEqual(begin.slice(2, 9), [
+      true,
+      3n,
+      1,
+      soon - 600n,
+      ONLINE.proxyEndpoint,
+      null,
+      true,
+    ]);
+    assert.deepEqual(names().slice(-3), ['sendBegin', 'signPsbt', 'sendEnd']);
+  });
+
+  it('takes an explicit expirationTimestamp', async () => {
+    const at = Math.floor(Date.now() / 1000) + 1800;
+    const { engine, runtime } = await ready({ invoice: invoiceOf() });
+    await engine.onchainSendBatch({
+      recipients: [{ invoice: 'rgb:a', amount: 1 }],
+      expirationTimestamp: at,
+    });
+    assert.equal(
+      runtime.calls.find((c) => c.name === 'sendBegin').args[5],
+      BigInt(at)
+    );
+  });
+
+  it('moves a UDA whole per recipient (blank invoice: NonFungible)', async () => {
+    const uda = { assetSchema: 'Uda', assetId: 'rgb:uda' };
+    const { engine, runtime } = await ready({
+      invoice: invoices({
+        'rgb:u1': invoiceOf({ recipientId: 'utxob:u1', ...uda }),
+        'rgb:u2': invoiceOf({ recipientId: 'utxob:u2', ...uda }),
+      }),
+    });
+    await engine.onchainSendBatch({
+      recipients: [{ invoice: 'rgb:u1' }, { invoice: 'rgb:u2', amount: 1 }],
+    });
+    assert.deepEqual(
+      sendMapOf(runtime)['rgb:uda'].map((r) => r.assignment),
+      ['NonFungible', 'NonFungible']
+    );
+    const two = await ready({ invoice: invoiceOf(uda) });
+    await rejects(
+      two.engine.onchainSendBatch({
+        recipients: [{ invoice: 'rgb:u1', amount: 2 }],
+      }),
+      'INVALID_PARAMS',
+      'onchainSendBatch'
+    );
+  });
+
+  for (const [label, recipients, code, byString] of [
+    ['no recipients', [], 'INVALID_PARAMS'],
+    ['a recipient without an invoice', [{ amount: 1 }], 'INVALID_PARAMS'],
+    [
+      'an amount above u64',
+      [{ invoice: 'rgb:a', amount: 2n ** 64n }],
+      'INVALID_AMOUNT',
+    ],
+    ['a zero amount', [{ invoice: 'rgb:a', amount: 0 }], 'INVALID_AMOUNT'],
+    [
+      'a recipient that appears twice',
+      [
+        { invoice: 'rgb:a', amount: 1 },
+        { invoice: 'rgb:a2', amount: 1 },
+      ],
+      'INVALID_PARAMS',
+      {
+        'rgb:a': invoiceOf({ recipientId: 'utxob:same' }),
+        'rgb:a2': invoiceOf({ recipientId: 'utxob:same' }),
+      },
+    ],
+    [
+      'an asset neither the invoice nor assetId names',
+      [{ invoice: 'rgb:a', amount: 1 }],
+      'INVALID_PARAMS',
+      { 'rgb:a': invoiceOf({ assetId: null, assetSchema: null }) },
+    ],
+    [
+      'an assetId that differs from the invoice',
+      [{ invoice: 'rgb:a', assetId: OTHER, amount: 1 }],
+      'INVALID_PARAMS',
+    ],
+  ])
+    it(`refuses ${label} with ${code} before any network call`, async () => {
+      const { engine, names } = await ready({
+        invoice: byString ? invoices(byString) : invoiceOf(),
+      });
+      await rejects(
+        engine.onchainSendBatch({ recipients }),
+        code,
+        'onchainSendBatch'
+      );
+      assert.equal(names().includes('goOnline'), false);
+      assert.equal(names().includes('sendBegin'), false);
+    });
+
+  it('refuses skipSync: true and an invoice with no endpoint', async () => {
+    const { engine, names } = await ready({
+      invoice: invoiceOf({ transportEndpoints: [] }),
+    });
+    await rejects(
+      engine.onchainSendBatch({
+        recipients: [{ invoice: 'rgb:a', amount: 1 }],
+        skipSync: true,
+      }),
+      'UNSUPPORTED_CAPABILITY',
+      'onchainSendBatch'
+    );
+    await rejects(
+      engine.onchainSendBatch({
+        recipients: [{ invoice: 'rgb:a', amount: 1 }],
+      }),
+      'UNSUPPORTED_CAPABILITY',
+      'onchainSendBatch'
+    );
+    assert.equal(names().includes('sendBegin'), false);
+  });
+
+  it('beginEnd.onchainSendBatchBegin reserves; onchainSendEnd finishes', async () => {
+    const { engine, runtime } = await ready({
+      invoice: invoices({
+        'rgb:a': invoiceOf({ recipientId: 'utxob:a' }),
+        'rgb:b': invoiceOf({ recipientId: 'utxob:b' }),
+      }),
+    });
+    const psbt = await engine.beginEnd.onchainSendBatchBegin({
+      recipients: [
+        { invoice: 'rgb:a', amount: 1 },
+        { invoice: 'rgb:b', amount: 2 },
+      ],
+    });
+    assert.equal(psbt, 'psbt-send');
+    const begin = runtime.calls.find((c) => c.name === 'sendBegin').args;
+    assert.equal(begin[1][ASSET_ID].length, 2);
+    assert.equal(begin[8], false);
+    assert.equal(
+      runtime.calls.some((c) => c.name === 'signPsbt'),
+      false
+    );
+    assert.deepEqual(
+      await engine.beginEnd.onchainSendEnd({ signedPsbt: 'signed-elsewhere' }),
+      { txid: TXID, batchTransferIdx: 9 }
+    );
+  });
+
+  it('a watch-only wallet can begin a batch but not send one', async () => {
+    const { engine, names } = create({
+      keys: {
+        accountXpubVanilla: KEYS.accountXpubVanilla,
+        accountXpubColored: KEYS.accountXpubColored,
+        masterFingerprint: KEYS.masterFingerprint,
+      },
+      params: ONLINE,
+      invoice: invoiceOf(),
+    });
+    await engine.init();
+    await rejects(
+      engine.onchainSendBatch({
+        recipients: [{ invoice: 'rgb:a', amount: 1 }],
+      }),
+      'UNSUPPORTED_CAPABILITY',
+      'onchainSendBatch'
+    );
+    assert.equal(names().includes('sendBegin'), false);
+    assert.equal(
+      await engine.beginEnd.onchainSendBatchBegin({
+        recipients: [{ invoice: 'rgb:a', amount: 1 }],
+      }),
+      'psbt-send'
+    );
   });
 });
 

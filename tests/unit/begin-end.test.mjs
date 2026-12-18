@@ -161,30 +161,42 @@ describe('what a begin reserves', () => {
     inflationAmounts: [1],
     feeRate: 2,
   };
-  for (const [oneStep, begin, params] of [
-    ['createUtxos', 'createUtxosBegin', utxos],
-    ['sendBtc', 'sendBtcBegin', btc],
-    ['onchainSend', 'onchainSendBegin', send],
-    ['inflate', 'inflateBegin', inflation],
-    ['burn', 'burnBegin', BURN],
+  for (const [oneStep, begin, params, wasmOneStep] of [
+    ['createUtxos', 'createUtxosBegin', utxos, 'createUtxos'],
+    ['sendBtc', 'sendBtcBegin', btc, 'sendBtc'],
+    ['onchainSend', 'onchainSendBegin', send, 'send'],
+    ['inflate', 'inflateBegin', inflation, 'inflate'],
+    ['burn', 'burnBegin', BURN, 'burn'],
   ]) {
     const wasm = begin === 'onchainSendBegin' ? 'sendBegin' : begin;
     // Every begin ends with dryRun, signal.
     const dryRun = (runtime) =>
       runtime.calls.filter((c) => c.name === wasm).map((c) => c.args.at(-2));
 
-    it(`${oneStep} reserves nothing, so a failure leaves nothing`, async () => {
-      const { engine, runtime, names } = await ready({
+    // beta.9: a dry-run begin saves nothing and its end is UnknownTransfer,
+    // so the one-step operation is rgb-lib-wasm's own, which restores the
+    // wallet when signing or the end fails.
+    it(`${oneStep} is rgb-lib-wasm's one-step ${wasmOneStep}: no begin, no end`, async () => {
+      const { engine, runtime, names } = await ready({ invoice: INVOICE });
+      await engine[oneStep](params);
+      assert.equal(names().filter((n) => n === wasmOneStep).length, 1);
+      assert.deepEqual(dryRun(runtime), []);
+      assert.ok(!names().includes('signPsbt'));
+      assert.ok(!names().some((name) => name.endsWith('End')));
+    });
+
+    it(`${oneStep} rejects when the runtime's one-step call fails, and releases nothing itself`, async () => {
+      const { engine, names } = await ready({
         invoice: INVOICE,
         overrides: {
-          signPsbt: () => {
+          [wasmOneStep]: async () => {
             throw 'signing failed';
           },
         },
       });
       await rejects(engine[oneStep](params), 'NATIVE_ERROR', oneStep);
-      assert.deepEqual(dryRun(runtime), [true]);
-      assert.ok(!names().some((name) => name.endsWith('End')));
+      assert.ok(!names().includes('failTransfers'));
+      assert.ok(!names().includes('abortPendingVanillaTx'));
     });
 
     it(`${begin} keeps its inputs reserved`, async () => {
@@ -193,6 +205,23 @@ describe('what a begin reserves', () => {
       assert.deepEqual(dryRun(runtime), [false]);
     });
   }
+
+  it('an end of a dry-run PSBT is UnknownTransfer (the fake follows beta.9)', async () => {
+    const { runtime } = await ready();
+    const psbt = await runtime.wallet.createUtxosBegin(
+      null,
+      true,
+      false,
+      1,
+      null,
+      1n,
+      false,
+      true
+    );
+    await assert.rejects(runtime.wallet.createUtxosEnd(null, psbt), {
+      code: 'UnknownTransfer',
+    });
+  });
 });
 
 describe('burnBegin', () => {
@@ -339,6 +368,41 @@ describe('onchainSend in steps', () => {
     assert.deepEqual(
       await engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
       { txid: TXID, batchTransferIdx: 9 }
+    );
+  });
+
+  it('end resolves on a retry while the send waits for the ACK (beta.9 CannotEndTransfer)', async () => {
+    const { engine } = await ready({
+      overrides: {
+        sendEnd: alreadyEnded,
+        listTransfers: () => [
+          transfer({
+            kind: 'Send',
+            batchTransferIdx: 9,
+            status: 'WaitingCounterparty',
+          }),
+        ],
+      },
+    });
+    assert.deepEqual(
+      await engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      { txid: TXID, batchTransferIdx: 9 }
+    );
+  });
+
+  it('end of a failed send (failTransfers) still rejects: CannotEndTransfer', async () => {
+    const { engine } = await ready({
+      overrides: {
+        sendEnd: alreadyEnded,
+        listTransfers: () => [
+          transfer({ kind: 'Send', batchTransferIdx: 9, status: 'Failed' }),
+        ],
+      },
+    });
+    await rejects(
+      engine.beginEnd.onchainSendEnd({ signedPsbt: PSBT }),
+      'NATIVE_ERROR',
+      'onchainSendEnd'
     );
   });
 

@@ -16,8 +16,8 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '1.0.0-beta.8';
-const RUST_COMMIT = 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693'; // tag v1.0.0-beta.8
+const VERSION = '1.0.0-beta.9';
+const RUST_COMMIT = '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17'; // tag v1.0.0-beta.9
 
 /**
  * Texts that several sources produce with different codes. Each needs a

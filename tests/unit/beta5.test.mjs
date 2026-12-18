@@ -86,7 +86,7 @@ describe('AbortSignal', () => {
     const { engine, args } = await ready();
     const { signal } = new AbortController();
     await engine.createUtxos({ num: 1, feeRate: 1, signal });
-    assert.equal(args('createUtxosBegin')[8], signal);
+    assert.equal(args('createUtxos')[7], signal);
     await engine.refresh({ signal });
     assert.equal(args('refresh')[4], signal);
   });
@@ -146,15 +146,15 @@ describe('AbortSignal', () => {
     await rejects(queued, 'ABORTED', 'createUtxos');
     release();
     assert.deepEqual(await first, { feeRate: 2 });
-    assert.ok(!names().includes('createUtxosBegin'));
+    assert.ok(!names().includes('createUtxos'));
   });
 
   it('a running call that the runtime aborts rejects with ABORTED', async () => {
     const { engine } = await ready({
       overrides: {
-        createUtxosBegin: (...args) =>
+        createUtxos: (...args) =>
           new Promise((_, reject) => {
-            args[8].addEventListener('abort', () => reject('Aborted'));
+            args[7].addEventListener('abort', () => reject('Aborted'));
           }),
       },
     });
@@ -175,7 +175,7 @@ describe('AbortSignal', () => {
     const controller = new AbortController();
     const { engine } = await ready({
       overrides: {
-        createUtxosEnd: () =>
+        createUtxos: () =>
           new Promise((resolve) => {
             finish = () => resolve(3);
           }),

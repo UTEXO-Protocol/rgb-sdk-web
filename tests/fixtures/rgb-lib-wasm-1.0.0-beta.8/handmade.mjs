@@ -9,6 +9,10 @@
 // `RgbBridgeLocationInfo`, `RgbRejectListInfo`) are `{ Variant: value }`.
 // `getFeeEstimation` is here because the stand's esplora had no fee data at
 // the beta.8 capture (see README.md); its value is the beta.7 capture.
+// The shapes follow beta.9 (`meta.rustCommit`), whose only shape changes are
+// the samples marked "(beta.9)": an IFA or BFA without a ticker (`null`) and
+// `inspectPsbt`'s `feeSat: null`. The captured modules are still beta.8
+// captures (README.md: recapture pending).
 import { rgbLibError } from '../../fake-rgb-lib-wasm.mjs';
 import * as inspectConsignment from './inspectConsignment.mjs';
 import * as listAssets from './listAssets.mjs';
@@ -17,9 +21,9 @@ import { sample, U64_MAX, variant } from '../lib.mjs';
 
 export const meta = {
   runtime: '@utexo/rgb-lib-wasm',
-  version: '1.0.0-beta.8',
+  version: '1.0.0-beta.9',
   source: 'handmade',
-  rustCommit: 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693', // tag v1.0.0-beta.8
+  rustCommit: '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17', // tag v1.0.0-beta.9
 };
 
 const assets = sample(listAssets, 'sender: with NIA and IFA');
@@ -229,6 +233,50 @@ export const cases = [
       signatureCount: 0,
       sizeVbytes: 150n,
     },
+  },
+  {
+    method: 'inspectPsbt',
+    label: 'outputs exceed inputs: no fee (beta.9)',
+    basedOn: 'src/utils.rs PsbtInspection fee_sat: Option<u64>',
+    value: {
+      txid: 'ab'.repeat(32),
+      inputs: [
+        {
+          outpoint: { txid: 'cd'.repeat(32), vout: 1 },
+          amountSat: 1_000n,
+          isMine: false,
+        },
+      ],
+      outputs: [
+        {
+          address: 'bcrt1qpayee',
+          scriptPubkeyHex: `0014${'22'.repeat(20)}`,
+          amountSat: 5_000n,
+          isOpReturn: false,
+          isMine: false,
+        },
+      ],
+      totalInputSat: 1_000n,
+      totalOutputSat: 5_000n,
+      feeSat: null,
+      signatureCount: 0,
+      sizeVbytes: 110n,
+    },
+  },
+  {
+    method: 'listAssets',
+    label: 'IFA and BFA without a ticker (beta.9)',
+    basedOn: 'src/wallet/offline.rs AssetIFA, AssetBFA ticker: Option<String>',
+    value: variant(assets, (v) => {
+      v.ifa[0].ticker = null;
+      v.bfa = [{ ...bfa, ticker: null }];
+    }),
+  },
+  {
+    method: 'issueAssetBfa',
+    label: 'issued BFA without a ticker (beta.9)',
+    basedOn: 'src/wallet/offline.rs issue_asset_bfa(ticker: Option<String>)',
+    value: { ...bfa, ticker: null },
   },
   {
     method: 'getDescriptors',

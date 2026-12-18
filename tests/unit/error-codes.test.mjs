@@ -14,7 +14,7 @@ import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/error
 import {
   meta,
   texts,
-} from '../fixtures/error-texts/rgb-lib-wasm-1.0.0-beta.8.mjs';
+} from '../fixtures/error-texts/rgb-lib-wasm-1.0.0-beta.9.mjs';
 
 async function codeFor(message) {
   const runtime = createFakeRuntime({
@@ -66,10 +66,10 @@ const CASES = [
   ['Internal error: Invalid backup path', 'NATIVE_ERROR'],
 ];
 
-describe('rgb-lib-wasm beta.8 error texts', () => {
+describe('rgb-lib-wasm beta.9 error texts', () => {
   it('lists the pinned source', () => {
-    assert.equal(meta.version, '1.0.0-beta.8');
-    assert.equal(meta.rustCommit, 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693');
+    assert.equal(meta.version, '1.0.0-beta.9');
+    assert.equal(meta.rustCommit, '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17');
     assert.equal(texts.filter((t) => t.source === 'error').length, 167);
   });
 

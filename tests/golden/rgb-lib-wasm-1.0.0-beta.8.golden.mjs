@@ -48,9 +48,7 @@ export const golden = {
       value: 8,
     },
     calls: [
-      "createUtxosBegin",
-      "signPsbt",
-      "createUtxosEnd",
+      "createUtxos",
     ],
   },
   "failTransfers[0] receiver: fail a pending receive": {
@@ -257,9 +255,7 @@ export const golden = {
       },
     },
     calls: [
-      "inflateBegin",
-      "signPsbt",
-      "inflateEnd",
+      "inflate",
     ],
   },
   "inspectConsignment[0] receiver: received NIA consignment": {
@@ -1803,9 +1799,7 @@ export const golden = {
       value: "dc2178ea0a75581702a7689fdc0426265d4f36071616785b6a7afec91bdd1af7",
     },
     calls: [
-      "sendBtcBegin",
-      "signPsbt",
-      "sendBtcEnd",
+      "sendBtc",
     ],
   },
   "sendEnd[0] sender: send to blinded": {
@@ -1819,9 +1813,7 @@ export const golden = {
     calls: [
       "Invoice",
       "getAssetMetadata",
-      "sendBegin",
-      "signPsbt",
-      "sendEnd",
+      "send",
     ],
   },
   "sendEnd[1] sender: send to witness": {
@@ -1835,9 +1827,7 @@ export const golden = {
     calls: [
       "Invoice",
       "getAssetMetadata",
-      "sendBegin",
-      "signPsbt",
-      "sendEnd",
+      "send",
     ],
   },
   "validateConsignment[0] receiver: received NIA consignment": {
@@ -2549,6 +2539,137 @@ export const golden = {
       "inspectPsbt",
     ],
   },
+  "handmade: inspectPsbt — outputs exceed inputs: no fee (beta.9)": {
+    result: {
+      ok: true,
+      value: {
+        txid: "abababababababababababababababababababababababababababababababab",
+        inputs: [
+          {
+            outpoint: {
+              txid: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+              vout: 1,
+            },
+            amountSat: 1000,
+            isMine: false,
+          },
+        ],
+        outputs: [
+          {
+            address: "bcrt1qpayee",
+            scriptPubkeyHex: "00142222222222222222222222222222222222222222",
+            amountSat: 5000,
+            isOpReturn: false,
+            isMine: false,
+          },
+        ],
+        totalInputSat: 1000,
+        totalOutputSat: 5000,
+        feeSat: null,
+        signatureCount: 0,
+        sizeVbytes: 110,
+      },
+    },
+    calls: [
+      "inspectPsbt",
+    ],
+  },
+  "handmade: listAssets — IFA and BFA without a ticker (beta.9)": {
+    result: {
+      ok: true,
+      value: {
+        nia: [
+          {
+            assetId: "rgb:YMzcFtHN-Nt_f1FA-ChrM_Le-2XKSoj1-sZ6Qdlk-s3ymLAw",
+            name: "Capture NIA",
+            details: undefined,
+            precision: 2,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 1500n,
+              future: 1500n,
+              spendable: 1500n,
+            },
+            media: undefined,
+            ticker: "CAPN",
+            issuedSupply: 1500n,
+          },
+        ],
+        ifa: [
+          {
+            assetId: "rgb:z2uvn6qJ-~MEiEt0-jQxYXBu-08O9~Hp-_YpzQBD-pcbfDGg",
+            name: "Capture IFA",
+            details: undefined,
+            precision: 0,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 500n,
+              future: 700n,
+              spendable: 500n,
+            },
+            media: undefined,
+            ticker: null,
+            initialSupply: 500n,
+            maxSupply: 1000n,
+            knownCirculatingSupply: 700n,
+            rejectListUrl: undefined,
+          },
+        ],
+        cfa: [],
+        uda: [],
+        bfa: [
+          {
+            assetId: "rgb:handmade-bfa-issued",
+            name: "Bridged",
+            details: undefined,
+            precision: 6,
+            timestamp: 1797354395,
+            addedAt: 1797354395,
+            balance: {
+              settled: 0n,
+              future: 0n,
+              spendable: 0n,
+            },
+            media: undefined,
+            ticker: null,
+            knownCirculatingSupply: 0n,
+            rejectListUrl: undefined,
+          },
+        ],
+      },
+    },
+    calls: [
+      "listAssets",
+    ],
+  },
+  "handmade: issueAssetBfa — issued BFA without a ticker (beta.9)": {
+    result: {
+      ok: true,
+      value: {
+        assetId: "rgb:handmade-bfa-issued",
+        name: "Bridged",
+        details: undefined,
+        precision: 6,
+        timestamp: 1797354395,
+        addedAt: 1797354395,
+        balance: {
+          settled: 0n,
+          future: 0n,
+          spendable: 0n,
+        },
+        media: undefined,
+        ticker: null,
+        knownCirculatingSupply: 0n,
+        rejectListUrl: undefined,
+      },
+    },
+    calls: [
+      "issueAssetBfa",
+      "flush",
+    ],
+  },
   "handmade: getDescriptors — watch-only descriptors (no private keys)": {
     result: {
       ok: true,
@@ -2965,6 +3086,28 @@ export const golden = {
       code: "INVALID_NATIVE_RESPONSE",
       operation: "listAssets",
       message: "Invalid rgb-lib-wasm asset ID",
+    },
+    calls: [
+      "listAssets",
+    ],
+  },
+  "negative: listAssets — IFA without the ticker field (beta.9 sends null, never omits it)": {
+    result: {
+      ok: false,
+      code: "INVALID_NATIVE_RESPONSE",
+      operation: "listAssets",
+      message: "Missing ticker",
+    },
+    calls: [
+      "listAssets",
+    ],
+  },
+  "negative: listAssets — NIA with a null ticker (only IFA and BFA may have none)": {
+    result: {
+      ok: false,
+      code: "INVALID_NATIVE_RESPONSE",
+      operation: "listAssets",
+      message: "Missing ticker",
     },
     calls: [
       "listAssets",

@@ -1,6 +1,6 @@
 /**
  * Golden cases (ADR-0002 step 0): every fixture sample goes into the fake
- * runtime as the result of its Wallet method; the matching public method
+ * runtime as the result of its Wallet method (or of the method `as` names); the matching public method
  * runs on the built engine (a static one, such as `inspectConsignment`, runs
  * without a wallet). A case records the public result (or the error's
  * code, operation and message) and the runtime calls the method made, flush
@@ -40,8 +40,6 @@ export async function loadFixtures(dir = FIXTURES) {
   }
   return mods;
 }
-
-const first = (mods, method) => mods[method]?.samples?.[0]?.value;
 
 /**
  * Per WasmWallet method: the public call, and the other runtime results it
@@ -150,22 +148,24 @@ function plan(mods) {
           runtime,
         }),
     },
+    // An end's result is also what the one-step call returns: since beta.9
+    // the one-step operations are rgb-lib-wasm's own (`as`).
     createUtxosEnd: {
-      with: { createUtxosBegin: first(mods, 'createUtxosBegin') },
+      as: 'createUtxos',
       call: (e) => e.createUtxos({ num: 1, feeRate: 1 }),
     },
     sendBtcEnd: {
-      with: { sendBtcBegin: first(mods, 'sendBtcBegin') },
+      as: 'sendBtc',
       call: (e) =>
         e.sendBtc({ address: 'bcrt1qgolden', amount: 1000, feeRate: 1 }),
     },
     inflateEnd: {
-      with: { inflateBegin: first(mods, 'inflateBegin') },
+      as: 'inflate',
       call: (e) =>
         e.inflate({ assetId: ASSET, inflationAmounts: [1], feeRate: 1 }),
     },
     sendEnd: {
-      with: { sendBegin: first(mods, 'sendBegin') },
+      as: 'send',
       invoiceValue: blankInvoice,
       call: (e) =>
         e.onchainSend({
@@ -179,9 +179,10 @@ function plan(mods) {
 }
 
 /**
- * Methods without a case of their own: their results only feed another
- * method's case, or are raw consignment bytes (`getConsignment`, read only
- * to feed `inspectConsignment`).
+ * Methods without a case of their own: raw consignment bytes
+ * (`getConsignment`, read only to feed `inspectConsignment`), and the begins
+ * the one-step operations no longer call (beta.9: they are rgb-lib-wasm's
+ * own one-step methods; `tests/unit/begin-end.test.mjs` covers the begins).
  */
 export const INPUT_ONLY = new Set([
   'getConsignment',
@@ -242,7 +243,7 @@ export async function runCase(mods, c) {
     ),
   };
   if (!p.invoice) {
-    overrides[c.method] = () => copy(c.value);
+    overrides[p.as ?? c.method] = () => copy(c.value);
   }
   const realNow = Date.now;
   Date.now = () => c.capturedAt;

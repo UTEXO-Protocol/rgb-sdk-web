@@ -1,7 +1,7 @@
 /**
  * rgb-lib-wasm's own wallet snapshots in IndexedDB, for the file restore
  * (`RgbLibWeb.restoreBackup()`) and the VSS restore's reopen. rgb-lib-wasm
- * 1.0.0-beta.8 keeps each
+ * 1.0.0-beta.9 (as beta.8) keeps each
  * wallet as one string value in the database `rgb_lib_wallet`, object store
  * `snapshots`, under the key `<dataDir>/<masterFingerprint>` (Rust's
  * `PathBuf::join`). The value holds no key or path, so a snapshot restored

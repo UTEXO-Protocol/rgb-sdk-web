@@ -23,7 +23,7 @@ This package has no Lightning.
 ## Installation
 
 ```bash
-npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.13
+npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.14
 ```
 
 ## Bundler setup
@@ -215,6 +215,17 @@ const asset = await wallet.issueAssetNia({
   names the contract it is linked from, and `skipContractChecks: true` skips
   rgb-lib's checks of that contract (only for one the wallet does not know).
   Mainnet needs `allowRecklessSchemas` for IFA.
+- The IFA and BFA `ticker` is optional: leave it out or pass `null` to issue
+  without one; `listAssets()` and the issue result then give `ticker: null`
+  (`getAssetMetadata()` leaves `ticker` out). A given ticker has 1 to 16
+  Unicode characters in any case, else `INVALID_PARAMS`. NIA and UDA keep
+  their rules (a ticker is required).
+- The one-step `createUtxos`, `sendBtc`, `onchainSend`, `onchainSendBatch`,
+  `inflate`, `burn`, `link` and `drainTo` begin, sign and end in one
+  rgb-lib-wasm call. If signing or the end fails, the wallet is restored and
+  nothing stays reserved. A transaction the indexer accepted but whose
+  answer was lost is not known to the wallet: check the chain before you
+  retry, or a retry can make a second transaction.
 
 ## Burn an asset
 
@@ -562,6 +573,25 @@ each.
 `checkIndexerUrl(url)` checks an indexer before you use it: it resolves with
 `{ indexerProtocol: 'esplora' }`, and an Electrum URL (`ssl://`, `tcp://`) is
 `UNSUPPORTED_CAPABILITY` in the browser.
+
+### Upgrading from 1.0.0-beta.21 (rgb-lib-wasm 1.0.0-beta.9)
+
+**IFA and BFA assets of the earlier versions cannot be migrated.**
+rgb-lib-wasm 1.0.0-beta.9 (RGB 0.11.2-rc.4) gives IFA and BFA new schema
+ids. `listAssets()` still shows an IFA or BFA asset issued or received with
+1.0.0-beta.21 or older, but it cannot move between a beta.21 and a newer
+wallet in either direction (rgb-lib `UnknownRgbSchema`, `NATIVE_ERROR`), and
+a wallet created with beta.21 or older may not take new IFA or BFA assets
+(not verified). NIA, CFA and UDA assets are not affected. **Before** you
+upgrade a wallet that holds IFA or BFA, send those assets to a wallet that
+stays on 1.0.0-beta.21, and finish or fail their pending transfers.
+
+- IFA and BFA tickers may be `null` (see above).
+- `inspectPsbt()` gives `feeSat: null` when the outputs exceed the inputs.
+- The end of a begin whose transfer was failed with `failTransfers` rejects
+  and broadcasts nothing (`NATIVE_ERROR`, rgb-lib `CannotEndTransfer`). An
+  end of an operation that was already submitted resolves with it when the
+  history shows it, now also for a send still `WaitingCounterparty`.
 
 ### Upgrading from 1.0.0-beta.20
 

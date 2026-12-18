@@ -13,9 +13,9 @@ import { I64_MIN, SAFE_LIMIT, U64_MAX, sample, variant } from '../lib.mjs';
 
 export const meta = {
   runtime: '@utexo/rgb-lib-wasm',
-  version: '1.0.0-beta.8',
+  version: '1.0.0-beta.9',
   source: 'handmade',
-  rustCommit: 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693', // tag v1.0.0-beta.8
+  rustCommit: '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17', // tag v1.0.0-beta.9
 };
 
 const balance = sample(getBtcBalance, 'sender: funded, colorable UTXOs');
@@ -42,6 +42,22 @@ export const cases = [
     kind: 'missing-field',
     expect: 'INVALID_NATIVE_RESPONSE',
     value: variant(assets, (v) => delete v.nia[0].assetId),
+  },
+  {
+    method: 'listAssets',
+    label: 'IFA without the ticker field (beta.9 sends null, never omits it)',
+    kind: 'missing-field',
+    expect: 'INVALID_NATIVE_RESPONSE',
+    value: variant(assets, (v) => delete v.ifa[0].ticker),
+  },
+  {
+    method: 'listAssets',
+    label: 'NIA with a null ticker (only IFA and BFA may have none)',
+    kind: 'missing-field',
+    expect: 'INVALID_NATIVE_RESPONSE',
+    value: variant(assets, (v) => {
+      v.nia[0].ticker = null;
+    }),
   },
   {
     method: 'getBtcBalance',

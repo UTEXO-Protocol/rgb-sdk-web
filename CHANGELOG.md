@@ -1,6 +1,94 @@
 # Changelog
 
-## 1.0.0-beta.21 (unreleased)
+## 1.0.0-beta.22 (unreleased)
+
+Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.9 (rgb-lib 0.3.0-beta.9, RGB
+0.11.2-rc.4). Needs `@utexo/rgb-sdk-core` 1.0.0-beta.14 (nullable IFA/BFA
+ticker).
+
+### Before you upgrade: IFA and BFA assets cannot be migrated
+
+rgb-lib-wasm 1.0.0-beta.9 gives IFA and BFA new schema ids, and there is no
+migration. NIA, CFA and UDA assets are not affected. IFA and BFA assets
+issued or received with 1.0.0-beta.21 or older stay in the wallet's
+database, so `listAssets()` and `getAssetMetadata()` still show them, but
+they cannot move between a beta.21 and a beta.22 wallet in either direction:
+the consignment, invoice or contract of the other schema is refused (rgb-lib
+`UnknownRgbSchema`, `NATIVE_ERROR`; in `refresh()` the incoming transfer
+records it as a failure, `refresh()` itself resolves). Whether such an
+asset can still be sent, inflated or burned is not verified. A wallet
+created with beta.21 or older may also not import the new IFA/BFA schemas
+(rgb-lib imports schemas only while it knows fewer than five), so issuing
+or receiving a new IFA or BFA there may fail; not verified. Before you
+upgrade a wallet that holds IFA or BFA, send those assets to a wallet that
+stays on 1.0.0-beta.21, and finish or fail their pending transfers.
+
+### Breaking
+
+- **IFA and BFA tickers are optional** (core 1.0.0-beta.14):
+  `issueAssetIfa()` and `issueAssetBfa()` take `ticker?: string | null`
+  (omitted or `null`: no ticker), and the IFA and BFA assets of
+  `listAssets()` and of the issue results have `ticker: string | null`;
+  `getAssetMetadata()` leaves `ticker` out for such an asset. A given ticker
+  has 1 to 16 Unicode characters, any case (IFA no longer needs upper
+  case), else `INVALID_PARAMS` (rgb-lib `InvalidTicker`); a ticker that is
+  not a string is `INVALID_PARAMS` before any call. NIA and UDA keep their
+  rules. `RgbLibWebIssueAssetBfaParams.ticker` is optional.
+- **`inspectPsbt()` `feeSat` is `number | null`**: `null` when the outputs
+  exceed the inputs (was always a number). An amount above `MAX_MONEY` is
+  rgb-lib `InvalidPsbt`.
+- **The one-step operations are rgb-lib-wasm's own one-step calls.**
+  `createUtxos`, `sendBtc`, `onchainSend`, `onchainSendBatch`, `inflate`,
+  `burn`, `link` and `drainTo` called a dry-run begin, signed and ended; on
+  beta.9 a dry-run begin saves and reserves nothing and its end rejects with
+  `UnknownTransfer`, so they would all have failed. They now call the
+  runtime's `createUtxos`, `sendBtc`, `send`, `inflate`, `burn`, `link` and
+  `drainTo`: a real begin, signing with the wallet keys and the end in one
+  call. If signing or the end fails, the runtime restores the wallet as it
+  was before the call, so **nothing stays reserved**, as before. The
+  `signal` stops the begin; once the PSBT is signed the end runs to its
+  result. The results and errors are unchanged. Not changed: a transaction
+  the indexer accepted whose answer was lost is unknown to the wallet after
+  the restore, so a retry can make a second transaction; check the chain
+  (`listTransactions`, the txid) before you retry an unclear failure.
+- **A custom `runtime`** (`RgbLibWasmRuntime`) must have the one-step
+  methods `createUtxos`, `sendBtc`, `send`, `inflate` and `burn`; `link` and
+  `drainTo` are optional, as `linkBegin` and `drainToBegin` are (without
+  one, that call is `UNSUPPORTED_CAPABILITY`). The `beginEnd` flows keep
+  calling the begins with `dryRun: false`. `issueAssetIfa` and
+  `issueAssetBfa` take a `string | null` ticker.
+- An end that the runtime no longer takes rejects and broadcasts nothing
+  (`NATIVE_ERROR`): rgb-lib `CannotEndTransfer` for a transfer that is not
+  `Initiated` (failed with `failTransfers`, or ended already), before any
+  proxy call or broadcast; `UnknownTransfer` for a PSBT of no begun
+  operation (a dry run, or a failed batch removed with `deleteTransfers`).
+  When the history shows that very send, burn or inflation submitted, the
+  end resolves with it as before, now also while a send is
+  `WaitingCounterparty` (waiting for the recipients' ACK after an end whose
+  answer was lost; it rejected before). `inflateBegin` rejects a repeated
+  recipient ID (rgb-lib `RecipientIDDuplicated`, `NATIVE_ERROR`).
+
+### Fixed by rgb-lib-wasm 1.0.0-beta.9
+
+- A released transaction is decrypted with the sender key bound to the
+  consignment and accepted only for the batch txid.
+- `inspectFascia` refuses a fascia that omits a contract with allocations
+  on a spent output, and outputs on spent outpoints are not the wallet's.
+- Recipient amounts above u64::MAX are `InvalidRecipientData` instead of a
+  panic; a cancelled send can be failed after its recipients ACK, and
+  `refresh` never broadcasts it; a vanilla begin works when another
+  operation reserved some inputs.
+
+### Internal
+
+- The error table is generated from tag `v1.0.0-beta.9` (no text changed).
+- The fake runtime follows beta.9: a dry-run begin's PSBT ends with
+  `UnknownTransfer`, a dry-run begin records no batch transfer.
+- The captured fixtures are still beta.8 captures (no stand for the
+  upgrade); handmade samples cover the beta.9 shapes (null ticker, null
+  `feeSat`). Recapture pending.
+
+## 1.0.0-beta.21 (2026-12-18)
 
 Needs `@utexo/rgb-sdk-core` 1.0.0-beta.13 (engine contract v2).
 

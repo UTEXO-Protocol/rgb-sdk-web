@@ -100,7 +100,7 @@ describe('out of band', () => {
     t.mock.timers.enable({ apis: ['Date'], now: NOW * 1000 });
     const { engine, args } = await ready({ invoice: oobInvoice });
     await engine.onchainSend({ invoice: 'rgb:x', amount: 10, outOfBand: true });
-    assert.deepEqual(args('sendBegin')[1][ASSET_ID][0].transportEndpoints, []);
+    assert.deepEqual(args('send')[1][ASSET_ID][0].transportEndpoints, []);
   });
 
   it('outOfBand: true with an invoice that has an endpoint is INVALID_PARAMS', async (t) => {
@@ -290,6 +290,19 @@ describe('UDA, CFA and BFA issuance', () => {
     assert.equal(asset.knownCirculatingSupply, 0n);
   });
 
+  it('issueAssetBfa without a ticker passes and returns null (beta.9)', async () => {
+    const { engine, args } = await ready();
+    const asset = await engine.issueAssetBfa({
+      name: 'Bridged',
+      precision: 6,
+      mintRights: 1,
+      chainId: 1,
+      contractAddress: `0x${'e'.repeat(40)}`,
+    });
+    assert.equal(args('issueAssetBfa')[0], null);
+    assert.equal(asset.ticker, null);
+  });
+
   it('issueAssetBfa refuses mintRights outside 1..255', async () => {
     const { engine, names } = await ready();
     const before = names().length;
@@ -407,6 +420,24 @@ describe('inspectPsbt and getDescriptors', () => {
     assert.equal(inspected.outputs[0].address, 'bcrt1qfake');
   });
 
+  it('inspectPsbt gives feeSat null when the outputs exceed the inputs (beta.9)', async () => {
+    const { engine } = await ready({
+      overrides: {
+        inspectPsbt: () => ({
+          txid: TXID,
+          inputs: [],
+          outputs: [],
+          totalInputSat: 1n,
+          totalOutputSat: 2n,
+          feeSat: null,
+          signatureCount: 0,
+          sizeVbytes: 10n,
+        }),
+      },
+    });
+    assert.equal((await engine.inspectPsbt('cHNidP8=')).feeSat, null);
+  });
+
   it('inspectPsbt refuses an empty PSBT', async () => {
     const { engine } = await ready();
     await rejects(engine.inspectPsbt(''), 'INVALID_PARAMS');
@@ -475,13 +506,14 @@ describe('drainTo (core WalletMaintenanceApi, C1)', () => {
     await rejects(engine.drainTo(DRAIN), 'WALLET_DISPOSED');
   });
 
-  it('begins with dryRun, signs and ends; resolves with the txid', async () => {
-    const { engine, runtime } = await ready();
+  it("is rgb-lib-wasm's one-step drainTo; resolves with the txid", async () => {
+    const { engine, runtime, names } = await ready();
     assert.equal(await engine.drainTo(DRAIN), TXID);
-    const begin = runtime.calls.find((c) => c.name === 'drainToBegin');
-    assert.deepEqual(begin.args.slice(1, 4), ['bcrt1qdest', 2n, true]);
-    const end = runtime.calls.find((c) => c.name === 'drainToEnd');
-    assert.equal(end.args[1], 'signed:psbt-drain');
+    const drain = runtime.calls.find((c) => c.name === 'drainTo');
+    assert.deepEqual(drain.args.slice(1, 3), ['bcrt1qdest', 2n]);
+    assert.ok(!names().includes('drainToBegin'));
+    assert.ok(!names().includes('drainToEnd'));
+    assert.ok(!names().includes('signPsbt'));
   });
 
   it('beginEnd.drainToBegin reserves the inputs and drainToEnd submits', async () => {
@@ -504,9 +536,14 @@ describe('drainTo (core WalletMaintenanceApi, C1)', () => {
     assert.ok(names().includes('drainToBegin'));
   });
 
-  it('a runtime without drainToBegin is UNSUPPORTED_CAPABILITY', async () => {
-    const { engine } = await ready(without('drainToBegin'));
+  it('a runtime without drainTo or drainToBegin is UNSUPPORTED_CAPABILITY', async () => {
+    const { engine } = await ready(without('drainTo'));
     await rejects(engine.drainTo(DRAIN), 'UNSUPPORTED_CAPABILITY');
+    const other = await ready(without('drainToBegin'));
+    await rejects(
+      other.engine.beginEnd.drainToBegin(DRAIN),
+      'UNSUPPORTED_CAPABILITY'
+    );
   });
 });
 
@@ -550,21 +587,20 @@ describe('deleteTransfers (core WalletMaintenanceApi)', () => {
 describe('link', () => {
   const LINK = { assetId: ASSET_ID, linkedToContract: 'rgb:other' };
 
-  it('link begins with dryRun, signs and ends', async () => {
-    const { engine, runtime } = await ready();
+  it("link is rgb-lib-wasm's one-step link", async () => {
+    const { engine, runtime, names } = await ready();
     const result = await engine.link(LINK);
     assert.deepEqual(result, { txid: TXID, batchTransferIdx: 6 });
-    const begin = runtime.calls.find((c) => c.name === 'linkBegin');
-    assert.deepEqual(begin.args.slice(1, 7), [
+    const link = runtime.calls.find((c) => c.name === 'link');
+    assert.deepEqual(link.args.slice(1, 6), [
       ASSET_ID,
       'rgb:other',
-      begin.args[3],
+      link.args[3],
       1,
       false,
-      true,
     ]);
-    const end = runtime.calls.find((c) => c.name === 'linkEnd');
-    assert.equal(end.args[1], 'signed:psbt-link');
+    assert.ok(!names().includes('linkBegin'));
+    assert.ok(!names().includes('linkEnd'));
   });
 
   it('linkBegin returns the PSBT, txid and batch', async () => {

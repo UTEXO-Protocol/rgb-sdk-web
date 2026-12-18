@@ -1,5 +1,5 @@
 /**
- * Operations only `RgbLibWeb` has: rgb-lib-wasm 1.0.0-beta.8 features that
+ * Operations only `RgbLibWeb` has: rgb-lib-wasm 1.0.0-beta.9 features that
  * React Native and WDK do not expose, so the platform-neutral facade
  * (`UTEXOWallet`, core's `SharedWalletApi`) has no method for them. They use
  * the same two parts as `operations.ts`: a pure `prepare` before admission,
@@ -26,6 +26,7 @@ import { unsupported } from './errors.js';
 import {
   issuanceAmounts,
   minConfirmations,
+  optionalTicker,
   signedPsbtOf,
   wireFeeRate,
   wireU64,
@@ -236,7 +237,12 @@ export const issueAssetCfa = {
  * units; its supply is minted against the bridge contract on an EVM chain.
  */
 export interface RgbLibWebIssueAssetBfaParams {
-  ticker: string;
+  /**
+   * Optional since rgb-lib-wasm 1.0.0-beta.9: omit it or pass null to issue
+   * without a ticker. A given one has 1 to 16 Unicode characters, any case,
+   * else INVALID_PARAMS (rgb-lib `InvalidTicker`).
+   */
+  ticker?: string | null;
   name: string;
   precision: number;
   /** How many mint rights to issue, 1 to 255. */
@@ -265,7 +271,7 @@ function optionalFlag(value: unknown, field: string): boolean {
 export const issueAssetBfa = {
   prepare(p: RgbLibWebIssueAssetBfaParams) {
     return {
-      ticker: nonEmpty(p.ticker, 'ticker'),
+      ticker: optionalTicker(p.ticker),
       name: nonEmpty(p.name, 'name'),
       precision: precision(p.precision),
       mintRights: integer(p.mintRights, 'mintRights', 1, 255),
@@ -416,31 +422,29 @@ export const drainTo = {
       feeRate: wireFeeRate(p.feeRate),
     };
   },
-  async begin(
-    s: WasmSession,
-    v: ReturnType<typeof this.prepare>,
-    dryRun: boolean,
-    operation: string
-  ): Promise<string> {
-    const fn = walletMethod(s, 'drainToBegin', operation);
-    return codec.str(
-      await fn(s.connected(), v.address, v.feeRate, dryRun, s.signal),
-      'PSBT'
-    );
-  },
-  /** Begin (a dry run: nothing reserved), sign with the wallet keys, end. */
+  /**
+   * rgb-lib-wasm's `drainTo`: begin, sign with the wallet keys, end in one
+   * call, which leaves nothing reserved when signing or the end fails.
+   */
   async execute(s: WasmSession, v: ReturnType<typeof this.prepare>) {
-    const psbt = await this.begin(s, v, true, 'drainTo');
-    const end = walletMethod(s, 'drainToEnd', 'drainTo');
-    return codec.str(await end(s.connected(), s.sign(psbt)), 'txid');
+    const drain = walletMethod(s, 'drainTo', 'drainTo');
+    return codec.str(
+      await drain(s.connected(), v.address, v.feeRate, s.signal),
+      'txid'
+    );
   },
 };
 
 /** `beginEnd.drainToBegin`: the unsigned PSBT, its inputs reserved. */
 export const drainToBegin = {
   prepare: drainTo.prepare,
-  execute: (s: WasmSession, v: ReturnType<typeof drainTo.prepare>) =>
-    drainTo.begin(s, v, false, 'drainToBegin'),
+  async execute(s: WasmSession, v: ReturnType<typeof drainTo.prepare>) {
+    const fn = walletMethod(s, 'drainToBegin', 'drainToBegin');
+    return codec.str(
+      await fn(s.connected(), v.address, v.feeRate, false, s.signal),
+      'PSBT'
+    );
+  },
 };
 
 /** `beginEnd.drainToEnd`: broadcasts a signed `drainToBegin` PSBT. */
@@ -515,11 +519,9 @@ export const link = {
   },
   async begin(
     s: WasmSession,
-    v: ReturnType<typeof this.prepare>,
-    dryRun: boolean,
-    operation: string
+    v: ReturnType<typeof this.prepare>
   ): Promise<{ psbt: string; batchTransferIdx: number }> {
-    const fn = walletMethod(s, 'linkBegin', operation);
+    const fn = walletMethod(s, 'linkBegin', 'linkBegin');
     const begun = codec.record(
       await fn(
         s.connected(),
@@ -528,7 +530,7 @@ export const link = {
         v.feeRate,
         v.minConfirmations,
         v.skipContractChecks,
-        dryRun,
+        false,
         s.signal
       ),
       'link begin result'
@@ -542,11 +544,21 @@ export const link = {
       ),
     };
   },
+  /** rgb-lib-wasm's `link`: begin, sign, end in one call, as `drainTo`. */
   async execute(s: WasmSession, v: ReturnType<typeof this.prepare>) {
-    const { psbt } = await this.begin(s, v, true, 'link');
-    const end = walletMethod(s, 'linkEnd', 'link');
+    const fn = walletMethod(s, 'link', 'link');
     return codec.publicOperation(
-      codec.decodeOperation(await end(s.connected(), s.sign(psbt)))
+      codec.decodeOperation(
+        await fn(
+          s.connected(),
+          v.assetId,
+          v.linkedToContract,
+          v.feeRate,
+          v.minConfirmations,
+          v.skipContractChecks,
+          s.signal
+        )
+      )
     );
   },
 };
@@ -557,7 +569,7 @@ export const linkBegin = {
     s: WasmSession,
     v: ReturnType<typeof link.prepare>
   ): Promise<RgbLibWebLinkBeginResult> {
-    const begun = await link.begin(s, v, false, 'linkBegin');
+    const begun = await link.begin(s, v);
     return { ...begun, txid: summarizePsbt(begun.psbt).txid };
   },
 };

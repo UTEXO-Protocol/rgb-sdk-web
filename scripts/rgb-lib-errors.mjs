@@ -47,6 +47,9 @@ function codeOf(source, variant) {
   if (variant === 'SendCancelled') return 'SEND_CANCELLED';
   // Kept from the earlier prefix rule; rgb-sdk-rn reports NATIVE_ERROR here.
   if (variant === 'Offline') return 'WALLET_OFFLINE';
+  // A recipient ID given twice (send, and inflate since rgb-lib 0.3.0-beta.9),
+  // as rgb-sdk-rn (UniFFI names it RecipientIdDuplicated).
+  if (variant === 'RecipientIDDuplicated') return 'INVALID_PARAMS';
   if (variant.startsWith('Invalid')) return 'INVALID_PARAMS';
   if (variant.startsWith('Insufficient')) return 'INSUFFICIENT_FUNDS';
   return 'NATIVE_ERROR';

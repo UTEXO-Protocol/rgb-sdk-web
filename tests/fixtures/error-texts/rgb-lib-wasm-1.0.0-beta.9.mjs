@@ -1120,7 +1120,7 @@ export const texts = [
     at: 'src/error.rs:840',
     text: "Recipient ID duplicated",
     sample: "Recipient ID duplicated",
-    code: 'NATIVE_ERROR',
+    code: 'INVALID_PARAMS',
   },
   {
     source: 'error',

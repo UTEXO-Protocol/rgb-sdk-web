@@ -79,6 +79,8 @@ finish or fail their pending transfers.
   `WaitingCounterparty` (waiting for the recipients' ACK after an end whose
   answer was lost; it rejected before), without posting the consignment
   again.
+- **A repeated recipient ID is `INVALID_PARAMS`** (rgb-lib
+  `RecipientIDDuplicated`, was `NATIVE_ERROR`), as on React Native.
 - **`createUtxosEnd`, `sendBtcEnd` and `drainToEnd` after
   `abortPendingVanillaTx`** reject with `NATIVE_ERROR` (rgb-lib
   `UnknownTransfer`) and broadcast nothing; beta.21 broadcast such a PSBT.

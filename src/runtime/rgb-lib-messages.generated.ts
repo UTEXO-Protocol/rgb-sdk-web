@@ -245,6 +245,7 @@ export const RGB_LIB_MESSAGES: ReadonlyArray<
   ["InvalidVanillaKeychain", 'INVALID_PARAMS', /^Invalid vanilla keychain$/],
   ["InvalidWitnessVersion", 'INVALID_PARAMS', /^Invalid witness version: [\s\S]*$/],
   ["Offline", 'WALLET_OFFLINE', /^Wallet is offline\. Hint: call go_online$/],
+  ["RecipientIDDuplicated", 'INVALID_PARAMS', /^Recipient ID duplicated$/],
   ["SendCancelled", 'SEND_CANCELLED', /^Send cancelled$/],
   ["WatchOnly", 'UNSUPPORTED_CAPABILITY', /^Operation not allowed on watch only wallet$/],
   ["Binding: Invalid {what}", 'INVALID_PARAMS', /^Invalid [\s\S]*: [\s\S]*$/],

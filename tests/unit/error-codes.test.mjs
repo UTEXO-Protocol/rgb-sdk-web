@@ -84,24 +84,27 @@ describe('rgb-lib-wasm beta.9 error texts', () => {
     for (const t of texts.filter((x) => x.source === 'error')) {
       if (exceptions.has(t.text)) continue;
       const v = t.variant;
+      const named = {
+        AssetNotFound: 'ASSET_NOT_FOUND',
+        Aborted: 'ABORTED',
+        WatchOnly: 'UNSUPPORTED_CAPABILITY',
+        SendCancelled: 'SEND_CANCELLED',
+        Offline: 'WALLET_OFFLINE',
+        RecipientIDDuplicated: 'INVALID_PARAMS',
+      };
       const code =
-        v === 'AssetNotFound'
-          ? 'ASSET_NOT_FOUND'
-          : v === 'Aborted'
-            ? 'ABORTED'
-            : v === 'WatchOnly'
-              ? 'UNSUPPORTED_CAPABILITY'
-              : v === 'SendCancelled'
-                ? 'SEND_CANCELLED'
-                : v === 'Offline'
-                  ? 'WALLET_OFFLINE'
-                  : v.startsWith('Invalid')
-                    ? 'INVALID_PARAMS'
-                    : v.startsWith('Insufficient')
-                      ? 'INSUFFICIENT_FUNDS'
-                      : 'NATIVE_ERROR';
+        named[v] ??
+        (v.startsWith('Invalid')
+          ? 'INVALID_PARAMS'
+          : v.startsWith('Insufficient')
+            ? 'INSUFFICIENT_FUNDS'
+            : 'NATIVE_ERROR');
       assert.equal(t.code, code, v);
     }
+  });
+
+  it('gives a repeated recipient ID INVALID_PARAMS, as rgb-sdk-rn', async () => {
+    assert.equal(await codeFor('Recipient ID duplicated'), 'INVALID_PARAMS');
   });
 
   it('gives the one shared "Invalid expiration" text INVALID_PARAMS', () => {

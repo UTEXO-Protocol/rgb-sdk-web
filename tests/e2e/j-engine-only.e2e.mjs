@@ -123,9 +123,16 @@ test('J: reuseColoredAddresses puts the createUtxos outputs on one address', asy
       const txs = await wcall(page, 'listTransactions');
       const created = txs.find((t) => t.transactionType === 'CreateUtxos');
       expect(created, JSON.stringify(txs)).toBeTruthy();
-      // The colored outputs are the ones that are not the vanilla change.
-      const vanilla = await wcall(page, 'getAddress');
-      return (await outputAddresses(created.txid)).filter((o) => o !== vanilla);
+      // The colored outputs are the colorable unspents of that transaction
+      // (the change goes to a vanilla address, a new one unless
+      // reuseAddresses is set, so getAddress() cannot tell it apart).
+      const vouts = (await wcall(page, 'listUnspents'))
+        .filter(
+          (u) => u.utxo.colorable && u.utxo.outpoint.txid === created.txid
+        )
+        .map((u) => u.utxo.outpoint.vout);
+      const addresses = await outputAddresses(created.txid);
+      return vouts.map((vout) => addresses[vout]);
     };
     await bootWallet(reusing, { reuseColoredAddresses: true });
     const reused = await coloredOutputs(reusing);

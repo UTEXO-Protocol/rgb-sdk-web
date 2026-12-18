@@ -1,7 +1,6 @@
 // rgb-lib-wasm rejects with an Error whose message is the display text.
-// RgbLibWeb finds the rgb-lib variant from the beta.8 texts and gives the
-// rgb-sdk-rn code
-// (Invalid* → INVALID_PARAMS, Insufficient* → INSUFFICIENT_FUNDS, …), and
+// RgbLibWeb finds the rgb-lib variant from the beta.9 texts and gives its
+// code (Invalid* → INVALID_PARAMS, Insufficient* → INSUFFICIENT_FUNDS, …), and
 // ABORTED for a call whose AbortSignal fired.
 // fixtures/error-texts/ is generated from the pinned Rust source with
 // `npm run errors:generate`; it lists every public Error and binding text.
@@ -10,11 +9,11 @@ import assert from 'node:assert/strict';
 import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
-import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/errors.mjs';
+import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.9/errors.mjs';
 import {
   meta,
   texts,
-} from '../fixtures/error-texts/rgb-lib-wasm-1.0.0-beta.8.mjs';
+} from '../fixtures/error-texts/rgb-lib-wasm-1.0.0-beta.9.mjs';
 
 async function codeFor(message) {
   const runtime = createFakeRuntime({
@@ -66,10 +65,10 @@ const CASES = [
   ['Internal error: Invalid backup path', 'NATIVE_ERROR'],
 ];
 
-describe('rgb-lib-wasm beta.8 error texts', () => {
+describe('rgb-lib-wasm beta.9 error texts', () => {
   it('lists the pinned source', () => {
-    assert.equal(meta.version, '1.0.0-beta.8');
-    assert.equal(meta.rustCommit, 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693');
+    assert.equal(meta.version, '1.0.0-beta.9');
+    assert.equal(meta.rustCommit, '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17');
     assert.equal(texts.filter((t) => t.source === 'error').length, 167);
   });
 
@@ -79,29 +78,32 @@ describe('rgb-lib-wasm beta.8 error texts', () => {
     });
   }
 
-  it('maps the variants by the rgb-sdk-rn rules', () => {
+  it('maps the variants by the variant rules', () => {
     const exceptions = new Set(Object.keys(meta.ambiguous));
     for (const t of texts.filter((x) => x.source === 'error')) {
       if (exceptions.has(t.text)) continue;
       const v = t.variant;
+      const named = {
+        AssetNotFound: 'ASSET_NOT_FOUND',
+        Aborted: 'ABORTED',
+        WatchOnly: 'UNSUPPORTED_CAPABILITY',
+        SendCancelled: 'SEND_CANCELLED',
+        Offline: 'WALLET_OFFLINE',
+        RecipientIDDuplicated: 'INVALID_PARAMS',
+      };
       const code =
-        v === 'AssetNotFound'
-          ? 'ASSET_NOT_FOUND'
-          : v === 'Aborted'
-            ? 'ABORTED'
-            : v === 'WatchOnly'
-              ? 'UNSUPPORTED_CAPABILITY'
-              : v === 'SendCancelled'
-                ? 'SEND_CANCELLED'
-                : v === 'Offline'
-                  ? 'WALLET_OFFLINE'
-                  : v.startsWith('Invalid')
-                    ? 'INVALID_PARAMS'
-                    : v.startsWith('Insufficient')
-                      ? 'INSUFFICIENT_FUNDS'
-                      : 'NATIVE_ERROR';
+        named[v] ??
+        (v.startsWith('Invalid')
+          ? 'INVALID_PARAMS'
+          : v.startsWith('Insufficient')
+            ? 'INSUFFICIENT_FUNDS'
+            : 'NATIVE_ERROR');
       assert.equal(t.code, code, v);
     }
+  });
+
+  it('gives a repeated recipient ID INVALID_PARAMS', async () => {
+    assert.equal(await codeFor('Recipient ID duplicated'), 'INVALID_PARAMS');
   });
 
   it('gives the one shared "Invalid expiration" text INVALID_PARAMS', () => {

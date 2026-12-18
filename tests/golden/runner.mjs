@@ -17,7 +17,7 @@ import { copy } from '../fixtures/lib.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = path.resolve(
   here,
-  '../fixtures/rgb-lib-wasm-1.0.0-beta.8'
+  '../fixtures/rgb-lib-wasm-1.0.0-beta.9'
 );
 
 const ONLINE = {
@@ -41,8 +41,6 @@ export async function loadFixtures(dir = FIXTURES) {
   return mods;
 }
 
-const first = (mods, method) => mods[method]?.samples?.[0]?.value;
-
 /**
  * Per WasmWallet method: the public call, and the other runtime results it
  * needs (taken from the first captured sample of those methods).
@@ -51,7 +49,7 @@ function plan(mods) {
   const blankInvoice = mods.invoiceData.samples.find(
     (s) => s.value.assetId == null && s.value.assignment === 'Any'
   )?.value;
-  return {
+  const calls = {
     getAddress: { call: (e) => e.getAddress() },
     getBtcBalance: { call: (e) => e.getBtcBalance() },
     listUnspents: { call: (e) => e.listUnspents() },
@@ -150,22 +148,19 @@ function plan(mods) {
           runtime,
         }),
     },
-    createUtxosEnd: {
-      with: { createUtxosBegin: first(mods, 'createUtxosBegin') },
+    // The one-step operations are rgb-lib-wasm's own one-step calls (beta.9).
+    createUtxos: {
       call: (e) => e.createUtxos({ num: 1, feeRate: 1 }),
     },
-    sendBtcEnd: {
-      with: { sendBtcBegin: first(mods, 'sendBtcBegin') },
+    sendBtc: {
       call: (e) =>
         e.sendBtc({ address: 'bcrt1qgolden', amount: 1000, feeRate: 1 }),
     },
-    inflateEnd: {
-      with: { inflateBegin: first(mods, 'inflateBegin') },
+    inflate: {
       call: (e) =>
         e.inflate({ assetId: ASSET, inflationAmounts: [1], feeRate: 1 }),
     },
-    sendEnd: {
-      with: { sendBegin: first(mods, 'sendBegin') },
+    send: {
       invoiceValue: blankInvoice,
       call: (e) =>
         e.onchainSend({
@@ -176,20 +171,16 @@ function plan(mods) {
         }),
     },
   };
+  return calls;
 }
 
 /**
- * Methods without a case of their own: their results only feed another
- * method's case, or are raw consignment bytes (`getConsignment`, read only
- * to feed `inspectConsignment`).
+ * Methods without a case of their own: raw consignment bytes
+ * (`getConsignment`, read only to feed `inspectConsignment`), and the
+ * `beginEnd` send begin, captured for its PSBT
+ * (`tests/unit/begin-end.test.mjs` covers the begins).
  */
-export const INPUT_ONLY = new Set([
-  'getConsignment',
-  'createUtxosBegin',
-  'sendBtcBegin',
-  'inflateBegin',
-  'sendBegin',
-]);
+export const INPUT_ONLY = new Set(['getConsignment', 'sendBegin']);
 
 /** The list of cases: captured, handmade and negative samples. */
 export function collectCases(mods) {

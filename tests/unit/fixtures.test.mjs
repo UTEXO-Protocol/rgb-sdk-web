@@ -10,8 +10,8 @@ import { createRequire } from 'node:module';
 import { describeTypes, toSource } from '../fixtures/source.mjs';
 import { loadFixtures } from '../golden/runner.mjs';
 
-/** The rgb-lib-wasm commit the handmade shapes follow (tag v1.0.0-beta.8). */
-const RUST_COMMIT = 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693';
+/** The rgb-lib-wasm commit the handmade shapes follow (tag v1.0.0-beta.9). */
+const RUST_COMMIT = '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17';
 
 const require = createRequire(import.meta.url);
 const pkgDir = path.dirname(
@@ -88,10 +88,11 @@ describe('rgb-lib-wasm fixtures', () => {
       'witnessReceive',
       'invoiceData',
       'refresh',
-      'sendEnd',
-      'inflateEnd',
-      'createUtxosEnd',
-      'sendBtcEnd',
+      'send',
+      'inflate',
+      'createUtxos',
+      'sendBtc',
+      'sendBegin',
       'failTransfers',
     ]) {
       assert.ok(mods[method]?.samples.length > 0, `no captured ${method}`);

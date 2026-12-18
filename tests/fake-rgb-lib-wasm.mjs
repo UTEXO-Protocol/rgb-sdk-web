@@ -1,4 +1,4 @@
-// A fake @utexo/rgb-lib-wasm (1.0.0-beta.8) module for RgbLibWeb tests. No
+// A fake @utexo/rgb-lib-wasm (1.0.0-beta.9) module for RgbLibWeb tests. No
 // WASM, no network.
 // Values come back the way serde-wasm-bindgen builds them: u64 as BigInt,
 // enums externally tagged, the refresh result as a Map. Errors are JS
@@ -22,7 +22,7 @@ const fakeMedia = (i) => ({
 });
 
 /**
- * An error as the beta.8 binding throws it: `message` is rgb-lib's text,
+ * An error as the beta.9 binding throws it: `message` is rgb-lib's text,
  * `name` and `code` the variant, the other properties its fields (camelCase).
  */
 export function rgbLibError(code, message, fields = {}) {
@@ -31,6 +31,19 @@ export function rgbLibError(code, message, fields = {}) {
   error.code = code;
   Object.assign(error, fields);
   return error;
+}
+
+/**
+ * beta.9: a dry-run begin saves nothing, so its PSBT is `dry:…` here and an
+ * end of it (signed or not) rejects with `UnknownTransfer`.
+ */
+const begun = (psbt, dryRun) => (dryRun ? `dry:${psbt}` : psbt);
+function ended(signedPsbt, result) {
+  if (String(signedPsbt).includes('dry:'))
+    throw rgbLibError('UnknownTransfer', `Unknown transfer: ${TXID}`, {
+      txid: TXID,
+    });
+  return result;
 }
 
 function keyHex(key) {
@@ -105,8 +118,42 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       ],
       uda: null,
       cfa: null,
-      ifa: null,
-      bfa: [],
+      // beta.9: an IFA and a BFA without a ticker (null).
+      ifa: [
+        {
+          assetId: 'rgb:fake-ifa',
+          ticker: null,
+          name: 'Fake IFA',
+          details: null,
+          precision: 0,
+          initialSupply: 10n,
+          maxSupply: 20n,
+          knownCirculatingSupply: 10n,
+          timestamp: 1700000000n,
+          addedAt: 1700000001n,
+          balance: balance(10n),
+          media: null,
+          rejectList: null,
+        },
+      ],
+      bfa: [
+        {
+          assetId: 'rgb:fake-bfa',
+          ticker: null,
+          name: 'Fake BFA',
+          details: null,
+          precision: 0,
+          knownCirculatingSupply: 0n,
+          timestamp: 1700000000n,
+          addedAt: 1700000001n,
+          balance: balance(0n),
+          media: null,
+          bridgeLocation: {
+            Evm: { chainId: 1n, address: `0x${'e'.repeat(40)}` },
+          },
+          rejectList: null,
+        },
+      ],
     }),
     listUnspents: async () => [
       {
@@ -262,30 +309,43 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       publicKey: 'pk',
       address: 'bcrt1qwitness',
     }),
-    createUtxosBegin: async () => 'psbt-utxos',
-    createUtxosEnd: async () => 3,
-    sendBtcBegin: async () => 'psbt-btc',
-    sendBtcEnd: async () => TXID,
+    // One-step operations: begin, sign, end in one call (beta.9 restores the
+    // wallet on a failure, so nothing stays reserved).
+    createUtxos: async () => 3,
+    sendBtc: async () => TXID,
+    send: async () => ({ txid: TXID, batchTransferIdx: 9, entropy: 7n }),
+    inflate: async () => ({ txid: TXID, batchTransferIdx: 2, entropy: 1n }),
+    burn: async () => ({ txid: TXID, batchTransferIdx: 4, entropy: 5n }),
+    drainTo: async () => TXID,
+    link: async () => ({ txid: TXID, batchTransferIdx: 6, entropy: 1n }),
+    createUtxosBegin: async (...a) => begun('psbt-utxos', a[7]),
+    createUtxosEnd: async (_online, psbt) => ended(psbt, 3),
+    sendBtcBegin: async (...a) => begun('psbt-btc', a[5]),
+    sendBtcEnd: async (_online, psbt) => ended(psbt, TXID),
     listPendingVanillaTxs: () => [{ txid: TXID, type: 'SendBtc' }],
     abortPendingVanillaTx: async () => undefined,
-    sendBegin: async () => ({
-      psbt: 'psbt-send',
-      batchTransferIdx: 9,
+    // A dry run records no batch transfer: `batchTransferIdx` null.
+    sendBegin: async (...a) => ({
+      psbt: begun('psbt-send', a[8]),
+      batchTransferIdx: a[8] ? null : 9,
       details: {},
     }),
-    sendEnd: async () => ({ txid: TXID, batchTransferIdx: 9, entropy: 7n }),
-    inflateBegin: async () => ({
-      psbt: 'psbt-inflate',
-      batchTransferIdx: 2,
+    sendEnd: async (_online, psbt) =>
+      ended(psbt, { txid: TXID, batchTransferIdx: 9, entropy: 7n }),
+    inflateBegin: async (...a) => ({
+      psbt: begun('psbt-inflate', a[5]),
+      batchTransferIdx: a[5] ? null : 2,
       details: { fascia: [], minConfirmations: 1, entropy: 1n },
     }),
-    inflateEnd: async () => ({ txid: TXID, batchTransferIdx: 2, entropy: 1n }),
-    burnBegin: async () => ({
-      psbt: 'psbt-burn',
-      batchTransferIdx: 4,
+    inflateEnd: async (_online, psbt) =>
+      ended(psbt, { txid: TXID, batchTransferIdx: 2, entropy: 1n }),
+    burnBegin: async (...a) => ({
+      psbt: begun('psbt-burn', a[6]),
+      batchTransferIdx: a[6] ? null : 4,
       details: { fascia: {}, minConfirmations: 1, entropy: 5n },
     }),
-    burnEnd: async () => ({ txid: TXID, batchTransferIdx: 4, entropy: 5n }),
+    burnEnd: async (_online, psbt) =>
+      ended(psbt, { txid: TXID, batchTransferIdx: 4, entropy: 5n }),
     signPsbt: (psbt) => `signed:${psbt}`,
     exportContract: () => ({
       contract: new Uint8Array([1, 2, 3]),
@@ -313,15 +373,16 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
       sizeVbytes: 110n,
     }),
     getDescriptors: () => ({ colored: 'tr(colored)', vanilla: 'tr(vanilla)' }),
-    drainToBegin: async () => 'psbt-drain',
-    drainToEnd: async () => TXID,
+    drainToBegin: async (...a) => begun('psbt-drain', a[3]),
+    drainToEnd: async (_online, psbt) => ended(psbt, TXID),
     deleteTransfers: () => true,
-    linkBegin: async () => ({
-      psbt: 'psbt-link',
-      batchTransferIdx: 6,
+    linkBegin: async (...a) => ({
+      psbt: begun('psbt-link', a[6]),
+      batchTransferIdx: a[6] ? null : 6,
       details: {},
     }),
-    linkEnd: async () => ({ txid: TXID, batchTransferIdx: 6, entropy: 1n }),
+    linkEnd: async (_online, psbt) =>
+      ended(psbt, { txid: TXID, batchTransferIdx: 6, entropy: 1n }),
     refresh: async () =>
       new Map([
         [1, { updatedStatus: 'Settled', failure: null }],

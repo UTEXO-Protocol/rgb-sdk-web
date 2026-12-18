@@ -1,5 +1,5 @@
 /**
- * The part of `@utexo/rgb-lib-wasm` (1.0.0-beta.8) this engine calls,
+ * The part of `@utexo/rgb-lib-wasm` (1.0.0-beta.9) this engine calls,
  * described by shape. `init()` loads the real module (`load.ts`); tests and
  * custom builds can pass their own as the `runtime` constructor argument.
  *
@@ -153,8 +153,9 @@ export interface RgbLibWasmWallet {
     precision: number,
     amounts: unknown
   ): unknown;
+  /** `ticker` null: an IFA without a ticker (beta.9). */
   issueAssetIfa(
-    ticker: string,
+    ticker: string | null,
     name: string,
     precision: number,
     amounts: unknown,
@@ -191,6 +192,66 @@ export interface RgbLibWasmWallet {
     encryption?: string | null,
     quota?: number | null,
     address?: string | null
+  ): Promise<unknown>;
+  // The one-step operations: begin (a real one, which reserves), sign with
+  // the wallet keys, end, as one call. On any failure the runtime restores
+  // the wallet as it was before the call (BDK keeps a broadcast TX), so a
+  // failed sign or end leaves nothing reserved. The signal can stop the
+  // begin; once the PSBT is signed the end runs to its result.
+  //
+  // The begins below take `dryRun`. Since beta.9 a dry-run begin saves and
+  // reserves nothing, and its end rejects with `UnknownTransfer`: only an
+  // estimate may pass true.
+
+  /** The number of UTXOs created. */
+  createUtxos(
+    online: unknown,
+    upTo: boolean,
+    exact: boolean,
+    num: number | null | undefined,
+    size: number | null | undefined,
+    feeRate: bigint,
+    skipSync: boolean,
+    signal?: Signal
+  ): Promise<number>;
+  /** The txid. */
+  sendBtc(
+    online: unknown,
+    address: string,
+    amount: bigint,
+    feeRate: bigint,
+    skipSync: boolean,
+    signal?: Signal
+  ): Promise<string>;
+  /** An `OperationResult`. */
+  send(
+    online: unknown,
+    recipientMap: unknown,
+    donation: boolean,
+    feeRate: bigint,
+    minConfirmations: number,
+    expirationTimestamp: unknown,
+    senderTransportEndpoint: string | null | undefined,
+    signal?: Signal
+  ): Promise<unknown>;
+  /** An `OperationResult`. */
+  inflate(
+    online: unknown,
+    assetId: string,
+    inflationAmounts: unknown,
+    feeRate: bigint,
+    minConfirmations: number,
+    signal?: Signal
+  ): Promise<unknown>;
+  /** An `OperationResult`. */
+  burn(
+    online: unknown,
+    assetId: string,
+    amount: bigint,
+    burnReason: string | null,
+    feeRate: bigint,
+    minConfirmations: number,
+    signal?: Signal
   ): Promise<unknown>;
   createUtxosBegin(
     online: unknown,
@@ -301,9 +362,9 @@ export interface RgbLibWasmWallet {
     amounts: bigint[],
     media: Uint8Array | null
   ): unknown;
-  /** An `AssetBFA`. */
+  /** An `AssetBFA`; `ticker` null: a BFA without a ticker (beta.9). */
   issueAssetBfa?(
-    ticker: string,
+    ticker: string | null,
     name: string,
     precision: number,
     mintRights: number,
@@ -331,6 +392,13 @@ export interface RgbLibWasmWallet {
   ): Promise<string>;
   /** The txid. */
   drainToEnd?(online: unknown, signedPsbt: string): Promise<string>;
+  /** One-step drain (see `createUtxos`): the txid. */
+  drainTo?(
+    online: unknown,
+    address: string,
+    feeRate: bigint,
+    signal?: Signal
+  ): Promise<string>;
   /** Whether any transfer was deleted. */
   deleteTransfers?(
     batchTransferIdx: number | null,
@@ -349,6 +417,16 @@ export interface RgbLibWasmWallet {
   ): Promise<unknown>;
   /** An `OperationResult`. */
   linkEnd?(online: unknown, signedPsbt: string): Promise<unknown>;
+  /** One-step link (see `createUtxos`): an `OperationResult`. */
+  link?(
+    online: unknown,
+    assetId: string,
+    linkedToContract: string,
+    feeRate: bigint,
+    minConfirmations: number,
+    skipContractChecks: boolean,
+    signal?: Signal
+  ): Promise<unknown>;
   /**
    * `{ colored, vanilla }` output descriptors; a signing wallet's hold its
    * account private keys.

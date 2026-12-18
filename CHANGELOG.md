@@ -86,6 +86,12 @@ finish or fail their pending transfers.
   `UnknownTransfer`) and broadcast nothing; beta.21 broadcast such a PSBT.
   The same holds for a PSBT that another wallet instance began.
 
+### Added
+
+- `signet` has a default indexer, mempool.space's public Esplora
+  `https://mempool.space/signet/api`, so `network: 'signet'` alone is enough
+  (was none). It answers no CORS preflight, which rgb-lib-wasm does not need.
+
 ### Fixed by rgb-lib-wasm 1.0.0-beta.9
 
 - A released transaction is decrypted with the sender key bound to the

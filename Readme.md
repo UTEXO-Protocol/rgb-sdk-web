@@ -414,7 +414,7 @@ if (result.valid) {
 ```
 
 - `indexerUrl` defaults to the network's Esplora server. Supply an Esplora
-  URL on `regtest`, `signet_custom` and `signet`.
+  URL on `regtest` and `signet_custom`.
 - `txid` takes a witness that may not be broadcast yet from the consignment
   (its status is `tentative`, `fromConsignment: true`).
 - `minConfirmations` (0 to 255) adds an `unsafeHistory` warning for
@@ -562,7 +562,7 @@ Network defaults:
 | --------------------- | ----------------------------------------------------------------------------- |
 | `mainnet`, `utexo`    | Yes: UTEXO Esplora and proxy                                                  |
 | `testnet`, `testnet4` | Yes: UTEXO Esplora and proxy                                                  |
-| `signet`              | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
+| `signet`              | Yes: mempool.space's public Esplora and the UTEXO sandbox proxy               |
 | `regtest`             | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
 | `signet_custom`       | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
 

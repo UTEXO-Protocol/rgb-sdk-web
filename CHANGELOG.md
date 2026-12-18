@@ -80,7 +80,7 @@ finish or fail their pending transfers.
   answer was lost; it rejected before), without posting the consignment
   again.
 - **A repeated recipient ID is `INVALID_PARAMS`** (rgb-lib
-  `RecipientIDDuplicated`, was `NATIVE_ERROR`), as on React Native.
+  `RecipientIDDuplicated`, was `NATIVE_ERROR`).
 - **`createUtxosEnd`, `sendBtcEnd` and `drainToEnd` after
   `abortPendingVanillaTx`** reject with `NATIVE_ERROR` (rgb-lib
   `UnknownTransfer`) and broadcast nothing; beta.21 broadcast such a PSBT.

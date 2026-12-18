@@ -176,8 +176,8 @@ export function asCause(value: unknown): Error | undefined {
 }
 
 /**
- * The code of a beta.9 error message: the rgb-sdk-rn variant rules, applied
- * by scripts/rgb-lib-errors.mjs. A text the table does not know, such as a
+ * The code of a beta.9 error message, by the variant rules of
+ * scripts/rgb-lib-errors.mjs. A text the table does not know, such as a
  * changed text in another runtime version, is NATIVE_ERROR.
  */
 export function rgbLibWasmErrorCode(message: string): RgbLibWebErrorCode {

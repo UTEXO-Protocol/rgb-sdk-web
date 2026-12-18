@@ -295,7 +295,7 @@ export const createUtxos = operation({
       await s.wallet.createUtxos(
         s.connected(),
         v.upTo,
-        // Not exact: up to `num` UTXOs as funds allow, as on React Native.
+        // Not exact: up to `num` UTXOs as funds allow.
         false,
         v.num,
         v.size,
@@ -316,7 +316,7 @@ function beginCreateUtxos(
   return s.wallet.createUtxosBegin(
     s.connected(),
     v.upTo,
-    // Not exact: up to `num` UTXOs as funds allow, as on React Native.
+    // Not exact: up to `num` UTXOs as funds allow.
     false,
     v.num,
     v.size,
@@ -564,8 +564,8 @@ export const burn = operation({
 // ── receive and send ────────────────────────────────────────────────────────
 
 /**
- * Receive options of rgb-lib-wasm beta.9 that React Native and WDK do not
- * have, so only `RgbLibWeb` takes them (not core's `ReceiveParams`).
+ * Receive options of rgb-lib-wasm beta.9 that core's `ReceiveParams` does
+ * not have, so only `RgbLibWeb` takes them.
  */
 export interface RgbLibWebReceiveOptions {
   /**
@@ -779,8 +779,8 @@ const SEND_EXPIRY_MARGIN_SECONDS = 600n;
 const SEND_MIN_LEAD_SECONDS = 300n;
 
 /**
- * Send options of rgb-lib-wasm beta.9 that React Native and WDK do not have,
- * so only `RgbLibWeb` takes them (not core's `OnchainSendRequestModel`).
+ * Send options of rgb-lib-wasm beta.9 that core's `OnchainSendRequestModel`
+ * does not have, so only `RgbLibWeb` takes them.
  */
 export interface RgbLibWebSendOptions {
   /**

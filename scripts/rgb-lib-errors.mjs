@@ -28,27 +28,27 @@ const AMBIGUOUS = {
     variant: 'InvalidExpiration',
     code: 'INVALID_PARAMS',
     reason:
-      'ExpirationInvalid (NATIVE_ERROR by the rgb-sdk-rn rule) and InvalidExpiration print the same text; both reject the expiration the caller passed, and the earlier prefix rule gave INVALID_PARAMS',
+      'ExpirationInvalid (NATIVE_ERROR by the variant rule) and InvalidExpiration print the same text; both reject the expiration the caller passed, and the earlier prefix rule gave INVALID_PARAMS',
   },
 };
 
 /**
- * The rgb-sdk-rn rule (@utexo/rgb-sdk-rn src/wallet/rgb-lib/errors.ts), plus
- * Offline and Aborted.
+ * The variant rule: a few variants by name, then Invalid* → INVALID_PARAMS,
+ * Insufficient* → INSUFFICIENT_FUNDS, the rest NATIVE_ERROR.
  */
 function codeOf(source, variant) {
   if (source === 'binding') return 'INVALID_PARAMS';
-  // Only this engine can cancel a call (an AbortSignal); React Native cannot.
+  // A call cancelled through its AbortSignal.
   if (variant === 'Aborted') return 'ABORTED';
   if (variant === 'AssetNotFound') return 'ASSET_NOT_FOUND';
   if (variant === 'WatchOnly') return 'UNSUPPORTED_CAPABILITY';
   // The send was revoked on the sender proxy and can never complete: the app
   // must begin a new one, so it needs its own code (rgb-lib-wasm #279, #294).
   if (variant === 'SendCancelled') return 'SEND_CANCELLED';
-  // Kept from the earlier prefix rule; rgb-sdk-rn reports NATIVE_ERROR here.
+  // Kept from the earlier prefix rule.
   if (variant === 'Offline') return 'WALLET_OFFLINE';
-  // A recipient ID given twice (send, and inflate since rgb-lib 0.3.0-beta.9),
-  // as rgb-sdk-rn (UniFFI names it RecipientIdDuplicated).
+  // A recipient ID given twice (send, and inflate since rgb-lib 0.3.0-beta.9):
+  // the caller's input.
   if (variant === 'RecipientIDDuplicated') return 'INVALID_PARAMS';
   if (variant.startsWith('Invalid')) return 'INVALID_PARAMS';
   if (variant.startsWith('Insufficient')) return 'INSUFFICIENT_FUNDS';

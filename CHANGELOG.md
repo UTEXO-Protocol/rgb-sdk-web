@@ -2,6 +2,8 @@
 
 ## 1.0.0-beta.21 (unreleased)
 
+Needs `@utexo/rgb-sdk-core` 1.0.0-beta.13 (engine contract v2).
+
 ### Breaking
 
 - **Address reuse is part of the wallet** (core `AddressReuseOptions`): a

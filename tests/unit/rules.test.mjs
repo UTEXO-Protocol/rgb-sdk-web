@@ -38,7 +38,8 @@ const clock = (t) => t.mock.timers.enable({ apis: ['Date'], now: NOW * 1000 });
 const argsOf = (runtime, name) =>
   runtime.calls.find((c) => c.name === name)?.args;
 /** The arguments of the one-step `send` (onchainSend) or of `sendBegin`. */
-const sendArgs = (runtime) => argsOf(runtime, 'send') ?? sendArgs(runtime);
+const sendArgs = (runtime) =>
+  argsOf(runtime, 'send') ?? argsOf(runtime, 'sendBegin');
 const SENDS = (n) => n === 'send' || n === 'sendBegin';
 
 /** Rejects with `code` (and `message`, when given) and calls nothing. */

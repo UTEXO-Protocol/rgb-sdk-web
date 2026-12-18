@@ -510,6 +510,8 @@ describe('drainTo (core WalletMaintenanceApi, C1)', () => {
     const { engine, runtime, names } = await ready();
     assert.equal(await engine.drainTo(DRAIN), TXID);
     const drain = runtime.calls.find((c) => c.name === 'drainTo');
+    // online, address, feeRate, signal
+    assert.equal(drain.args.length, 4);
     assert.deepEqual(drain.args.slice(1, 3), ['bcrt1qdest', 2n]);
     assert.ok(!names().includes('drainToBegin'));
     assert.ok(!names().includes('drainToEnd'));
@@ -592,6 +594,9 @@ describe('link', () => {
     const result = await engine.link(LINK);
     assert.deepEqual(result, { txid: TXID, batchTransferIdx: 6 });
     const link = runtime.calls.find((c) => c.name === 'link');
+    // online, assetId, linkedToContract, feeRate, minConfirmations,
+    // skipContractChecks, signal
+    assert.equal(link.args.length, 7);
     assert.deepEqual(link.args.slice(1, 6), [
       ASSET_ID,
       'rgb:other',

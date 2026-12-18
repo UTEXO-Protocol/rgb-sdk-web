@@ -597,6 +597,7 @@ describe('RgbLibWeb operations', () => {
     assert.equal(await engine.createUtxos({ num: 2, feeRate: 3 }), 3);
     const utxos = runtime.calls.find((c) => c.name === 'createUtxos').args;
     // online, upTo, exact, num, size, feeRate, skipSync, signal
+    assert.equal(utxos.length, 8);
     assert.deepEqual(utxos.slice(1, 7), [true, false, 2, null, 3n, false]);
     assert.equal(names().at(-1), 'createUtxos');
     assert.equal(
@@ -605,6 +606,7 @@ describe('RgbLibWeb operations', () => {
     );
     const btc = runtime.calls.find((c) => c.name === 'sendBtc').args;
     // online, address, amount, feeRate, skipSync, signal
+    assert.equal(btc.length, 6);
     assert.deepEqual(btc.slice(1, 5), ['bcrt1q', 500n, 2n, false]);
     assert.ok(!names().some((n) => /Begin$|End$|^signPsbt$/.test(n)));
   });
@@ -715,6 +717,9 @@ describe('RgbLibWeb operations', () => {
     });
     assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9 });
     const send = runtime.calls.find((c) => c.name === 'send').args;
+    // online, recipientMap, donation, feeRate, minConfirmations,
+    // expirationTimestamp, senderTransportEndpoint, signal
+    assert.equal(send.length, 8);
     const recipient = send[1][ASSET_ID][0];
     assert.deepEqual(recipient.assignment, { Fungible: 10n });
     assert.equal(recipient.expirationTimestamp, exp);
@@ -1378,6 +1383,7 @@ describe('RgbLibWeb IFA', () => {
     assert.deepEqual(result, { txid: TXID, batchTransferIdx: 2 });
     const call = runtime.calls.find((c) => c.name === 'inflate').args;
     // online, assetId, inflationAmounts, feeRate, minConfirmations, signal
+    assert.equal(call.length, 6);
     assert.deepEqual(call.slice(1, 5), [ASSET_ID, [5n, 6n], 3n, 2]);
     assert.equal(names().at(-1), 'inflate');
   });
@@ -1601,6 +1607,7 @@ describe('RgbLibWeb burn', () => {
     assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4 });
     const call = runtime.calls.find((c) => c.name === 'burn').args;
     // online, assetId, amount, burnReason, feeRate, minConfirmations, signal
+    assert.equal(call.length, 7);
     assert.deepEqual(call.slice(1, 6), [
       ASSET_ID,
       18446744073709551615n,

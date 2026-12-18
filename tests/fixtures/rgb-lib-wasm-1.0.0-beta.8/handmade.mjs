@@ -201,7 +201,7 @@ export const cases = [
   {
     method: 'inspectPsbt',
     label: 'a send: one input, an OP_RETURN and change',
-    basedOn: 'src/utils.rs PsbtInspection',
+    basedOn: 'src/wallet/offline.rs:1127 PsbtInspection',
     value: {
       txid: 'ab'.repeat(32),
       inputs: [
@@ -237,7 +237,7 @@ export const cases = [
   {
     method: 'inspectPsbt',
     label: 'outputs exceed inputs: no fee (beta.9)',
-    basedOn: 'src/utils.rs PsbtInspection fee_sat: Option<u64>',
+    basedOn: 'src/wallet/offline.rs:1127 PsbtInspection fee_sat: Option<u64>',
     value: {
       txid: 'ab'.repeat(32),
       inputs: [

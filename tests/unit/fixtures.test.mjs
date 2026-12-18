@@ -26,7 +26,11 @@ const PENDING_RECAPTURE = {
     wasmSha256:
       'f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7',
   },
-  installed: '1.0.0-beta.9',
+  installed: {
+    version: '1.0.0-beta.9',
+    wasmSha256:
+      '41046bdaef34d4f487c76ca61be43bf53de88b8627e13045adb7becd777df39d',
+  },
 };
 
 const require = createRequire(import.meta.url);
@@ -53,7 +57,8 @@ describe('rgb-lib-wasm fixtures', () => {
       assert.equal(mod.meta.runtime, '@utexo/rgb-lib-wasm', file);
       assert.equal(mod.meta.source, 'captured', file);
       const pending =
-        installed.version === PENDING_RECAPTURE.installed &&
+        installed.version === PENDING_RECAPTURE.installed.version &&
+        installed.wasmSha256 === PENDING_RECAPTURE.installed.wasmSha256 &&
         mod.meta.version === PENDING_RECAPTURE.captured.version &&
         mod.meta.wasmSha256 === PENDING_RECAPTURE.captured.wasmSha256;
       if (!pending) {

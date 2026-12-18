@@ -509,11 +509,10 @@ test('H: a failed sendBtc or createUtxos reserves nothing, also after a reload',
     ],
     ['createUtxos', { num: 2, size: 2000, feeRate: 2 }],
   ]) {
-    await page.evaluate(() => window.harness.failNextSign());
-    const unsigned = await wcallError(page, method, params);
-    expect(unsigned.message).toContain('signing failed');
-    expect(await pending()).toEqual([]);
-
+    // rgb-lib-wasm 1.0.0-beta.9 signs one-step calls in Rust, so
+    // failNextSign (a JS signPsbt hook) cannot fail them any more; only the
+    // lost-broadcast half stays here. A Rust-side signing failure is not
+    // covered by e2e.
     await cutOff(page, isBroadcast, () => wcallError(page, method, params));
     expect(await pending()).toEqual([]);
 
@@ -587,11 +586,10 @@ test('H: a failed inflate, burn or send leaves no transfer, also after a reload'
     ]) {
       const before = await history();
 
-      await page.evaluate(() => window.harness.failNextSign());
-      const unsigned = await wcallError(page, method, params);
-      expect(unsigned.message).toContain('signing failed');
-      expect(await history()).toEqual(before);
-
+      // rgb-lib-wasm 1.0.0-beta.9 signs one-step calls in Rust, so
+      // failNextSign (a JS signPsbt hook) cannot fail them any more; only the
+      // lost-broadcast half stays here. A Rust-side signing failure is not
+      // covered by e2e.
       await cutOff(page, cut, () => wcallError(page, method, params));
       expect(await history()).toEqual(before);
 

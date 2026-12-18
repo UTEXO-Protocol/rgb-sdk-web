@@ -223,9 +223,15 @@ const asset = await wallet.issueAssetNia({
 - The one-step `createUtxos`, `sendBtc`, `onchainSend`, `onchainSendBatch`,
   `inflate`, `burn`, `link` and `drainTo` begin, sign and end in one
   rgb-lib-wasm call. If signing or the end fails, the wallet is restored and
-  nothing stays reserved. A transaction the indexer accepted but whose
-  answer was lost is not known to the wallet: check the chain before you
-  retry, or a retry can make a second transaction.
+  nothing stays reserved. That restore also covers a failure after the
+  broadcast (an answer lost after the indexer accepted the transaction, or a
+  failed save): the transaction is then on the chain but unknown to the
+  wallet, a retry can make a second transaction, and for `inflate`, `burn`,
+  `link` and a send with change the wallet does not record the RGB change
+  of that transaction. The call gives no txid for such a failure: call
+  `syncWallet()`, then look in `listTransactions()` before you retry. Where
+  this matters, use the `beginEnd` flow (see below): it keeps the signed
+  PSBT, and its end can be called again with it.
 
 ## Burn an asset
 
@@ -552,13 +558,13 @@ Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and
 
 Network defaults:
 
-| Network                        | Enough to set `network` alone?                                                |
-| ------------------------------ | ----------------------------------------------------------------------------- |
-| `mainnet`, `utexo`             | Yes: UTEXO Esplora and proxy                                                  |
-| `testnet`, `testnet4`          | Yes: UTEXO Esplora and proxy                                                  |
-| `signet`                       | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
-| `regtest`                      | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
-| `signet_custom`                | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
+| Network               | Enough to set `network` alone?                                                |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `mainnet`, `utexo`    | Yes: UTEXO Esplora and proxy                                                  |
+| `testnet`, `testnet4` | Yes: UTEXO Esplora and proxy                                                  |
+| `signet`              | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
+| `regtest`             | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
+| `signet_custom`       | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
 
 `signet_custom` is a signet with its own challenge (rgb-lib's `SignetCustom`).
 Keys and addresses are the same as on `signet`, but its RGB invoices and assets
@@ -580,13 +586,22 @@ each.
 rgb-lib-wasm 1.0.0-beta.9 (RGB 0.11.2-rc.4) gives IFA and BFA new schema
 ids. `listAssets()` still shows an IFA or BFA asset issued or received with
 1.0.0-beta.21 or older, but it cannot move between a beta.21 and a newer
-wallet in either direction (rgb-lib `UnknownRgbSchema`, `NATIVE_ERROR`), and
-a wallet created with beta.21 or older may not take new IFA or BFA assets
-(not verified). NIA, CFA and UDA assets are not affected. **Before** you
+wallet in either direction (rgb-lib `UnknownRgbSchema`, `NATIVE_ERROR`, also
+from `inspectFascia`), and a wallet created with beta.21 or older may not
+take new IFA or BFA assets (not verified). Opening a wallet saved by beta.21
+with beta.22 is not verified either. NIA, CFA and UDA assets are not affected. **Before** you
 upgrade a wallet that holds IFA or BFA, send those assets to a wallet that
-stays on 1.0.0-beta.21, and finish or fail their pending transfers.
+stays on 1.0.0-beta.21 with `@utexo/rgb-lib-wasm` pinned to `1.0.0-beta.8`
+(npm `overrides`; without it, a fresh install of 1.0.0-beta.21 gets
+rgb-lib-wasm 1.0.0-beta.9), and finish or fail their pending transfers.
 
 - IFA and BFA tickers may be `null` (see above).
+- The one-step operations call rgb-lib-wasm's own one-step methods (see
+  above for what an unclear failure means). A custom `runtime` must have
+  them.
+- `createUtxosEnd`, `sendBtcEnd` and `drainToEnd` reject with
+  `NATIVE_ERROR` (rgb-lib `UnknownTransfer`) and broadcast nothing for a
+  PSBT whose begin was aborted with `abortPendingVanillaTx`.
 - `inspectPsbt()` gives `feeSat: null` when the outputs exceed the inputs.
 - The end of a begin whose transfer was failed with `failTransfers` rejects
   and broadcasts nothing (`NATIVE_ERROR`, rgb-lib `CannotEndTransfer`). An

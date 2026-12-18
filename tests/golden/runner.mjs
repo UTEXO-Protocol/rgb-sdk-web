@@ -49,7 +49,7 @@ function plan(mods) {
   const blankInvoice = mods.invoiceData.samples.find(
     (s) => s.value.assetId == null && s.value.assignment === 'Any'
   )?.value;
-  return {
+  const calls = {
     getAddress: { call: (e) => e.getAddress() },
     getBtcBalance: { call: (e) => e.getBtcBalance() },
     listUnspents: { call: (e) => e.listUnspents() },
@@ -176,6 +176,10 @@ function plan(mods) {
         }),
     },
   };
+  // A beta.9 capture names these by the one-step call (createUtxos, sendBtc,
+  // inflate, send) instead of the beta.8 end: both keys find the same plan.
+  for (const p of Object.values(calls)) if (p.as) calls[p.as] ??= p;
+  return calls;
 }
 
 /**

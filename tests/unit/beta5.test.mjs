@@ -420,6 +420,32 @@ describe('getAssetMetadata', () => {
     assert.deepEqual(args('getAssetMetadata'), [ASSET_ID]);
   });
 
+  it('leaves ticker out for an IFA without one (beta.9)', async () => {
+    const { engine } = await ready({
+      overrides: {
+        getAssetMetadata: () => ({
+          assetSchema: 'Ifa',
+          initialSupply: 100n,
+          maxSupply: 100n,
+          knownCirculatingSupply: 100n,
+          timestamp: 1700000000n,
+          name: 'No ticker',
+          precision: 0,
+          ticker: null,
+          details: null,
+          token: null,
+          bridgeLocation: null,
+          rejectList: null,
+          linkedFromContract: null,
+          linkedToContract: null,
+        }),
+      },
+    });
+    const metadata = await engine.getAssetMetadata(ASSET_ID);
+    assert.equal(metadata.name, 'No ticker');
+    assert.ok(!('ticker' in metadata), JSON.stringify(Object.keys(metadata)));
+  });
+
   it('maps an unknown asset to ASSET_NOT_FOUND', async () => {
     const { engine } = await ready({
       overrides: {

@@ -13,15 +13,20 @@ migration. NIA, CFA and UDA assets are not affected. IFA and BFA assets
 issued or received with 1.0.0-beta.21 or older stay in the wallet's
 database, so `listAssets()` and `getAssetMetadata()` still show them, but
 they cannot move between a beta.21 and a beta.22 wallet in either direction:
-the consignment, invoice or contract of the other schema is refused (rgb-lib
-`UnknownRgbSchema`, `NATIVE_ERROR`; in `refresh()` the incoming transfer
-records it as a failure, `refresh()` itself resolves). Whether such an
-asset can still be sent, inflated or burned is not verified. A wallet
-created with beta.21 or older may also not import the new IFA/BFA schemas
-(rgb-lib imports schemas only while it knows fewer than five), so issuing
-or receiving a new IFA or BFA there may fail; not verified. Before you
-upgrade a wallet that holds IFA or BFA, send those assets to a wallet that
-stays on 1.0.0-beta.21, and finish or fail their pending transfers.
+the consignment, invoice, contract or fascia (`inspectFascia`) of the other
+schema is refused (rgb-lib `UnknownRgbSchema`, `NATIVE_ERROR`; in
+`refresh()` the incoming transfer records it as a failure, `refresh()`
+itself resolves). Whether such an asset can still be sent, inflated or
+burned is not verified. rgb-lib imports its schemas only while the wallet's
+stock knows fewer than five (`NUM_KNOWN_SCHEMAS`); a wallet created with
+beta.21 or older whose stock already knows the five beta.8 schemas does not
+import the new IFA and BFA ones, so issuing or receiving a new IFA or BFA
+there may fail (not verified on such a wallet). Opening a wallet saved by
+beta.21 with beta.22 is not verified. Before you upgrade a wallet that holds
+IFA or BFA, send those assets to a wallet that stays on 1.0.0-beta.21 with
+`@utexo/rgb-lib-wasm` pinned to `1.0.0-beta.8` through npm `overrides` (a
+fresh install of 1.0.0-beta.21 resolves `^1.0.0-beta.8` to beta.9), and
+finish or fail their pending transfers.
 
 ### Breaking
 
@@ -47,13 +52,20 @@ stays on 1.0.0-beta.21, and finish or fail their pending transfers.
   call. If signing or the end fails, the runtime restores the wallet as it
   was before the call, so **nothing stays reserved**, as before. The
   `signal` stops the begin; once the PSBT is signed the end runs to its
-  result. The results and errors are unchanged. Not changed: a transaction
-  the indexer accepted whose answer was lost is unknown to the wallet after
-  the restore, so a retry can make a second transaction; check the chain
-  (`listTransactions`, the txid) before you retry an unclear failure.
+  result. The results and errors are unchanged. Not changed from the
+  beta.21 dry-run composition: the restore also covers a failure after the
+  broadcast (a lost answer, a failed save), so the transaction is on the
+  chain but unknown to the wallet, a retry can make a second transaction,
+  and for `inflate`, `burn`, `link` and a send with change the RGB change of
+  that transaction is not recorded. Such a failure gives no txid: call
+  `syncWallet()` and look in `listTransactions()` before you retry. The
+  `beginEnd` flows keep the signed PSBT and can end it again; use them where
+  this matters. Such a failure is not marked apart from others, and the
+  wallet uploads no VSS backup after it.
 - **A custom `runtime`** (`RgbLibWasmRuntime`) must have the one-step
-  methods `createUtxos`, `sendBtc`, `send`, `inflate` and `burn`; `link` and
-  `drainTo` are optional, as `linkBegin` and `drainToBegin` are (without
+  methods `createUtxos`, `sendBtc`, `send`, `inflate` and `burn` (a missing
+  one fails at the call with `NATIVE_ERROR`); `link` and `drainTo` are
+  optional, as `linkBegin` and `drainToBegin` are (without
   one, that call is `UNSUPPORTED_CAPABILITY`). The `beginEnd` flows keep
   calling the begins with `dryRun: false`. `issueAssetIfa` and
   `issueAssetBfa` take a `string | null` ticker.
@@ -65,8 +77,12 @@ stays on 1.0.0-beta.21, and finish or fail their pending transfers.
   When the history shows that very send, burn or inflation submitted, the
   end resolves with it as before, now also while a send is
   `WaitingCounterparty` (waiting for the recipients' ACK after an end whose
-  answer was lost; it rejected before). `inflateBegin` rejects a repeated
-  recipient ID (rgb-lib `RecipientIDDuplicated`, `NATIVE_ERROR`).
+  answer was lost; it rejected before), without posting the consignment
+  again.
+- **`createUtxosEnd`, `sendBtcEnd` and `drainToEnd` after
+  `abortPendingVanillaTx`** reject with `NATIVE_ERROR` (rgb-lib
+  `UnknownTransfer`) and broadcast nothing; beta.21 broadcast such a PSBT.
+  The same holds for a PSBT that another wallet instance began.
 
 ### Fixed by rgb-lib-wasm 1.0.0-beta.9
 
@@ -86,7 +102,12 @@ stays on 1.0.0-beta.21, and finish or fail their pending transfers.
   `UnknownTransfer`, a dry-run begin records no batch transfer.
 - The captured fixtures are still beta.8 captures (no stand for the
   upgrade); handmade samples cover the beta.9 shapes (null ticker, null
-  `feeSat`). Recapture pending.
+  `feeSat`). Recapture pending; the fixture test accepts them only with the
+  installed beta.9 hash, and the golden plan also takes the beta.9 capture
+  names.
+- The e2e "a failed one-step call reserves nothing" specs keep only the
+  lost-broadcast half: signing now runs in Rust, where the page cannot make
+  it fail. Not run against a stand for this release.
 
 ## 1.0.0-beta.21 (2026-12-18)
 

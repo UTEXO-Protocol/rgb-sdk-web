@@ -1,6 +1,6 @@
 /**
  * Golden cases (ADR-0002 step 0): every fixture sample goes into the fake
- * runtime as the result of its Wallet method (or of the method `as` names); the matching public method
+ * runtime as the result of its Wallet method; the matching public method
  * runs on the built engine (a static one, such as `inspectConsignment`, runs
  * without a wallet). A case records the public result (or the error's
  * code, operation and message) and the runtime calls the method made, flush
@@ -17,7 +17,7 @@ import { copy } from '../fixtures/lib.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = path.resolve(
   here,
-  '../fixtures/rgb-lib-wasm-1.0.0-beta.8'
+  '../fixtures/rgb-lib-wasm-1.0.0-beta.9'
 );
 
 const ONLINE = {
@@ -148,24 +148,19 @@ function plan(mods) {
           runtime,
         }),
     },
-    // An end's result is also what the one-step call returns: since beta.9
-    // the one-step operations are rgb-lib-wasm's own (`as`).
-    createUtxosEnd: {
-      as: 'createUtxos',
+    // The one-step operations are rgb-lib-wasm's own one-step calls (beta.9).
+    createUtxos: {
       call: (e) => e.createUtxos({ num: 1, feeRate: 1 }),
     },
-    sendBtcEnd: {
-      as: 'sendBtc',
+    sendBtc: {
       call: (e) =>
         e.sendBtc({ address: 'bcrt1qgolden', amount: 1000, feeRate: 1 }),
     },
-    inflateEnd: {
-      as: 'inflate',
+    inflate: {
       call: (e) =>
         e.inflate({ assetId: ASSET, inflationAmounts: [1], feeRate: 1 }),
     },
-    sendEnd: {
-      as: 'send',
+    send: {
       invoiceValue: blankInvoice,
       call: (e) =>
         e.onchainSend({
@@ -176,25 +171,16 @@ function plan(mods) {
         }),
     },
   };
-  // A beta.9 capture names these by the one-step call (createUtxos, sendBtc,
-  // inflate, send) instead of the beta.8 end: both keys find the same plan.
-  for (const p of Object.values(calls)) if (p.as) calls[p.as] ??= p;
   return calls;
 }
 
 /**
  * Methods without a case of their own: raw consignment bytes
- * (`getConsignment`, read only to feed `inspectConsignment`), and the begins
- * the one-step operations no longer call (beta.9: they are rgb-lib-wasm's
- * own one-step methods; `tests/unit/begin-end.test.mjs` covers the begins).
+ * (`getConsignment`, read only to feed `inspectConsignment`), and the
+ * `beginEnd` send begin, captured for its PSBT
+ * (`tests/unit/begin-end.test.mjs` covers the begins).
  */
-export const INPUT_ONLY = new Set([
-  'getConsignment',
-  'createUtxosBegin',
-  'sendBtcBegin',
-  'inflateBegin',
-  'sendBegin',
-]);
+export const INPUT_ONLY = new Set(['getConsignment', 'sendBegin']);
 
 /** The list of cases: captured, handmade and negative samples. */
 export function collectCases(mods) {
@@ -247,7 +233,7 @@ export async function runCase(mods, c) {
     ),
   };
   if (!p.invoice) {
-    overrides[p.as ?? c.method] = () => copy(c.value);
+    overrides[c.method] = () => copy(c.value);
   }
   const realNow = Date.now;
   Date.now = () => c.capturedAt;

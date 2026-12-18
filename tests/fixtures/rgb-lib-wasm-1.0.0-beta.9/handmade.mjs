@@ -11,8 +11,7 @@
 // the beta.8 capture (see README.md); its value is the beta.7 capture.
 // The shapes follow beta.9 (`meta.rustCommit`), whose only shape changes are
 // the samples marked "(beta.9)": an IFA or BFA without a ticker (`null`) and
-// `inspectPsbt`'s `feeSat: null`. The captured modules are still beta.8
-// captures (README.md: recapture pending).
+// `inspectPsbt`'s `feeSat: null`.
 import { rgbLibError } from '../../fake-rgb-lib-wasm.mjs';
 import * as inspectConsignment from './inspectConsignment.mjs';
 import * as listAssets from './listAssets.mjs';

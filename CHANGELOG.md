@@ -102,14 +102,14 @@ finish or fail their pending transfers.
 - The error table is generated from tag `v1.0.0-beta.9` (no text changed).
 - The fake runtime follows beta.9: a dry-run begin's PSBT ends with
   `UnknownTransfer`, a dry-run begin records no batch transfer.
-- The captured fixtures are still beta.8 captures (no stand for the
-  upgrade); handmade samples cover the beta.9 shapes (null ticker, null
-  `feeSat`). Recapture pending; the fixture test accepts them only with the
-  installed beta.9 hash, and the golden plan also takes the beta.9 capture
-  names.
+- The fixtures are captured from rgb-lib-wasm 1.0.0-beta.9 (the one-step
+  calls under their own names, a `beginEnd` send begin for its PSBT);
+  handmade samples cover what the stand cannot produce (null ticker, null
+  `feeSat`). The golden cases follow.
 - The e2e "a failed one-step call reserves nothing" specs keep only the
   lost-broadcast half: signing now runs in Rust, where the page cannot make
-  it fail. Not run against a stand for this release.
+  it fail. The `reuseColoredAddresses` spec finds the colored outputs with
+  `listUnspents()` (the change no longer goes to `getAddress()`).
 
 ## 1.0.0-beta.21 (2026-12-18)
 

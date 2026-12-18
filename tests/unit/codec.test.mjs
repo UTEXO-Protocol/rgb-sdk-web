@@ -65,8 +65,8 @@ const PROJECT = {
   witnessReceive: (c, v) => c.publicReceive(c.decodeReceive(v)),
   invoiceData: (c, v) =>
     c.publicInvoice(c.decodeInvoice(v), 'rgb:golden-invoice'),
-  sendEnd: (c, v) => c.publicOperation(c.decodeOperation(v)),
-  inflateEnd: (c, v) => c.publicOperation(c.decodeOperation(v)),
+  send: (c, v) => c.publicOperation(c.decodeOperation(v)),
+  inflate: (c, v) => c.publicOperation(c.decodeOperation(v)),
   refresh: (c, v) => c.publicRefresh(c.decodeRefresh(v)),
   getFeeEstimation: (c, v) => c.publicFeeEstimate(c.decodeFeeEstimate(v)),
   checkIndexerUrl: (c, v) => c.decodeIndexerProtocol(v),
@@ -81,8 +81,8 @@ const PROJECT = {
 /** Scalar results the codec does not decode: a string, a count, a flag. */
 const SCALARS = new Set([
   'getAddress',
-  'createUtxosEnd',
-  'sendBtcEnd',
+  'createUtxos',
+  'sendBtc',
   'failTransfers',
   'importContract',
   'drainToBegin',

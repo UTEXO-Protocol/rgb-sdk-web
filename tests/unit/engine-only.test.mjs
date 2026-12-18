@@ -11,7 +11,7 @@ import {
   createFakeRuntime,
   rgbLibError,
 } from '../fake-rgb-lib-wasm.mjs';
-import * as sendBeginFixtures from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/sendBegin.mjs';
+import * as sendBeginFixtures from '../fixtures/rgb-lib-wasm-1.0.0-beta.9/sendBegin.mjs';
 
 const ONLINE = {
   indexerUrl: 'http://127.0.0.1:3002',

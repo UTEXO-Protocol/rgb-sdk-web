@@ -113,5 +113,5 @@ is `UnknownTransfer`, so no begin passes `dryRun: true` before an end.
 | rgb-lib-wasm 1.0.0-beta.8: `RgbLibWeb.validateConsignment()` through Esplora, with e2e                  | done  |
 | Requested amounts of outgoing transfers in the history, with e2e                                        | done  |
 | `signet_custom` network, unit tests                                                                     | done  |
-| `listPendingVanillaTxs()`, `abortPendingVanillaTx()`; a failed one-step reserves nothing; e2e pending   | done  |
+| `listPendingVanillaTxs()`, `abortPendingVanillaTx()`; failed one-step reserves nothing (e2e: broadcast) | done  |
 | rgb-lib-wasm 1.0.0-beta.9: one-step calls are the runtime's own, optional IFA/BFA ticker, unit tests     | done  |

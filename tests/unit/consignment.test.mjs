@@ -9,7 +9,7 @@ import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { TXID, createFakeRuntime, rgbLibError } from '../fake-rgb-lib-wasm.mjs';
 import { sample } from '../fixtures/lib.mjs';
-import * as inspected from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/inspectConsignment.mjs';
+import * as inspected from '../fixtures/rgb-lib-wasm-1.0.0-beta.9/inspectConsignment.mjs';
 
 const INSPECTION = sample(inspected, 'receiver: received NIA consignment');
 const BYTES = new Uint8Array([1, 2, 3]);

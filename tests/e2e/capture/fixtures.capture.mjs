@@ -181,6 +181,25 @@ test('capture raw rgb-lib-wasm values', async ({ browser }) => {
     await wcall(r, 'listTransfers', nia.assetId);
     await wcall(r, 'refresh');
 
+    // beta.9: the one-step send no longer calls sendBegin; begin one through
+    // beginEnd (its PSBT feeds the unit tests), then release it.
+    await label(r, 'invoice for a begun send');
+    const forBegin = await wcall(r, 'onchainReceive', {
+      minConfirmations: 1,
+      durationSeconds: 3600,
+      witness: false,
+    });
+    await label(s, 'send begin');
+    const begun = await wcall(s, 'beginEnd.onchainSendBegin', {
+      invoice: forBegin.invoice,
+      assetId: nia.assetId,
+      amount: 5,
+      feeRate: 2,
+    });
+    await wcall(s, 'failTransfers', {
+      batchTransferIdx: begun.batchTransferIdx,
+    });
+
     await label(s, 'send BTC');
     await wcall(s, 'sendBtc', {
       address: await wcall(r, 'getAddress'),

@@ -639,6 +639,14 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   deleteTransfers: null,
   linkBegin: 'LinkBeginResult',
   linkEnd: 'OperationResult',
+  // The one-step calls (beta.9): each returns what its end returns.
+  createUtxos: null,
+  sendBtc: null,
+  send: 'OperationResult',
+  inflate: 'OperationResult',
+  burn: 'OperationResult',
+  link: 'OperationResult',
+  drainTo: null,
 };
 
 /**

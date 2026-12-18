@@ -13,26 +13,6 @@ import { loadFixtures } from '../golden/runner.mjs';
 /** The rgb-lib-wasm commit the handmade shapes follow (tag v1.0.0-beta.9). */
 const RUST_COMMIT = '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17';
 
-/**
- * The captures are still of beta.8: the stand could not be brought up for
- * the beta.9 upgrade. beta.9 changes no captured shape except two that
- * `handmade.mjs` covers (an IFA/BFA ticker may be null, `inspectPsbt`'s
- * `feeSat` may be null), so the beta.8 captures stand for beta.9 until the
- * next capture. Only this pair is accepted: any other runtime fails.
- */
-const PENDING_RECAPTURE = {
-  captured: {
-    version: '1.0.0-beta.8',
-    wasmSha256:
-      'f3feb90574884cf9a87a2aeed931e8a205dc1893bee18ee3d8cbb69e66f97cf7',
-  },
-  installed: {
-    version: '1.0.0-beta.9',
-    wasmSha256:
-      '41046bdaef34d4f487c76ca61be43bf53de88b8627e13045adb7becd777df39d',
-  },
-};
-
 const require = createRequire(import.meta.url);
 const pkgDir = path.dirname(
   require.resolve('@utexo/rgb-lib-wasm/package.json')
@@ -56,19 +36,12 @@ describe('rgb-lib-wasm fixtures', () => {
     for (const [file, mod] of captured) {
       assert.equal(mod.meta.runtime, '@utexo/rgb-lib-wasm', file);
       assert.equal(mod.meta.source, 'captured', file);
-      const pending =
-        installed.version === PENDING_RECAPTURE.installed.version &&
-        installed.wasmSha256 === PENDING_RECAPTURE.installed.wasmSha256 &&
-        mod.meta.version === PENDING_RECAPTURE.captured.version &&
-        mod.meta.wasmSha256 === PENDING_RECAPTURE.captured.wasmSha256;
-      if (!pending) {
-        assert.equal(mod.meta.version, installed.version, `${file}: recapture`);
-        assert.equal(
-          mod.meta.wasmSha256,
-          installed.wasmSha256,
-          `${file}: recapture`
-        );
-      }
+      assert.equal(mod.meta.version, installed.version, `${file}: recapture`);
+      assert.equal(
+        mod.meta.wasmSha256,
+        installed.wasmSha256,
+        `${file}: recapture`
+      );
       assert.equal(typeof mod.meta.capturedAt, 'number', file);
     }
   });
@@ -115,10 +88,11 @@ describe('rgb-lib-wasm fixtures', () => {
       'witnessReceive',
       'invoiceData',
       'refresh',
-      'sendEnd',
-      'inflateEnd',
-      'createUtxosEnd',
-      'sendBtcEnd',
+      'send',
+      'inflate',
+      'createUtxos',
+      'sendBtc',
+      'sendBegin',
       'failTransfers',
     ]) {
       assert.ok(mods[method]?.samples.length > 0, `no captured ${method}`);

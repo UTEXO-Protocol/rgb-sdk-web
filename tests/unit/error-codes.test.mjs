@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime } from '../fake-rgb-lib-wasm.mjs';
-import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.8/errors.mjs';
+import { samples as captured } from '../fixtures/rgb-lib-wasm-1.0.0-beta.9/errors.mjs';
 import {
   meta,
   texts,

@@ -6,7 +6,7 @@
 // does (src/wallet/backup.rs restore_backup, offline.rs Wallet::load).
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isEngineError } from '@utexo/rgb-sdk-core';
+import { findWalletSettingMismatch, isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb } from '../../dist/index.mjs';
 import { KEYS, createFakeRuntime, rgbLibError } from '../fake-rgb-lib-wasm.mjs';
 import { REAL_LOCKS } from '../support/no-web-locks.mjs';
@@ -131,7 +131,7 @@ const MANIFEST = {
   witnessVersion: 'Taproot',
   accountXpubVanilla: KEYS.accountXpubVanilla,
   accountXpubColored: KEYS.accountXpubColored,
-  addressReuseVanilla: true,
+  addressReuseVanilla: false,
 };
 
 function backupFile(manifest = {}, password = PASSWORD, assets = ['rgb:a']) {
@@ -317,21 +317,6 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     ],
     ['witness version', { witnessVersion: 'SegWitV0' }, /SegWitV0 wallet/],
     ['account keys', { accountXpubColored: 'tpubOther' }, /other account keys/],
-    [
-      'address reuse',
-      { addressReuseVanilla: false },
-      /reuseAddresses: false, this config has true/,
-    ],
-    [
-      'address reuse (absent is false)',
-      { addressReuseVanilla: undefined },
-      /reuseAddresses: false, this config has true/,
-    ],
-    [
-      'colored address reuse',
-      { addressReuseColoredAuto: true },
-      /reuseColoredAddresses: true, this config has false/,
-    ],
   ];
   for (const [what, manifest, pattern] of cases)
     it(`another ${what} is INVALID_PARAMS and writes nothing`, async () => {
@@ -360,12 +345,60 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     assert.equal(snapshots().size, 0);
   });
 
-  it('a backup without address reuse restores with reuseAddresses: false', async () => {
+  // Address reuse (core U1, U3): a value the config gives is strict; left
+  // out, the backup's value is kept and create() opens with it.
+  for (const [option, field] of [
+    ['reuseAddresses', 'addressReuseVanilla'],
+    ['reuseColoredAddresses', 'addressReuseColoredAuto'],
+  ]) {
+    it(`a given ${option} that differs is WALLET_SETTING_MISMATCH and writes nothing`, async () => {
+      const { config, snapshots } = setup();
+      await assert.rejects(
+        restore(config({ [option]: false }), {
+          bytes: backupFile({ [field]: true }),
+        }),
+        (error) => {
+          assert.ok(isEngineError(error, 'WALLET_SETTING_MISMATCH'));
+          assert.equal(error.operation, 'restoreBackup');
+          assert.deepEqual(
+            [error.setting, error.expected, error.provided],
+            [option, 'true', 'false']
+          );
+          assert.equal(findWalletSettingMismatch(error), error);
+          return true;
+        }
+      );
+      assert.equal(snapshots().size, 0);
+    });
+
+    it(`${option} left out keeps the backup's value`, async () => {
+      const { config, snapshots } = setup();
+      await restore(config(), { bytes: backupFile({ [field]: true }) });
+      const saved = JSON.parse(
+        snapshots().get(`:memory:/${KEYS.masterFingerprint}`)
+      );
+      assert.equal(saved.manifest[field], true);
+    });
+  }
+
+  it('a backup with address reuse restores with reuseAddresses: true', async () => {
     const { config, snapshots } = setup();
-    await restore(config({ reuseAddresses: false }), {
-      bytes: backupFile({ addressReuseVanilla: false }),
+    await restore(config({ reuseAddresses: true }), {
+      bytes: backupFile({ addressReuseVanilla: true }),
     });
     assert.ok(snapshots().has(`:memory:/${KEYS.masterFingerprint}`));
+  });
+
+  it('a backup without the field (rgb-lib default false) refuses reuseAddresses: true', async () => {
+    const { config, snapshots } = setup();
+    await rejects(
+      restore(config({ reuseAddresses: true }), {
+        bytes: backupFile({ addressReuseVanilla: undefined }),
+      }),
+      'WALLET_SETTING_MISMATCH',
+      /created with reuseAddresses: false, this call has true/
+    );
+    assert.equal(snapshots().size, 0);
   });
 
   it('a backup with colored address reuse restores with reuseColoredAddresses: true', async () => {
@@ -376,19 +409,35 @@ describe('RgbLibWeb.restoreBackup(): the backup must belong to the config', () =
     assert.ok(snapshots().has(`:memory:/${KEYS.masterFingerprint}`));
   });
 
-  it('reuseAddresses: true refuses to overwrite a saved wallet without it', async () => {
+  it('a given reuseAddresses: false refuses to overwrite a saved wallet with true', async () => {
     const { config, snapshots } = setup();
     const saved = JSON.stringify({
-      manifest: { ...MANIFEST, addressReuseVanilla: false },
+      manifest: { ...MANIFEST, addressReuseVanilla: true },
       assets: ['rgb:old'],
     });
     snapshots().set(`:memory:/${KEYS.masterFingerprint}`, saved);
     await rejects(
-      restore(config(), { overwrite: true }),
-      'INVALID_PARAMS',
-      /saved wallet has reuseAddresses: false/
+      restore(config({ reuseAddresses: false }), { overwrite: true }),
+      'WALLET_SETTING_MISMATCH',
+      /created with reuseAddresses: true, this call has false/
     );
     assert.equal(snapshots().get(`:memory:/${KEYS.masterFingerprint}`), saved);
+  });
+
+  it('reuseAddresses left out overwrites a saved wallet of another value', async () => {
+    const { config, snapshots } = setup();
+    snapshots().set(
+      `:memory:/${KEYS.masterFingerprint}`,
+      JSON.stringify({
+        manifest: { ...MANIFEST, addressReuseVanilla: true },
+        assets: ['rgb:old'],
+      })
+    );
+    await restore(config(), { overwrite: true });
+    const saved = JSON.parse(
+      snapshots().get(`:memory:/${KEYS.masterFingerprint}`)
+    );
+    assert.deepEqual(saved.assets, ['rgb:a']);
   });
 });
 
@@ -658,3 +707,280 @@ describe(
     });
   }
 );
+
+// ── address reuse on open and VSS restore (core U1, U3) ─────────────────────
+
+const STORED = `:memory:/${KEYS.masterFingerprint}`;
+const RUST_FIELDS = {
+  addressReuseVanilla: 'address_reuse_vanilla',
+  addressReuseColoredAuto: 'address_reuse_colored_auto',
+};
+
+/** rgb-lib's check of the fixed settings (offline.rs `check_settings_unchanged`). */
+function mismatchOf(stored, requested) {
+  for (const field of Object.keys(RUST_FIELDS)) {
+    const expected = stored[field] ?? false;
+    const provided = requested[field] ?? false;
+    if (expected !== provided)
+      return rgbLibError(
+        'WalletSettingMismatch',
+        `Wallet setting '${RUST_FIELDS[field]}' cannot be changed: the wallet was created with '${expected}', got '${provided}'`,
+        {
+          setting: RUST_FIELDS[field],
+          expected: String(expected),
+          provided: String(provided),
+        }
+      );
+  }
+  return undefined;
+}
+
+/**
+ * `Wallet.create` as rgb-lib-wasm's `Wallet::new`: a stored snapshot with
+ * other settings is refused before anything is written; a new one is saved.
+ * `restoreFromStore` as `restore_from_snapshot`: a backup (`vssBackup`) of
+ * other settings is refused and changes nothing; else it is saved.
+ */
+function withStoredSettings(runtime, vssBackup) {
+  const snapshots = () => idb.store(SNAPSHOTS);
+  const create = runtime.Wallet.create;
+  let open;
+  runtime.Wallet.create = async (data, keys) => {
+    const key = keyOf(data.dataDir, keys.masterFingerprint);
+    const value = snapshots().get(key);
+    const requested = {
+      addressReuseVanilla: data.addressReuseVanilla,
+      addressReuseColoredAuto: data.addressReuseColoredAuto,
+    };
+    if (value !== undefined) {
+      const error = mismatchOf(JSON.parse(value).manifest, requested);
+      if (error) {
+        runtime.calls.push({ name: 'createRefused', args: [requested] });
+        throw error;
+      }
+    }
+    const wallet = await create(data, keys);
+    if (value === undefined)
+      snapshots().set(
+        key,
+        JSON.stringify({ manifest: { ...MANIFEST, ...requested }, assets: [] })
+      );
+    open = { key, requested };
+    return wallet;
+  };
+  runtime.wallet.restoreFromStore = async () => {
+    runtime.calls.push({ name: 'restoreFromStore', args: [] });
+    const error = mismatchOf(vssBackup.manifest, open.requested);
+    if (error) throw error;
+    snapshots().set(open.key, JSON.stringify(vssBackup));
+  };
+  return runtime;
+}
+
+function reuseSetup({ stored, vssBackup, overrides } = {}) {
+  const env = setup({ overrides });
+  withStoredSettings(
+    env.runtime,
+    vssBackup ?? { manifest: MANIFEST, assets: [] }
+  );
+  if (stored)
+    env.snapshots().set(
+      STORED,
+      JSON.stringify({
+        manifest: { ...MANIFEST, ...stored },
+        assets: ['rgb:old'],
+      })
+    );
+  // Every open attempt, refused or not, as [vanilla, colored].
+  const creates = () =>
+    env.runtime.calls
+      .filter((c) => c.name === 'create' || c.name === 'createRefused')
+      .map(({ args: [data] }) => [
+        data.addressReuseVanilla,
+        data.addressReuseColoredAuto,
+      ]);
+  return { ...env, creates };
+}
+
+describe('address reuse on open (core U1)', () => {
+  it('a new wallet opens with false when the options are left out', async () => {
+    const { config, creates } = reuseSetup();
+    const wallet = await RgbLibWeb.create(config());
+    assert.deepEqual(creates(), [[false, false]]);
+    await wallet.destroy();
+  });
+
+  it('a stored wallet opens with its stored values when they are left out', async () => {
+    const { config, creates, snapshots } = reuseSetup({
+      stored: { addressReuseVanilla: true, addressReuseColoredAuto: true },
+    });
+    const before = snapshots().get(STORED);
+    const wallet = await RgbLibWeb.create(config());
+    // One refused attempt per setting; nothing written by the refusals.
+    assert.deepEqual(creates(), [
+      [false, false],
+      [true, false],
+      [true, true],
+    ]);
+    assert.equal(snapshots().get(STORED), before);
+    await wallet.destroy();
+  });
+
+  it('a given value that differs is WALLET_SETTING_MISMATCH; a retry without it opens', async () => {
+    const { config, snapshots, creates } = reuseSetup({
+      stored: { addressReuseVanilla: true },
+    });
+    const before = snapshots().get(STORED);
+    await assert.rejects(
+      RgbLibWeb.create(config({ reuseAddresses: false })),
+      (error) => {
+        assert.ok(isEngineError(error, 'WALLET_SETTING_MISMATCH'));
+        assert.equal(error.operation, 'init');
+        assert.deepEqual(
+          [error.setting, error.expected, error.provided],
+          ['reuseAddresses', 'true', 'false']
+        );
+        assert.equal(error.cause.code, 'WalletSettingMismatch');
+        return true;
+      }
+    );
+    // The refused open left the wallet as it was and released its lock.
+    assert.equal(snapshots().get(STORED), before);
+    assert.deepEqual(creates(), [[false, false]]);
+    const wallet = await RgbLibWeb.create(config());
+    assert.deepEqual(creates().at(-1), [true, false]);
+    await wallet.destroy();
+    const strict = await RgbLibWeb.create(config({ reuseAddresses: true }));
+    await strict.destroy();
+  });
+
+  it('a file restore left out opens with the backup value', async () => {
+    const { config, creates } = reuseSetup();
+    await restore(config(), {
+      bytes: backupFile({ addressReuseVanilla: true }),
+    });
+    const wallet = await RgbLibWeb.create(config());
+    assert.deepEqual(creates().at(-1), [true, false]);
+    await wallet.destroy();
+  });
+});
+
+/** Where the VSS restore keeps the previous snapshot (snapshots.ts `stashKey`). */
+const STASH = `\u0000rgb-sdk-web/vss-restore/${STORED}`;
+
+describe('address reuse on restoreFromVss (core U1)', () => {
+  const VSS_BACKUP = {
+    manifest: { ...MANIFEST, addressReuseVanilla: true },
+    assets: ['rgb:vss'],
+  };
+  const vssConfig = (config, extra = {}) =>
+    config({ vssUrl: LOCAL_VSS, ...extra });
+
+  it("left out: the wallet reopens with the backup's value and restores", async () => {
+    const { config, creates, snapshots, names } = reuseSetup({
+      vssBackup: VSS_BACKUP,
+    });
+    const wallet = await RgbLibWeb.create(vssConfig(config));
+    await wallet.restoreFromVss({ overwrite: true });
+    assert.deepEqual(creates(), [
+      [false, false],
+      [true, false],
+    ]);
+    assert.equal(names().filter((n) => n === 'restoreFromStore').length, 2);
+    assert.deepEqual(JSON.parse(snapshots().get(STORED)), VSS_BACKUP);
+    // The reopened wallet is the engine's wallet.
+    assert.ok(Array.isArray((await wallet.listAssets()).nia));
+    await wallet.destroy();
+    // The previous wallet's stash is gone once the restore succeeded.
+    assert.equal(snapshots().get(STASH), undefined);
+    // And it opens with the backup's value from now on.
+    const again = await RgbLibWeb.create(vssConfig(config));
+    assert.deepEqual(creates().at(-1), [true, false]);
+    await again.destroy();
+  });
+
+  it('given: WALLET_SETTING_MISMATCH, and the wallet stays as it was', async () => {
+    const { config, creates, snapshots } = reuseSetup({
+      vssBackup: VSS_BACKUP,
+    });
+    const wallet = await RgbLibWeb.create(
+      vssConfig(config, { reuseAddresses: false })
+    );
+    const before = snapshots().get(STORED);
+    await assert.rejects(
+      wallet.restoreFromVss({ overwrite: true }),
+      (error) => {
+        assert.ok(isEngineError(error, 'WALLET_SETTING_MISMATCH'));
+        assert.equal(error.operation, 'restoreFromVss');
+        assert.deepEqual(
+          [error.setting, error.expected, error.provided],
+          ['reuseAddresses', 'true', 'false']
+        );
+        return true;
+      }
+    );
+    assert.equal(snapshots().get(STORED), before);
+    assert.deepEqual(creates(), [[false, false]]);
+    assert.ok(Array.isArray((await wallet.listAssets()).nia));
+    await wallet.destroy();
+  });
+
+  it('a failure after the reopen puts the old wallet back and reopens it', async () => {
+    const { config, runtime, creates, snapshots } = reuseSetup({
+      vssBackup: VSS_BACKUP,
+    });
+    const wallet = await RgbLibWeb.create(vssConfig(config));
+    const before = snapshots().get(STORED);
+    const restoreFromStore = runtime.wallet.restoreFromStore;
+    let calls = 0;
+    runtime.wallet.restoreFromStore = async () => {
+      calls += 1;
+      if (calls === 2)
+        throw rgbLibError('BackupStoreError', 'Backup store error: down', {
+          details: 'down',
+        });
+      return restoreFromStore();
+    };
+    await assert.rejects(wallet.restoreFromVss({ overwrite: true }), (error) =>
+      isEngineError(error)
+    );
+    assert.equal(snapshots().get(STORED), before);
+    assert.deepEqual(creates(), [
+      [false, false],
+      [true, false],
+      [false, false],
+    ]);
+    assert.equal(snapshots().get(STASH), undefined);
+    assert.ok(Array.isArray((await wallet.listAssets()).nia));
+    await wallet.destroy();
+  });
+  it('a tab closed mid-restore loses nothing: the next open puts the previous wallet back', async () => {
+    const { config, runtime, snapshots, names } = reuseSetup({
+      vssBackup: VSS_BACKUP,
+    });
+    const wallet = await RgbLibWeb.create(vssConfig(config));
+    const before = snapshots().get(STORED);
+    const restoreFromStore = runtime.wallet.restoreFromStore;
+    let calls = 0;
+    // The second restore (after the reopen) never ends: the tab is closed.
+    runtime.wallet.restoreFromStore = async () => {
+      calls += 1;
+      if (calls === 2) return new Promise(() => {});
+      return restoreFromStore();
+    };
+    void wallet.restoreFromVss({ overwrite: true }).catch(() => {});
+    for (let i = 0; i < 200 && calls < 2; i++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(calls, 2);
+    // The previous state is in IndexedDB, not only in memory.
+    assert.equal(snapshots().get(STASH), before);
+    assert.notEqual(snapshots().get(STORED), before);
+    // A new page opens the wallet: the stash goes back first.
+    runtime.wallet.restoreFromStore = restoreFromStore;
+    const reopened = await RgbLibWeb.create(vssConfig(config));
+    assert.equal(snapshots().get(STORED), before);
+    assert.equal(snapshots().get(STASH), undefined);
+    assert.ok(names().includes('restoreFromStore'));
+    await reopened.destroy();
+  });
+});

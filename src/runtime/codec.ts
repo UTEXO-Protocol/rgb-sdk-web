@@ -5,8 +5,9 @@
  * - `decode*`: raw `unknown` → an internal value with exact numbers (u64 and
  *   i64 stay BigInt). Checks containers, types, Rust ranges and enum
  *   variants; fails with INVALID_NATIVE_RESPONSE.
- * - `public*`: an internal value → the core type. Converts BigInt to
- *   `number` and fails with AMOUNT_OVERFLOW when it does not fit.
+ * - `public*`: an internal value → the core type. RGB amounts stay `bigint`
+ *   (core contract v2); sats, timestamps and other counts become `number`,
+ *   with AMOUNT_OVERFLOW if one does not fit (sats always do).
  *
  * `FIELDS` classifies every field of every runtime struct. The decoders read
  * only the fields it marks `mapped` or `internal`; other keys are ignored,
@@ -43,6 +44,7 @@ import type {
   VssBackupInfo,
 } from '@utexo/rgb-sdk-core';
 import type {
+  ConsignmentAmountTag,
   ConsignmentBridgeLocation,
   ConsignmentEvmContract,
   ConsignmentGenesis,
@@ -50,6 +52,7 @@ import type {
   ConsignmentInspection,
   ConsignmentOutput,
   ConsignmentRejectList,
+  ConsignmentTaggedValue,
   ConsignmentTransition,
   ConsignmentValidationWarning,
   ConsignmentWitness,
@@ -813,7 +816,10 @@ function known<T extends string>(
 
 // ── public number projection ────────────────────────────────────────────────
 
-/** An exact integer as a core `number`, or AMOUNT_OVERFLOW. */
+/**
+ * An exact integer that is not an RGB amount (sats, a timestamp) as a core
+ * `number`, or AMOUNT_OVERFLOW. RGB amounts stay `bigint`.
+ */
 export function toNumber(value: bigint, field: string): number {
   if (value > SAFE || value < -SAFE)
     throw new RgbLibWebError(
@@ -869,17 +875,9 @@ export function encodeAssignment(value: Assignment): unknown {
   return value.amount === null ? value.type : { [value.type]: value.amount };
 }
 
-/** `amountBaseUnits` is exact; `amount` only when it fits a `number`. */
-function amountFields(total: bigint) {
-  return {
-    amountBaseUnits: total.toString(),
-    ...(total <= SAFE && { amount: Number(total) }),
-  };
-}
-
 export function publicAssignment(value: Assignment): WalletAssignment {
   if (value.amount === null) return { type: value.type };
-  return { type: value.type, ...amountFields(value.amount) };
+  return { type: value.type, amount: value.amount };
 }
 
 // ── balances, unspents, transactions ────────────────────────────────────────
@@ -898,7 +896,16 @@ export function decodeBalance(value: unknown): Balance {
     spendable: big(v.spendable, 'spendable balance'),
   };
 }
+/** An RGB balance: exact `bigint`s, as rgb-lib gives them. */
 export function publicBalance(value: Balance) {
+  return {
+    settled: value.settled,
+    future: value.future,
+    spendable: value.spendable,
+  };
+}
+/** A BTC balance keychain in sats: `number`s (21e14 < 2^53). */
+function publicSatBalance(value: Balance) {
   return {
     settled: toNumber(value.settled, 'settled'),
     future: toNumber(value.future, 'future'),
@@ -919,8 +926,8 @@ export function decodeBtcBalance(value: unknown): BtcBalance {
 }
 export function publicBtcBalance(value: BtcBalance) {
   return {
-    vanilla: publicBalance(value.vanilla),
-    colored: publicBalance(value.colored),
+    vanilla: publicSatBalance(value.vanilla),
+    colored: publicSatBalance(value.colored),
   };
 }
 
@@ -1265,12 +1272,9 @@ export function decodeAssetMetadata(value: unknown): AssetMetadata {
     ...(ticker !== null ? { ticker } : {}),
     ...(details !== null ? { details } : {}),
     timestamp: toNumber(big(v.timestamp, 'timestamp', true), 'timestamp'),
-    initialSupply: big(v.initialSupply, 'initial supply').toString(),
-    maxSupply: big(v.maxSupply, 'max supply').toString(),
-    knownCirculatingSupply: big(
-      v.knownCirculatingSupply,
-      'circulating supply'
-    ).toString(),
+    initialSupply: big(v.initialSupply, 'initial supply'),
+    maxSupply: big(v.maxSupply, 'max supply'),
+    knownCirculatingSupply: big(v.knownCirculatingSupply, 'circulating supply'),
     ...(url !== null ? { rejectListUrl: url } : {}),
     ...(from !== null ? { linkedFromContract: from } : {}),
     ...(to !== null ? { linkedToContract: to } : {}),
@@ -1307,19 +1311,16 @@ export function publicNia(value: AssetNia): AssetNIA {
   return {
     ...publicBase(value),
     ticker: value.ticker,
-    issuedSupply: toNumber(value.issuedSupply, 'issuedSupply'),
+    issuedSupply: value.issuedSupply,
   };
 }
 export function publicIfa(value: AssetIfaExact): AssetIfa {
   return {
     ...publicBase(value),
     ticker: value.ticker,
-    initialSupply: toNumber(value.initialSupply, 'initialSupply'),
-    maxSupply: toNumber(value.maxSupply, 'maxSupply'),
-    knownCirculatingSupply: toNumber(
-      value.knownCirculatingSupply,
-      'knownCirculatingSupply'
-    ),
+    initialSupply: value.initialSupply,
+    maxSupply: value.maxSupply,
+    knownCirculatingSupply: value.knownCirculatingSupply,
     rejectListUrl: value.rejectListUrl ?? undefined,
   };
 }
@@ -1327,10 +1328,7 @@ export function publicBfa(value: AssetBfaExact): AssetBfa {
   return {
     ...publicBase(value),
     ticker: value.ticker,
-    knownCirculatingSupply: toNumber(
-      value.knownCirculatingSupply,
-      'knownCirculatingSupply'
-    ),
+    knownCirculatingSupply: value.knownCirculatingSupply,
     rejectListUrl: value.rejectListUrl ?? undefined,
   };
 }
@@ -1366,7 +1364,7 @@ export function publicUda(value: AssetUda): AssetUDA {
 export function publicCfa(value: AssetCfa): AssetCFA {
   return {
     ...publicBase(value),
-    issuedSupply: toNumber(value.issuedSupply, 'issuedSupply'),
+    issuedSupply: value.issuedSupply,
   };
 }
 export function publicAssets(value: Assets): WalletListAssets {
@@ -1501,7 +1499,7 @@ export function publicTransfer(value: Transfer): WalletTransfer {
       ? publicAssignment(value.requestedAssignment)
       : undefined,
     assignments: value.assignments.map(publicAssignment),
-    ...(total !== undefined && amountFields(total)),
+    ...(total !== undefined && { amount: total }),
     txid: value.txid ?? undefined,
     recipientId: value.recipientId ?? undefined,
     receiveUtxo: value.receiveUtxo ?? undefined,
@@ -1662,7 +1660,8 @@ export interface Operation {
 /**
  * `getReceivedMint`: the checked mints of the recipient, one per transfer.
  * An invoice of this engine takes one transfer, so there is none (undefined)
- * or one: its lock terms, u64 as decimal strings. More than one is refused.
+ * or one: its lock terms, the RGB amount as `bigint` and the EVM values as
+ * exact decimal strings. More than one is refused.
  */
 export function decodeReceivedMints(value: unknown): ReceivedMint | undefined {
   const mints = list(value, 'received mints');
@@ -1676,7 +1675,7 @@ function decodeReceivedMint(value: unknown): ReceivedMint {
   return {
     opid: str(v.opid, 'opid'),
     lockId: str(v.lockId, 'lock id'),
-    amount: big(v.amount, 'amount').toString(),
+    amount: big(v.amount, 'amount'),
     beforeBlock: big(v.beforeBlock, 'before block').toString(),
     evmChainId: big(v.evmChainId, 'EVM chain id').toString(),
     bridgeContract: str(v.bridgeContract, 'bridge contract'),
@@ -2022,21 +2021,28 @@ function decodeInput(value: unknown): ConsignmentInput {
 
 /** The variants that hold a `String`; the others hold a `u64`. */
 const TEXT_VALUES: readonly string[] = ['BurnReason', 'LinkedToContract'];
+/** The `u64` variants that are RGB amounts: `bigint`. `BeforeBlock` is not. */
+const AMOUNT_VALUES: readonly string[] = [
+  'IssuedSupply',
+  'BurnedAsset',
+  'BurnedInflation',
+  'AllowedInflation',
+] satisfies readonly ConsignmentAmountTag[];
 
 /** `TransitionGlobal` and `TransitionMetadata`: `{ Variant: value }`. */
 function decodeTaggedValue<T extends string>(
   value: unknown,
   variants: readonly T[],
   field: string
-): { type: T; value: string } {
+): ConsignmentTaggedValue<T> {
   const [variant, inner] = tagged(value, field);
   const type = known(variant, variants, field);
-  return {
-    type,
-    value: TEXT_VALUES.includes(type)
-      ? str(inner, `${field} value`)
-      : big(inner, `${field} value`).toString(),
-  };
+  const decoded = TEXT_VALUES.includes(type)
+    ? str(inner, `${field} value`)
+    : AMOUNT_VALUES.includes(type)
+      ? big(inner, `${field} value`)
+      : big(inner, `${field} value`).toString();
+  return { type, value: decoded } as ConsignmentTaggedValue<T>;
 }
 
 function decodeTransition(value: unknown): ConsignmentTransition {
@@ -2109,8 +2115,8 @@ function decodeGenesis(value: unknown): ConsignmentGenesis {
     ...some('ticker', ticker),
     ...some('details', details),
     precision: int(v.precision, 'precision', 'u8'),
-    ...some('issuedSupply', issued === null ? null : issued.toString()),
-    ...some('maxSupply', max === null ? null : max.toString()),
+    ...some('issuedSupply', issued),
+    ...some('maxSupply', max),
     ...some('linkedFromContract', from),
     ...some(
       'bridgeLocation',
@@ -2131,7 +2137,10 @@ function decodeGenesis(value: unknown): ConsignmentGenesis {
   };
 }
 
-/** `inspectConsignment`: the public inspection. u64 values are decimal strings. */
+/**
+ * `inspectConsignment`: the public inspection. RGB amounts are `bigint`;
+ * other u64 values (EVM chain IDs and blocks, blindings) are decimal strings.
+ */
 export function decodeConsignmentInspection(
   value: unknown
 ): ConsignmentInspection {

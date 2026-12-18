@@ -95,10 +95,10 @@ describe('RgbLibWeb.inspectConsignment', () => {
     );
   });
 
-  it('decodes the result: u64 as strings, absent fields left out', async () => {
+  it('decodes the result: amounts as bigint, other u64 as strings, absent fields left out', async () => {
     const { value } = await inspect(BYTES);
     assert.equal(value.assetSchema, 'Nia');
-    assert.equal(value.genesis.issuedSupply, '1500');
+    assert.equal(value.genesis.issuedSupply, 1500n);
     assert.equal('maxSupply' in value.genesis, false);
     const [witness] = value.witnesses;
     assert.equal(witness.closeMethod, 'OpretFirst');
@@ -279,7 +279,15 @@ describe('RgbLibWeb.validateConsignment', () => {
     assert.deepEqual(runtime.calls[0].args[1], {
       Esplora: { url: 'https://dev.esplora-01.mint.utexo.com' },
     });
-    for (const network of ['regtest', 'signet_custom', 'mainnet']) {
+    const main = runtimeWith(wire());
+    await RgbLibWeb.validateConsignment(BYTES, {
+      network: 'mainnet',
+      runtime: main,
+    });
+    assert.deepEqual(main.calls[0].args[1], {
+      Esplora: { url: 'https://esplora-01.mint.utexo.com' },
+    });
+    for (const network of ['regtest', 'signet_custom', 'signet']) {
       await rejects(
         RgbLibWeb.validateConsignment(BYTES, { network, runtime: fake() }),
         'INVALID_CONFIG'

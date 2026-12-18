@@ -113,7 +113,7 @@ test('G: a wallet backed up to VSS restores into an empty profile, and it works'
     });
     expect(
       (await wcall(other, 'getAssetBalance', source.assetId)).settled
-    ).toBe(55);
+    ).toBe(55n);
     const late = await wcallError(other, 'restoreFromVss');
     expect(late.code).toBe('WALLET_INVALID_STATE');
 

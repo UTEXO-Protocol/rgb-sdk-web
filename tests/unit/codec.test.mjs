@@ -187,21 +187,17 @@ describe('transfer amounts', () => {
         { ...base, kind, requestedAssignment: requested, assignments },
       ]);
       const transfer = codec.publicTransfer(decoded);
-      assert.equal(transfer.amountBaseUnits, amount?.toString());
-      assert.equal(
-        transfer.amount,
-        amount !== undefined && amount <= BigInt(Number.MAX_SAFE_INTEGER)
-          ? Number(amount)
-          : undefined
-      );
+      // Exact at any size (contract v2): bigint, no amountBaseUnits.
+      assert.equal(transfer.amount, amount);
+      assert.equal('amountBaseUnits' in transfer, false);
       // The fields of rgb-lib stay as they are.
       assert.equal(
         transfer.requestedAssignment?.type,
         decoded.requestedAssignment?.type
       );
       assert.deepEqual(
-        transfer.assignments.map((a) => [a.type, a.amountBaseUnits]),
-        decoded.assignments.map((a) => [a.type, a.amount?.toString()])
+        transfer.assignments.map((a) => [a.type, a.amount]),
+        decoded.assignments.map((a) => [a.type, a.amount ?? undefined])
       );
     });
 
@@ -210,19 +206,19 @@ describe('transfer amounts', () => {
     const amounts = (label) =>
       captured(label)
         .map(codec.publicTransfer)
-        .map((t) => [t.kind, t.amountBaseUnits]);
+        .map((t) => [t.kind, t.amount]);
     assert.deepEqual(amounts('sender: pending sends'), [
-      ['Issuance', '1500'],
-      ['Send', '100'],
-      ['Send', '50'],
+      ['Issuance', 1500n],
+      ['Send', 100n],
+      ['Send', 50n],
     ]);
     assert.deepEqual(amounts('sender: settled sends'), [
-      ['Issuance', '500'],
-      ['Inflation', '200'],
+      ['Issuance', 500n],
+      ['Inflation', 200n],
     ]);
     assert.deepEqual(amounts('receiver: settled receives'), [
-      ['ReceiveBlind', '100'],
-      ['ReceiveWitness', '50'],
+      ['ReceiveBlind', 100n],
+      ['ReceiveWitness', 50n],
     ]);
   });
 });

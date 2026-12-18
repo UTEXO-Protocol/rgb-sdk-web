@@ -23,7 +23,7 @@ This package has no Lightning.
 ## Installation
 
 ```bash
-npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.12
+npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.13
 ```
 
 ## Bundler setup
@@ -105,6 +105,16 @@ const { invoice, recipientId } = await wallet.onchainReceive({
 
 `witnessReceive()` and `blindReceive()` are shortcuts for the two kinds.
 
+- `expirationTimestamp` (Unix seconds) sets an absolute expiry instead of
+  `durationSeconds` (default one day from now); `durationSeconds` is then
+  ignored. rgb-lib takes from now to ten years ahead; a past expiry is
+  `INVALID_PARAMS` (core `validateReceiveExpiration`).
+- `transportEndpoints` names the proxy the invoice gives the sender, e.g.
+  `['rpcs://proxy.example.com/json-rpc']`; default: the wallet's
+  `proxyEndpoint`. rgb-lib takes at most one endpoint (core
+  `validateTransportEndpoints`); for an invoice with none, pass
+  `outOfBand: true` (see [Engine-only methods](#engine-only-methods)).
+
 ## Send RGB assets
 
 ```ts
@@ -131,8 +141,45 @@ if (transfer?.status === 'Settled') {
 }
 ```
 
+`refresh({ assetId, filter })` refreshes only the transfers of one asset, or
+those that match a filter: `{ status, incoming: boolean }`, with any of
+rgb-lib's refresh statuses: `WaitingCounterparty`, `WaitingSafeHeight`,
+`WaitingBroadcast`, `WaitingConfirmations`.
+
 A transfer that cannot complete becomes `Failed`; `failTransfers()` marks
 stuck pending transfers as failed.
+
+### Pay several invoices in one transaction
+
+```ts
+const { txid, batchTransferIdx } = await wallet.onchainSendBatch({
+  recipients: [
+    { invoice: invoiceA, amount: 100n },
+    { invoice: invoiceB, amount: 50n },
+    { invoice: invoiceC, witnessData: { amountSat: 1000 } }, // amount in the invoice
+  ],
+  feeRate: 2,
+});
+```
+
+- One Bitcoin transaction pays every recipient; recipients of the same asset
+  go into one entry of rgb-lib's recipient map. Each recipient follows
+  `onchainSend`'s rules, a UDA from a blank invoice included.
+- An empty list, a recipient that appears twice, or an asset that neither the
+  invoice nor `assetId` names is `INVALID_PARAMS`, checked before any network
+  call (`assetId: null` is the same as leaving it out). An invoice with no
+  transport endpoint is `UNSUPPORTED_CAPABILITY`: pay it on its own with
+  `onchainSend({ outOfBand: true })`.
+- `expirationTimestamp` sets the transfers' expiry; by default they expire
+  10 minutes before the earliest invoice does, or in one hour. rgb-lib's
+  bounds, checked before any network call (core `validateSendExpiration`):
+  at least 5 minutes and at most ten years from now, and, unless a
+  `donation`, at least 10 minutes before the earliest invoice expiry. An
+  invoice that expires within 15 minutes is refused.
+- `beginEnd.onchainSendBatchBegin(params)` resolves with
+  `{ psbt, batchTransferIdx }` and reserves the inputs; finish with
+  `beginEnd.onchainSendEnd({ signedPsbt })`, or release them with
+  `failTransfers({ batchTransferIdx })`.
 
 ## Send Bitcoin
 
@@ -155,16 +202,26 @@ const asset = await wallet.issueAssetNia({
 
 - `amount` and `amounts` are in the asset's smallest units. With
   `precision: 2`, `100_000` is 1000.00 of the asset.
+- RGB amounts are u64, exact at any size: every RGB amount the wallet returns
+  (balances, supplies, transfer and assignment amounts) is a `bigint`, and
+  inputs take a safe-integer `number`, a `bigint` or a decimal string
+  (`'18446744073709551615'`). Anything else, or a value above u64::MAX, is
+  `INVALID_AMOUNT` before any call; so is an issuance whose total (with the
+  inflation amounts) is above u64::MAX. BTC amounts in sats stay `number`.
+  `JSON.stringify` throws on a `bigint`: convert with `String()` first.
 - `feeRate` is in sat/vB.
 - `issueAssetIfa()` issues an inflatable asset, and `inflate()` issues more of
-  it.
+  it. `linkRight: true` issues a link right with it, `linkedFromContract`
+  names the contract it is linked from, and `skipContractChecks: true` skips
+  rgb-lib's checks of that contract (only for one the wallet does not know).
+  Mainnet needs `allowRecklessSchemas` for IFA.
 
 ## Burn an asset
 
 ```ts
 const { txid } = await wallet.burn({
   assetId: asset.assetId,
-  amount: '500', // exact decimal string, smallest units
+  amount: 500n, // smallest units: a number, bigint or decimal string
   feeRate: 2,
   minConfirmations: 1,
   // burnRecipient: optional 32-byte commitment as 64 hex characters
@@ -192,7 +249,7 @@ const proof = await wallet.getConsignment(asset.assetId, txid);
 ```ts
 const begun = await wallet.beginEnd.burnBegin({
   assetId: asset.assetId,
-  amount: '500',
+  amount: 500n,
   feeRate: 2,
   minConfirmations: 1,
 });
@@ -209,8 +266,10 @@ const { txid } = await wallet.beginEnd.burnEnd({ signedPsbt });
   resolves with the result if the burn was already submitted.
 - The wallet cannot return a PSBT later, so keeping the signed one is up to
   your app. A watch-only wallet has no `wallet.psbt`: sign elsewhere.
-- RGB sends work the same way with `onchainSendBegin` and `onchainSendEnd`;
-  fee details for any PSBT come from `wallet.psbt.estimateFee(psbt)`. One
+- RGB sends work the same way with `onchainSendBegin`, which resolves with
+  `{ psbt, batchTransferIdx }` (release a declined send with
+  `failTransfers({ batchTransferIdx })`), and `onchainSendEnd`; fee details
+  for any PSBT come from `wallet.psbt.estimateFee(psbt)`. One
   exception: if an end could not post the consignment after the signed TX
   was registered, the sender proxy revokes the TX and the send can never
   complete. The next `onchainSendEnd` with that PSBT rejects with
@@ -245,6 +304,28 @@ await wallet.beginEnd.abortPendingVanillaTx(txid);
   transaction's status.
 - Do not abort everything on startup: another review may still be open.
 
+## Empty the wallet
+
+`drainTo` is rgb-lib's: it spends **every** UTXO of the wallet, the colored
+ones too, to one address. **It destroys every RGB asset of the wallet** for
+good, so it needs `destroyAssets: true`; without it the call rejects with
+`INVALID_PARAMS` before anything else. To move BTC only, use `sendBtc`.
+
+```ts
+const txid = await wallet.drainTo({
+  address,
+  feeRate: 2,
+  destroyAssets: true, // the wallet's RGB assets are lost
+});
+```
+
+- `beginEnd.drainToBegin(params)` returns the unsigned PSBT and reserves the
+  inputs (a watch-only wallet can call it); `beginEnd.drainToEnd({ signedPsbt })`
+  broadcasts it and resolves with the txid. Release a declined drain with
+  `abortPendingVanillaTx(getPsbtTxid(psbt))`.
+- `deleteTransfers({ batchTransferIdx?, noAssetOnly? })` removes failed
+  transfers from the wallet; it resolves `true` when it deleted any.
+
 ## Check a received BFA mint
 
 Before a bridge user pays the EVM lock of a mint, the receiving wallet can
@@ -260,7 +341,8 @@ const mint = await wallet.getReceivedMint(recipientId, {
 
 - `recipientId` is the one from the wallet's own `witnessReceive()` or
   `blindReceive()`.
-- Integer fields are decimal strings; parse them with `BigInt`.
+- `amount` is a `bigint`; the EVM fields (`beforeBlock`, `evmChainId`) are
+  decimal strings, parse them with `BigInt`.
 - `refreshIncoming` refreshes pending incoming transfers only, not sends.
 - `assetId` is read from the consignment the runtime checked, as on React
   Native, so an invoice without an asset works too. The mint's `opid` must be
@@ -285,7 +367,11 @@ const inspection = await RgbLibWeb.inspectConsignment(consignment);
 - `validateConsignmentOffchain` rejects with `UNSUPPORTED_CAPABILITY` since
   `@utexo/rgb-lib-wasm` 1.0.0-beta.8, which removed the offchain validator;
   use `validateConsignment`.
-- Amounts and other 64-bit integers are decimal strings, as elsewhere.
+- RGB amounts are `bigint`, as elsewhere: assignment amounts, the genesis
+  `issuedSupply` and `maxSupply`, and the amount entries of `globals` and
+  `metadata` (`IssuedSupply`, `BurnedAsset`, `BurnedInflation`,
+  `AllowedInflation`). The other 64-bit integers (blinding, EVM chain IDs,
+  the EVM block `BeforeBlock`) are decimal strings.
 - Pass `{ runtime }` or `{ wasmUrl }` to load the runtime from elsewhere, as
   in the wallet config.
 
@@ -310,8 +396,8 @@ if (result.valid) {
 }
 ```
 
-- `indexerUrl` defaults to the network's Esplora server; on regtest,
-  signet_custom, signet and mainnet there is none in the browser, so pass one.
+- `indexerUrl` defaults to the network's Esplora server. Supply an Esplora
+  URL on `regtest`, `signet_custom` and `signet`.
 - `txid` takes a witness that may not be broadcast yet from the consignment
   (its status is `tentative`, `fromConsignment: true`).
 - `minConfirmations` (0 to 255) adds an `unsafeHistory` warning for
@@ -332,7 +418,7 @@ if (result.valid) {
 ```ts
 const btc = await wallet.getBtcBalance();
 const { nia, ifa, uda, cfa } = await wallet.listAssets();
-const balance = await wallet.getAssetBalance(assetId); // settled, future, spendable
+const balance = await wallet.getAssetBalance(assetId); // settled, future, spendable: bigint
 const transfers = await wallet.listTransfers(assetId);
 const transactions = await wallet.listTransactions();
 ```
@@ -431,24 +517,24 @@ fixed in this SDK:
 
 One object for `RgbLibWeb.create(config)` and `new RgbLibWeb(config)`:
 
-| Field                                              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `signet_custom`, `regtest` or `utexo`                                                                                                                                                                                                                                                                                                                                                                                       |
-| `mnemonic`                                         | the wallet mnemonic; or use `keys`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `keys`                                             | a function or `{ getMnemonic }` that returns the mnemonic on `init()`, optionally with public keys that must match; or public keys alone for a watch-only wallet                                                                                                                                                                                                                                                                                                        |
-| `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                                                                                                                                                                                                                                                                 |
-| `dataDir`                                          | IndexedDB key prefix. Default `':memory:'`, which is a prefix too: the state is still saved to IndexedDB and restored with the same keys                                                                                                                                                                                                                                                                                                                                |
-| `allowRecklessSchemas`                             | rgb-lib's flag, default `false`. On mainnet rgb-lib opens IFA and BFA only with it; without it a mainnet wallet has NIA, UDA and CFA and the IFA and BFA calls reject with `UNSUPPORTED_CAPABILITY`. Other networks always have every schema                                                                                                                                                                                                                            |
-| `reuseAddresses`                                   | default `true` (as in wdk-wallet-rgb): `getAddress()` always returns the first vanilla address and the bitcoin change goes to it, so **all the wallet's bitcoin activity is linkable on-chain**; `false` gives a new address each time. Fixed when the wallet is created: opening it or restoring a VSS backup with another value fails with rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file (`INVALID_PARAMS`) |
-| `reuseColoredAddresses`                            | engine-only, default `false`: reuse the first colored address for the `createUtxos` UTXOs and the change of RGB operations, so **those outputs are linkable on-chain** (an inflation's new supply and a witness receive without an address still get new addresses). Fixed when the wallet is created, as `reuseAddresses`                                                                                                                                              |
-| `maxAllocationsPerUtxo`                            | default 5                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `indexerUrl` / `indexer`                           | Esplora server; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `proxyEndpoint`                                    | RGB proxy; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                                                                                                                                                                                                                                                     |
-| `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                                                                                                                                                                                                                                                       |
-| `vssUrl`                                           | VSS backup server; default UTEXO's dev server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                                                                                                                                                                                                                                                 |
-| `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                                                                                                                                                                                                                                                             |
+| Field                                              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `network`                                          | `mainnet`, `testnet`, `testnet4`, `signet`, `signet_custom`, `regtest` or `utexo`                                                                                                                                                                                                                                                                                                                                                                               |
+| `mnemonic`                                         | the wallet mnemonic; or use `keys`                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `keys`                                             | a function or `{ getMnemonic }` that returns the mnemonic on `init()`, optionally with public keys that must match; or public keys alone for a watch-only wallet                                                                                                                                                                                                                                                                                                |
+| `witnessVersion`                                   | `'taproot'` (default) or `'segwit-v0'`: the script type of the wallet's keys, as on React Native. It changes the keys and the wallet ID                                                                                                                                                                                                                                                                                                                         |
+| `dataDir`                                          | IndexedDB key prefix. Default `':memory:'`, which is a prefix too: the state is still saved to IndexedDB and restored with the same keys                                                                                                                                                                                                                                                                                                                        |
+| `allowRecklessSchemas`                             | rgb-lib's flag, default `false`. On mainnet rgb-lib opens IFA and BFA only with it; without it a mainnet wallet has NIA, UDA and CFA and the IFA and BFA calls reject with `UNSUPPORTED_CAPABILITY`. Other networks always have every schema                                                                                                                                                                                                                    |
+| `reuseAddresses`                                   | `true` makes `getAddress()` always return the first vanilla address and sends the bitcoin change to it, so **all the wallet's bitcoin activity is linkable on-chain**; `false` gives a new address each time. Fixed when the wallet is created. Left out: the value stored in the wallet or the backup being restored, `false` for a new wallet (as in rgb-lib-wasm and on React Native). Given: another value than the stored one is `WALLET_SETTING_MISMATCH` |
+| `reuseColoredAddresses`                            | engine-only, default `false`: reuse the first colored address for the `createUtxos` UTXOs and the change of RGB operations, so **those outputs are linkable on-chain** (an inflation's new supply and a witness receive without an address still get new addresses). Fixed when the wallet is created, as `reuseAddresses`                                                                                                                                      |
+| `maxAllocationsPerUtxo`                            | default 5                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `indexerUrl` / `indexer`                           | Esplora server; default per network                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `proxyEndpoint`                                    | RGB proxy; default per network                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `evmRpcUrls`, `evmMintLockBlocks`, `proxyAuthKeys` | BFA mint locks and proxy auth                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `wasmUrl`                                          | where to load `rgb_lib_wasm_bindings_bg.wasm` from; default next to the module's JS                                                                                                                                                                                                                                                                                                                                                                             |
+| `runtime`                                          | an initialized `@utexo/rgb-lib-wasm` module, or a test double; not with `wasmUrl`                                                                                                                                                                                                                                                                                                                                                                               |
+| `vssUrl`                                           | VSS backup server; default UTEXO's dev server (on regtest and signet_custom: off), `null` turns VSS off                                                                                                                                                                                                                                                                                                                                                         |
+| `vss`                                              | an explicit VSS identity `{ serverUrl, storeId, signingKey }` instead of the derived one; not with `vssUrl`                                                                                                                                                                                                                                                                                                                                                     |
 
 Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and
 `wasmUrl`.
@@ -457,8 +543,9 @@ Network defaults:
 
 | Network                        | Enough to set `network` alone?                                                |
 | ------------------------------ | ----------------------------------------------------------------------------- |
-| `testnet`, `testnet4`, `utexo` | Yes: UTEXO Esplora and proxy                                                  |
-| `mainnet`, `signet`            | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
+| `mainnet`, `utexo`             | Yes: UTEXO Esplora and proxy                                                  |
+| `testnet`, `testnet4`          | Yes: UTEXO Esplora and proxy                                                  |
+| `signet`                       | No: the default indexer is Electrum, so set `indexerUrl` to an Esplora server |
 | `regtest`                      | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
 | `signet_custom`                | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
 
@@ -476,25 +563,21 @@ each.
 `{ indexerProtocol: 'esplora' }`, and an Electrum URL (`ssl://`, `tcp://`) is
 `UNSUPPORTED_CAPABILITY` in the browser.
 
-### Upgrading from 1.0.0-beta.19
+### Upgrading from 1.0.0-beta.20
 
-1.0.0-beta.19 created every wallet without address reuse, and `reuseAddresses`
-now defaults to `true`. The value is fixed in the wallet, so a wallet, a VSS
-backup or a backup file made by beta.19 opens only with
-`reuseAddresses: false`; with the default, `init()` rejects with
-`NATIVE_ERROR` (`WalletSettingMismatch`) and `RgbLibWeb.restoreBackup()` with
-`INVALID_PARAMS`. Keep passing `reuseAddresses: false` for those wallets:
+A **new** wallet gets `reuseAddresses: false`, as in rgb-lib-wasm and on React
+Native (1.0.0-beta.20 created it with `true`). The value is fixed in the
+wallet and its backups, and an **existing** wallet keeps its own: with
+`reuseAddresses` left out, `init()`, `RgbLibWeb.restoreBackup()` and
+`restoreFromVss()` use the value stored in the wallet or the backup. So
+wallets, VSS backups and backup files of 1.0.0-beta.20 open unchanged, as do
+older ones and wallets moved between this engine and React Native.
 
-```ts
-const wallet = new RgbLibWeb({
-  network: 'utexo',
-  mnemonic,
-  reuseAddresses: false,
-});
-```
-
-Only a new wallet can use the default. `reuseColoredAddresses` was not in
-beta.19 and defaults to `false`, so it needs no change.
+Only an app that passes the option explicitly must match the stored value:
+`reuseAddresses: false` on a wallet beta.20 created with its default rejects
+with `WALLET_SETTING_MISMATCH` (see [Error handling](#error-handling)), before
+the wallet opens or a restore replaces anything. Leave the option out, or
+pass the stored value. The same holds for `reuseColoredAddresses`.
 
 ### One open wallet per browser profile
 
@@ -524,17 +607,18 @@ await wallet.syncWallet({ signal: controller.signal });
 
 ## API
 
-| Group     | Methods                                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lifecycle | `RgbLibWeb.create()`, `init()`, `unlock()` / `goOnline()`, `destroy()`, `isDisposed()`                                                                 |
-| Network   | `getNetwork()`, `getNetworkInfo()`, `getWalletIdentity()`, `estimateFeeRate()`, `checkIndexerUrl()`                                                    |
-| Bitcoin   | `getAddress()`, `getBtcBalance()`, `listUnspents()`, `createUtxos()`, `sendBtc()`                                                                      |
-| Assets    | `listAssets()`, `getAssetBalance()`, `getAssetMetadata()`, `issueAssetNia()`, `issueAssetIfa()`, `inflate()`                                           |
-| BFA       | `burn()`, `getBfaCapabilities()`, `getConsignment()`, `getReceivedMint()`                                                                              |
-| Approval  | `beginEnd` (begin/end flows, `burnBegin()`, `burnEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
-| Invoices  | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`                                                        |
-| Transfers | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                             |
-| Backup    | `exportBackup()`, static `RgbLibWeb.restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                        |
+| Group       | Methods                                                                                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lifecycle   | `RgbLibWeb.create()`, `init()`, `unlock()` / `goOnline()`, `destroy()`, `isDisposed()`                                                                                                                              |
+| Network     | `getNetwork()`, `getNetworkInfo()`, `getWalletIdentity()`, `estimateFeeRate()`, `checkIndexerUrl()`                                                                                                                 |
+| Bitcoin     | `getAddress()`, `getBtcBalance()`, `listUnspents()`, `createUtxos()`, `sendBtc()`                                                                                                                                   |
+| Assets      | `listAssets()`, `getAssetBalance()`, `getAssetMetadata()`, `issueAssetNia()`, `issueAssetIfa()`, `inflate()`                                                                                                        |
+| BFA         | `burn()`, `getBfaCapabilities()`, `getConsignment()`, `getReceivedMint()`                                                                                                                                           |
+| Approval    | `beginEnd` (begin/end flows, `onchainSendBatchBegin()`, `burnBegin()`, `burnEnd()`, `drainToBegin()`, `drainToEnd()`, `listPendingVanillaTxs()`, `abortPendingVanillaTx()`), `psbt` (`signPsbt()`, `estimateFee()`) |
+| Invoices    | `onchainReceive()`, `witnessReceive()`, `blindReceive()`, `decodeRGBInvoice()`, `onchainSend()`, `onchainSendBatch()`                                                                                               |
+| Transfers   | `listTransfers()`, `listTransactions()`, `refresh()`, `refreshWallet()`, `syncWallet()`, `failTransfers()`                                                                                                          |
+| Maintenance | `drainTo()`, `deleteTransfers()`; `beginEnd.drainToBegin()`, `beginEnd.drainToEnd()`                                                                                                                                |
+| Backup      | `exportBackup()`, static `RgbLibWeb.restoreBackup()`, `backupToVss()`, `restoreFromVss()`, `getVssBackupInfo()`                                                                                                     |
 
 ### Engine-only methods
 
@@ -544,17 +628,16 @@ expose. The new options of shared methods (`outOfBand`, `quota`,
 facade) as they are; the new methods are not on the facade: call them on
 `wallet.engine` (see [With the facade](#with-the-facade)).
 
-| Feature           | Methods and options                                                                                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Out of band       | `onchainSend({ outOfBand: true })`, `blindReceive` / `witnessReceive({ outOfBand: true })`, `provideOutOfBandAck()`, `provideOutOfBandConsignment()`                        |
-| Receive options   | `quota`, `receiveAmountPolicy`, `encryption`, and `address` (reuse an earlier witness receive's address)                                                                    |
-| UDA, CFA, BFA     | `issueAssetUdaFromBytes()`, `issueAssetCfaFromBytes()` (media as bytes), `issueAssetBfa()`; `listAssets()` and `onchainSend()` handle UDA and CFA                           |
-| Contracts         | `exportContract()`, `importContract()`                                                                                                                                      |
-| PSBT and keys     | `inspectPsbt()`, `getDescriptors()` (**holds the account private keys** of a wallet opened from a mnemonic)                                                                 |
-| Drain and cleanup | `drainWalletTo()`, `drainWalletBegin()`, `drainWalletEnd()` (spend every UTXO and **destroy the RGB assets**: `destroyAssets: true` is required), `deleteFailedTransfers()` |
-| Link              | `link()`, `linkBegin()`, `linkEnd()` (IFA and BFA)                                                                                                                          |
-| No wallet         | static `RgbLibWeb.checkProxyUrl()`, `RgbLibWeb.fillSpvProofs()`                                                                                                             |
-| Config            | `reuseColoredAddresses`                                                                                                                                                     |
+| Feature         | Methods and options                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Out of band     | `onchainSend({ outOfBand: true })`, `blindReceive` / `witnessReceive({ outOfBand: true })`, `provideOutOfBandAck()`, `provideOutOfBandConsignment()` |
+| Receive options | `quota`, `receiveAmountPolicy`, `encryption`, and `address` (reuse an earlier witness receive's address)                                             |
+| UDA, CFA, BFA   | `issueAssetUdaFromBytes()`, `issueAssetCfaFromBytes()` (media as bytes), `issueAssetBfa()`; `listAssets()` and `onchainSend()` handle UDA and CFA    |
+| Contracts       | `exportContract()`, `importContract()`                                                                                                               |
+| PSBT and keys   | `inspectPsbt()`, `getDescriptors()` (**holds the account private keys** of a wallet opened from a mnemonic)                                          |
+| Link            | `link()`, `linkBegin()`, `linkEnd()` (IFA and BFA)                                                                                                   |
+| No wallet       | static `RgbLibWeb.checkProxyUrl()`, `RgbLibWeb.fillSpvProofs()`                                                                                      |
+| Config          | `reuseColoredAddresses`                                                                                                                              |
 
 Out of band: the receiver makes an invoice with `outOfBand: true` (no
 transport endpoint), the sender pays it with `onchainSend({ outOfBand: true })`
@@ -586,12 +669,35 @@ try {
 }
 ```
 
-Common codes: `INVALID_CONFIG`, `INVALID_PARAMS`, `INSUFFICIENT_FUNDS`,
-`KEYS_UNAVAILABLE`, `CONSIGNMENT_NOT_FOUND`, `UNSUPPORTED_CAPABILITY` (for
-example sending from a watch-only wallet), `WALLET_INVALID_STATE`,
-`WALLET_STORAGE_IN_USE` (the wallet is open elsewhere), `ABORTED` (the call's
-`signal` fired), `SEND_CANCELLED` (a send that must begin again),
-`NATIVE_ERROR`.
+Common codes: `INVALID_CONFIG`, `INVALID_PARAMS`, `INVALID_AMOUNT`,
+`INSUFFICIENT_FUNDS`, `KEYS_UNAVAILABLE`, `CONSIGNMENT_NOT_FOUND`,
+`UNSUPPORTED_CAPABILITY` (for example sending from a watch-only wallet),
+`WALLET_INVALID_STATE`, `WALLET_SETTING_MISMATCH`, `WALLET_STORAGE_IN_USE`
+(the wallet is open elsewhere), `ABORTED` (the call's `signal` fired),
+`SEND_CANCELLED` (a send that must begin again), `NATIVE_ERROR`.
+
+`WALLET_SETTING_MISMATCH` means an option given to `init()`,
+`RgbLibWeb.restoreBackup()` or `restoreFromVss()` differs from the value the
+wallet or the backup was created with. The error has `setting` (the option
+name, e.g. `reuseAddresses`), `expected` (the stored value) and `provided`,
+as text. Find it with core's `findWalletSettingMismatch()`, which also looks
+in the `cause` chain, so the same code works with the React Native engine,
+which may wrap it in a failed restore:
+
+```ts
+import { findWalletSettingMismatch } from '@utexo/rgb-sdk-core';
+
+try {
+  await wallet.init();
+} catch (error) {
+  const mismatch = findWalletSettingMismatch(error);
+  if (mismatch?.setting === 'reuseAddresses') {
+    // leave reuseAddresses out to open with the stored value
+  } else {
+    throw error;
+  }
+}
+```
 
 ## With the facade
 

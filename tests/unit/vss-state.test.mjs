@@ -173,6 +173,7 @@ function fakeIndexedDb() {
   let created = false;
   const later = (fn) => queueMicrotask(fn);
   const db = {
+    objectStoreNames: { contains: () => created },
     createObjectStore() {
       created = true;
     },
@@ -188,6 +189,14 @@ function fakeIndexedDb() {
             const request = { result: undefined };
             later(() => {
               request.result = data.get(key);
+              later(() => tx.oncomplete?.());
+            });
+            return request;
+          },
+          delete(key) {
+            const request = { result: undefined };
+            later(() => {
+              data.delete(key);
               later(() => tx.oncomplete?.());
             });
             return request;

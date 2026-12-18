@@ -11,8 +11,12 @@ export class PageError extends Error {
   }
 }
 
+/** The page sends a bigint as { $bigint: '<decimal>' } (harness/main.mjs). */
+const reviveBigint = (_k, x) =>
+  typeof x?.$bigint === 'string' ? BigInt(x.$bigint) : x;
+
 function unwrap(json, what) {
-  const env = JSON.parse(json);
+  const env = JSON.parse(json, reviveBigint);
   if (!env.ok) throw new PageError(what, env.error);
   return env.value;
 }

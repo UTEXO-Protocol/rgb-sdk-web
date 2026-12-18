@@ -43,7 +43,8 @@ function keyHex(key) {
  * `overrides` replaces wallet methods by name, and the module's
  * `checkIndexerUrl`, `inspectConsignment`, `validateConsignment`,
  * `checkProxyUrl` and `fillSpvProofs` (`undefined` leaves one out); `invoice` sets what
- * `Invoice#invoiceData()` returns.
+ * `Invoice#invoiceData()` returns: a value, or a function of the invoice
+ * string for several invoices.
  */
 export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
   const {
@@ -433,7 +434,7 @@ export function createFakeRuntime({ overrides: all = {}, invoice } = {}) {
         this.value = value;
       }
       invoiceData() {
-        return invoice;
+        return typeof invoice === 'function' ? invoice(this.value) : invoice;
       }
       free() {}
     },

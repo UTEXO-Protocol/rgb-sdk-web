@@ -20,8 +20,15 @@
  * `runtime/codec.ts` (results), `config.ts` (`integer()`), `errors.ts`.
  */
 import {
+  InvalidAmountError,
+  U64_MAX,
   ValidationError,
+  normalizeAmount,
+  normalizeIssuanceAmounts,
   validateBurnParams,
+  validateReceiveExpiration,
+  validateSendExpiration,
+  validateTransportEndpoints,
   validateConsignmentLookup,
   seedFromMnemonic,
 } from '@utexo/rgb-sdk-core';
@@ -29,6 +36,7 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
+  AmountInput,
   BurnParams,
   BurnResult,
   CreateUtxosBeginRequestModel,
@@ -41,9 +49,13 @@ import type {
   IssueAssetIfaRequestModel,
   IssueAssetNiaRequestModel,
   ListAssetsOptions,
+  OnchainSendBatchRequestModel,
+  OnchainSendBeginResult,
   OnchainSendRequestModel,
   ReceiveAssignmentKind,
   ReceiveParams,
+  RefreshFilterStatus,
+  RefreshOptions,
   SendAssetEndRequestModel,
   SendBtcBeginRequestModel,
   SendBtcEndRequestModel,
@@ -89,64 +101,52 @@ function fail(message: string): never {
 }
 
 // ── input amounts ───────────────────────────────────────────────────────────
-// Ported from `@utexo/rgb-sdk-rn` (`rgb-lib/amounts.ts`). They return checked
-// decimal strings; the wire helpers below turn them into BigInt. No u64 is
-// ever rounded. Output numbers are decoded
-// in `runtime/codec.ts`.
+// Core's `normalizeAmount` / `normalizeIssuanceAmounts` (contract v2): a safe
+// integer `number`, a `bigint` or a decimal string, up to u64::MAX, as the
+// BigInt the runtime takes. Anything else is INVALID_AMOUNT. No u64 is ever
+// rounded. Output amounts are decoded in `runtime/codec.ts`.
 
-const U64_MAX = 0xffffffffffffffffn;
+/** An amount that must not be zero: INVALID_AMOUNT, as a bad value is. */
+function nonZero(value: bigint, field: string): bigint {
+  if (value === 0n)
+    throw new InvalidAmountError(`${field} must be at least 1`, field);
+  return value;
+}
 
-function u64(
-  value: number | bigint | string,
+/** A u64 input (an RGB amount or sats), checked, as the BigInt the runtime takes. */
+export function wireU64(
+  value: AmountInput,
   field: string,
   positive = false
-): string {
-  if (
-    (typeof value === 'number' &&
-      (!Number.isSafeInteger(value) || value < 0)) ||
-    (typeof value !== 'number' &&
-      typeof value !== 'bigint' &&
-      typeof value !== 'string') ||
-    !/^(0|[1-9]\d{0,19})$/.test(String(value))
-  ) {
-    throw new RgbLibWebError(
-      'INVALID_AMOUNT',
-      `${field} must be an exact unsigned integer`
-    );
-  }
-  const n = BigInt(value);
-  if (n > U64_MAX || (positive && n === 0n)) {
-    throw new RgbLibWebError(
-      'INVALID_AMOUNT',
-      `${field} is outside the supported u64 range`
-    );
-  }
-  return n.toString();
+): bigint {
+  const n = normalizeAmount(value, field);
+  return positive ? nonZero(n, field) : n;
+}
+
+/** Issuance or inflation amounts: each at least 1, their total at most u64::MAX. */
+function allocationAmounts(amounts: readonly AmountInput[], field: string) {
+  return normalizeIssuanceAmounts(amounts, field).map((n, i) =>
+    nonZero(n, `${field}[${i}]`)
+  );
 }
 
 /**
- * Converts issuance allocations and checks, before any WASM call, that the
- * supply (and max supply including inflation) fits the numeric public asset
- * model. Balances never exceed the max supply, so this bounds them too.
+ * Issuance allocations and inflation rights, checked before any WASM call:
+ * each at least 1, and the max supply (issued plus inflatable) at most
+ * u64::MAX, which bounds every balance of the asset too.
  */
 export function issuanceAmounts(
-  amounts: readonly (number | bigint | string)[],
-  inflationAmounts: readonly (number | bigint | string)[] = []
-): { amounts: string[]; inflationAmounts: string[] } {
-  const exact = amounts.map((n) => u64(n, 'amount', true));
-  const inflation = inflationAmounts.map((n) =>
-    u64(n, 'inflationAmount', true)
-  );
-  const total = [...exact, ...inflation].reduce(
-    (sum, n) => sum + BigInt(n),
-    0n
-  );
-  if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new RgbLibWebError(
-      'AMOUNT_OVERFLOW',
-      'Total issued and inflatable supply cannot be represented by the numeric SDK fields'
+  amounts: readonly AmountInput[],
+  inflationAmounts: readonly AmountInput[] = []
+): { amounts: bigint[]; inflationAmounts: bigint[] } {
+  const exact = allocationAmounts(amounts, 'amounts');
+  const inflation = allocationAmounts(inflationAmounts, 'inflationAmounts');
+  const total = [...exact, ...inflation].reduce((sum, n) => sum + n, 0n);
+  if (total > U64_MAX)
+    throw new InvalidAmountError(
+      `The total of amounts and inflationAmounts (${total}) is above u64::MAX (${U64_MAX})`,
+      'inflationAmounts'
     );
-  }
   return { amounts: exact, inflationAmounts: inflation };
 }
 
@@ -186,7 +186,7 @@ const RECEIVE_KINDS: Record<ReceiveAssignmentKind, 'amount' | 'none'> = {
 /** The invoice assignment for a receive; the same rules as React Native. */
 function resolveReceiveAssignment(
   kind: ReceiveAssignmentKind | undefined,
-  amount: number | undefined
+  amount: AmountInput | undefined
 ): ReceiveAssignmentKind {
   const resolved = kind ?? (amount === undefined ? 'Any' : 'Fungible');
   // Own keys only: "constructor" or "toString" are not kinds.
@@ -224,14 +224,6 @@ function validateAssetSchemas(schemas: unknown): string[] {
   return [...schemas];
 }
 
-/** A u64 input, checked (INVALID_AMOUNT), as the BigInt the runtime takes. */
-export function wireU64(
-  value: number | bigint | string,
-  field: string,
-  positive = false
-): bigint {
-  return BigInt(u64(value, field, positive));
-}
 export function wireFeeRate(value: number | undefined): bigint {
   return BigInt(feeRate(value));
 }
@@ -396,7 +388,7 @@ export const issueAssetNia = operation({
   prepare: (p: IssueAssetNiaRequestModel) => ({
     ticker: p.ticker,
     name: p.name,
-    amounts: issuanceAmounts(p.amounts).amounts.map((n) => BigInt(n)),
+    amounts: issuanceAmounts(p.amounts).amounts,
     precision: integer(p.precision, 'precision', 0, 18),
   }),
   async execute(s: WasmSession, v) {
@@ -409,16 +401,33 @@ export const issueAssetNia = operation({
   },
 });
 
+/** An optional boolean flag: omitted is `false`. */
+function flag(value: unknown, field: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean')
+    throw new ValidationError(`${field} must be a boolean`, field);
+  return value;
+}
+
 export const issueAssetIfa = operation({
   prepare: (p: IssueAssetIfaRequestModel) => {
     const exact = issuanceAmounts(p.amounts, p.inflationAmounts);
+    const from = p.linkedFromContract ?? null;
+    if (from !== null && (typeof from !== 'string' || from.length === 0))
+      throw new ValidationError(
+        'linkedFromContract must be a non-empty string or null',
+        'linkedFromContract'
+      );
     return {
       ticker: p.ticker,
       name: p.name,
-      amounts: exact.amounts.map((n) => BigInt(n)),
-      inflationAmounts: exact.inflationAmounts.map((n) => BigInt(n)),
+      amounts: exact.amounts,
+      inflationAmounts: exact.inflationAmounts,
       precision: integer(p.precision, 'precision', 0, 18),
       rejectListUrl: p.rejectListUrl ?? null,
+      linkRight: flag(p.linkRight, 'linkRight'),
+      linkedFromContract: from,
+      skipContractChecks: flag(p.skipContractChecks, 'skipContractChecks'),
     };
   },
   async execute(s: WasmSession, v) {
@@ -431,10 +440,9 @@ export const issueAssetIfa = operation({
           v.amounts,
           v.inflationAmounts,
           v.rejectListUrl,
-          // As on React Native: no link right, not linked from a contract.
-          false,
-          null,
-          false
+          v.linkRight,
+          v.linkedFromContract,
+          v.skipContractChecks
         )
       )
     );
@@ -445,7 +453,7 @@ export const issueAssetIfa = operation({
 export const inflate = operation({
   prepare: (p: InflateAssetIfaRequestModel) => ({
     assetId: p.assetId,
-    amounts: p.inflationAmounts.map((n) => wireU64(n, 'inflationAmount', true)),
+    amounts: allocationAmounts(p.inflationAmounts, 'inflationAmounts'),
     feeRate: wireFeeRate(p.feeRate),
     minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
   }),
@@ -554,6 +562,23 @@ export interface RgbLibWebReceiveOptions {
 }
 
 const RECEIVE_AMOUNT_POLICIES = ['Whatever', 'Exact', 'AtLeast'] as const;
+
+/**
+ * The invoice's transport endpoints (core `InvoiceRequest`); omitted is the
+ * connected proxy. rgb-lib takes at most one (core
+ * `validateTransportEndpoints`), and an empty list means out of band, which
+ * is `outOfBand: true` here.
+ */
+function transportEndpointsOf(value: unknown): string[] | null {
+  if (value === undefined) return null;
+  validateTransportEndpoints(value);
+  if (value.length === 0)
+    throw new ValidationError(
+      'transportEndpoints must not be empty; for an invoice without one pass outOfBand: true',
+      'transportEndpoints'
+    );
+  return [...value];
+}
 const ENCRYPTIONS = ['Required', 'Unsupported', 'Optional'] as const;
 
 function oneOf<T extends string>(
@@ -577,12 +602,15 @@ export const receive = operation({
   ) => {
     // The same check order as before the split: the first error is the same.
     const useWitness = witness ?? p.witness ?? true;
-    const duration = integer(
-      p.durationSeconds ?? 86400,
-      'durationSeconds',
-      1,
-      0xffffffff
-    );
+    // Absolute expiry (core InvoiceRequest): wins over durationSeconds, which
+    // is then not read. rgb-lib's bounds: now to ten years from now.
+    const expiresAt = p.expirationTimestamp;
+    if (expiresAt !== undefined) validateReceiveExpiration(expiresAt);
+    const duration =
+      expiresAt === undefined
+        ? integer(p.durationSeconds ?? 86400, 'durationSeconds', 1, 0xffffffff)
+        : 0;
+    const endpoints = transportEndpointsOf(p.transportEndpoints);
     const kind = resolveReceiveAssignment(p.assignmentKind, p.amount);
     const amount =
       p.amount === undefined ? null : wireU64(p.amount, 'amount', true);
@@ -632,11 +660,18 @@ export const receive = operation({
         'address needs a transport endpoint: not with outOfBand',
         'address'
       );
+    if (outOfBand && endpoints !== null)
+      throw new ValidationError(
+        'an out-of-band invoice has no transport endpoint: not with transportEndpoints',
+        'transportEndpoints'
+      );
     return {
       witness: useWitness,
       outOfBand,
       assetId: p.assetId ?? null,
       duration,
+      expiresAt: expiresAt ?? null,
+      endpoints,
       // An Assignment: { Fungible: n } and { InflationRight: n } carry the
       // amount; the other kinds are unit variants.
       assignment: amount === null ? kind : { [kind]: amount },
@@ -648,10 +683,9 @@ export const receive = operation({
     };
   },
   async execute(s: WasmSession, v, online: OnlineContext | undefined) {
-    // The expiry starts when the invoice is made.
-    const expiry = wireU64(
-      Math.floor(Date.now() / 1000) + v.duration,
-      'expirationTimestamp'
+    // An absolute expiry as given; else it starts when the invoice is made.
+    const expiry = BigInt(
+      v.expiresAt ?? Math.floor(Date.now() / 1000) + v.duration
     );
     // Without options: `Whatever` (any received amount is accepted, as
     // before beta.8), rgb-lib's encryption default and one transfer, as on
@@ -663,7 +697,7 @@ export const receive = operation({
       v.assignment,
       v.policy,
       expiry,
-      v.outOfBand ? [] : [online!.proxyEndpoint],
+      v.outOfBand ? [] : (v.endpoints ?? [online!.proxyEndpoint]),
       v.minConfirmations,
       v.encryption,
       v.quota,
@@ -701,6 +735,12 @@ export const decodeRGBInvoice = {
 const DEFAULT_SEND_EXPIRY_SECONDS = 3600n;
 /** Time left to detect the ACK and broadcast before the invoice expires. */
 const SEND_EXPIRY_MARGIN_SECONDS = 600n;
+/**
+ * rgb-lib's shortest transfer expiry from now (core `validateSendExpiration`).
+ * An invoice must expire after both: the derived expiry is the earliest
+ * invoice expiry less the margin.
+ */
+const SEND_MIN_LEAD_SECONDS = 300n;
 
 /**
  * Send options of rgb-lib-wasm beta.8 that React Native and WDK do not have,
@@ -746,7 +786,7 @@ function prepareSend(p: OnchainSendRequestModel & RgbLibWebSendOptions) {
     amount,
     witnessData,
     outOfBand: p.outOfBand ?? false,
-    donation: p.donation ?? false,
+    donation: flag(p.donation, 'donation'),
     feeRate: wireFeeRate(p.feeRate),
     minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
   };
@@ -772,35 +812,54 @@ function schemaOf(
   return codec.decodeAssetMetadata(metadata).assetSchema;
 }
 
-/** The Kotlin bridge's `send()` up to signing: invoice checks, then begin. */
-async function beginSend(
+/** One recipient of a send, checked against its invoice. */
+interface ResolvedRecipient {
+  asset: string;
+  recipientId: string;
+  /** The invoice's expiry, or null when it has none. */
+  invoiceExpiry: bigint | null;
+  /** rgb-lib-wasm's `Recipient`. */
+  wire: Record<string, unknown>;
+}
+
+/**
+ * The Kotlin bridge's invoice checks for one recipient: network, asset
+ * override, transport endpoint, the assignment rules (a blank invoice of a
+ * UDA moves its token: `NonFungible`, amount 1 or absent) and the expiry
+ * margin. Offline: it reads the invoice and the wallet's asset records only.
+ */
+function resolveRecipient(
   s: WasmSession,
-  v: ReturnType<typeof prepareSend>,
-  online: OnlineContext,
-  dryRun: boolean
-): Promise<string> {
-  const handle = s.connected();
-  const invoice = codec.decodeInvoice(s.invoiceData(v.invoice));
+  r: {
+    invoice: string;
+    assetId: string | null;
+    amount: bigint | null;
+    witnessData: unknown;
+    outOfBand: boolean;
+  },
+  operation: string
+): ResolvedRecipient {
+  const invoice = codec.decodeInvoice(s.invoiceData(r.invoice));
   if (invoice.wasmNetwork !== s.wasmNetwork)
     fail('Invoice network does not match wallet');
   if (
-    v.assetId !== null &&
+    r.assetId !== null &&
     invoice.assetId !== null &&
-    v.assetId !== invoice.assetId
+    r.assetId !== invoice.assetId
   )
     fail('Asset override does not match invoice');
   // rgb-lib-wasm beta.8 pays an invoice with no transport endpoint out of
   // band: the send waits for provideOutOfBandAck, which only RgbLibWeb has,
   // so the caller must ask for it, or the assets stay locked in the send.
-  if (invoice.transportEndpoints.length === 0 && !v.outOfBand)
+  if (invoice.transportEndpoints.length === 0 && !r.outOfBand)
     throw unsupported(
-      'onchainSend',
-      'the invoice has no transport endpoint, so it would be paid out of band; pass outOfBand: true to RgbLibWeb to do so'
+      operation,
+      'the invoice has no transport endpoint, so it would be paid out of band; pass outOfBand: true to RgbLibWeb onchainSend to do so'
     );
-  if (invoice.transportEndpoints.length > 0 && v.outOfBand)
+  if (invoice.transportEndpoints.length > 0 && r.outOfBand)
     fail('outOfBand: the invoice has a transport endpoint');
-  const asset = invoice.assetId ?? v.assetId ?? fail('Asset ID is required');
-  const n = v.amount;
+  const asset = invoice.assetId ?? r.assetId ?? fail('Asset ID is required');
+  const n = r.amount;
   let assignment: unknown;
   if (
     invoice.assignment.type === 'Any' &&
@@ -822,32 +881,64 @@ async function beginSend(
     assignment = codec.encodeAssignment(invoice.assignment);
   }
   const now = BigInt(Math.floor(Date.now() / 1000));
-  const invoiceExpiry = invoice.expirationTimestamp;
-  let expiry: bigint;
-  if (invoiceExpiry === null) expiry = now + DEFAULT_SEND_EXPIRY_SECONDS;
-  else if (invoiceExpiry <= now + SEND_EXPIRY_MARGIN_SECONDS)
+  if (
+    invoice.expirationTimestamp !== null &&
+    invoice.expirationTimestamp <=
+      now + SEND_EXPIRY_MARGIN_SECONDS + SEND_MIN_LEAD_SECONDS
+  )
     fail('Invoice expires too soon');
-  else expiry = invoiceExpiry - SEND_EXPIRY_MARGIN_SECONDS;
-  const recipient = {
+  return {
+    asset,
     recipientId: invoice.recipientId,
-    witnessData: v.witnessData,
-    assignment,
-    // rgb-lib-wasm beta.8 takes at most one endpoint per recipient
-    // (MAX_TRANSPORT_ENDPOINTS = 1); a native rgb-lib invoice may list up to
-    // three, in the receiver's order of preference: the first is used.
-    transportEndpoints: invoice.transportEndpoints.slice(0, 1),
-    publicKey: invoice.publicKey,
-    encryption: invoice.encryption,
-    expirationTimestamp: invoiceExpiry,
+    invoiceExpiry: invoice.expirationTimestamp,
+    wire: {
+      recipientId: invoice.recipientId,
+      witnessData: r.witnessData,
+      assignment,
+      // rgb-lib takes at most one endpoint per invoice
+      // (MAX_TRANSPORT_ENDPOINTS = 1); the first is the receiver's choice.
+      transportEndpoints: invoice.transportEndpoints.slice(0, 1),
+      publicKey: invoice.publicKey,
+      encryption: invoice.encryption,
+      expirationTimestamp: invoice.expirationTimestamp,
+    },
   };
+}
+
+/**
+ * The transfer expiry rgb-lib's `send` takes: the earliest invoice expiry
+ * less the margin to detect the ACK and broadcast, else rgb-lib's default of
+ * one hour from now.
+ */
+function sendExpiry(recipients: readonly ResolvedRecipient[]): bigint {
+  const expiries = recipients
+    .map((r) => r.invoiceExpiry)
+    .filter((e): e is bigint => e !== null);
+  if (expiries.length === 0)
+    return BigInt(Math.floor(Date.now() / 1000)) + DEFAULT_SEND_EXPIRY_SECONDS;
+  return (
+    expiries.reduce((min, e) => (e < min ? e : min)) -
+    SEND_EXPIRY_MARGIN_SECONDS
+  );
+}
+
+/** The Kotlin bridge's `send()` up to signing: invoice checks, then begin. */
+async function beginSend(
+  s: WasmSession,
+  v: ReturnType<typeof prepareSend>,
+  online: OnlineContext,
+  dryRun: boolean
+): Promise<SendBegun> {
+  const handle = s.connected();
+  const recipient = resolveRecipient(s, v, 'onchainSend');
   const begun = codec.record(
     await s.wallet.sendBegin(
       handle,
-      { [asset]: [recipient] },
+      { [recipient.asset]: [recipient.wire] },
       v.donation,
       v.feeRate,
       v.minConfirmations,
-      expiry,
+      sendExpiry([recipient]),
       online.proxyEndpoint,
       null,
       dryRun,
@@ -855,13 +946,213 @@ async function beginSend(
     ),
     'send begin result'
   );
-  return codec.str(begun.psbt, 'PSBT');
+  return sendBegun(begun);
 }
+
+/**
+ * rgb-lib's `SendBeginResult`: the PSBT, and the batch transfer the begin
+ * recorded (null for a dry run, which records nothing).
+ */
+interface SendBegun {
+  psbt: string;
+  batchTransferIdx: number | null;
+}
+
+function sendBegun(begun: Record<string, unknown>): SendBegun {
+  return {
+    psbt: codec.str(begun.psbt, 'PSBT'),
+    batchTransferIdx:
+      begun.batchTransferIdx === null || begun.batchTransferIdx === undefined
+        ? null
+        : codec.int(begun.batchTransferIdx, 'batch transfer idx', 'i32'),
+  };
+}
+
+/** What a send begin returns (core `OnchainSendBeginResult`). */
+function sendBeginResult(begun: SendBegun): OnchainSendBeginResult {
+  if (begun.batchTransferIdx === null)
+    throw new RgbLibWebError(
+      'INVALID_NATIVE_RESPONSE',
+      'The send begin recorded no batch transfer'
+    );
+  return { psbt: begun.psbt, batchTransferIdx: begun.batchTransferIdx };
+}
+
+// ── batch send (core onchainSendBatch, C4) ──────────────────────────────────
+
+/** The checked params of `onchainSendBatch` and `onchainSendBatchBegin`. */
+export interface PreparedBatch {
+  recipients: {
+    invoice: string;
+    assetId: string | null;
+    amount: bigint | null;
+    witnessData: { amountSat: bigint; blinding: bigint | null } | null;
+    outOfBand: false;
+  }[];
+  donation: boolean;
+  feeRate: bigint;
+  minConfirmations: number;
+  expirationTimestamp: bigint | null;
+}
+
+/** The recipients of a batch, checked against their invoices, by asset. */
+export interface ResolvedBatch {
+  recipientMap: Record<string, Record<string, unknown>[]>;
+  expiry: bigint;
+}
+
+function witnessDataOf(value: unknown, field: string) {
+  if (value === undefined || value === null) return null;
+  const w = value as { amountSat: AmountInput; blinding?: AmountInput };
+  return {
+    amountSat: wireU64(w.amountSat, `${field}.amountSat`, true),
+    blinding:
+      w.blinding === undefined
+        ? null
+        : wireU64(w.blinding, `${field}.blinding`),
+  };
+}
+
+/**
+ * `onchainSendBatch` in three parts: `prepare` (pure), `resolve` (one
+ * offline queued task: decodes every invoice and applies the rules of
+ * `onchainSend` to each, so a duplicate recipient or an unknown asset is
+ * refused before any network call), then `begin` and `execute` online.
+ */
+export const onchainSendBatch = {
+  prepare(p: OnchainSendBatchRequestModel): PreparedBatch {
+    if (!Array.isArray(p.recipients) || p.recipients.length === 0)
+      throw new ValidationError(
+        'recipients must be a non-empty array',
+        'recipients'
+      );
+    const recipients = p.recipients.map((r: unknown, i) => {
+      const field = `recipients[${i}]`;
+      if (typeof r !== 'object' || r === null)
+        throw new ValidationError(`${field} must be an object`, field);
+      const x = r as Record<string, unknown>;
+      if (typeof x.invoice !== 'string' || x.invoice.length === 0)
+        throw new ValidationError(
+          `${field}.invoice must be a non-empty string`,
+          `${field}.invoice`
+        );
+      // Absent: undefined or null, as on React Native (`nullableString`).
+      if (
+        x.assetId !== undefined &&
+        x.assetId !== null &&
+        (typeof x.assetId !== 'string' || x.assetId.length === 0)
+      )
+        throw new ValidationError(
+          `${field}.assetId must be a non-empty string`,
+          `${field}.assetId`
+        );
+      return {
+        invoice: x.invoice,
+        assetId: (x.assetId as string | undefined) ?? null,
+        amount:
+          x.amount === undefined
+            ? null
+            : wireU64(x.amount as AmountInput, `${field}.amount`, true),
+        witnessData: witnessDataOf(x.witnessData, `${field}.witnessData`),
+        outOfBand: false as const,
+      };
+    });
+    // Bounds in `resolve`: they depend on the invoices' expiry.
+    const expiresAt = p.expirationTimestamp;
+    if (
+      expiresAt !== undefined &&
+      (!Number.isSafeInteger(expiresAt) || expiresAt < 1)
+    )
+      throw new ValidationError(
+        'expirationTimestamp must be a positive integer of Unix seconds',
+        'expirationTimestamp'
+      );
+    return {
+      recipients,
+      donation: flag(p.donation, 'donation'),
+      feeRate: wireFeeRate(p.feeRate),
+      minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
+      expirationTimestamp: expiresAt === undefined ? null : BigInt(expiresAt),
+    };
+  },
+  resolve(s: WasmSession, v: PreparedBatch): ResolvedBatch {
+    const seen = new Set<string>();
+    const resolved = v.recipients.map((r, i) => {
+      const one = resolveRecipient(s, r, 'onchainSendBatch');
+      if (seen.has(one.recipientId))
+        fail(
+          `recipients[${i}]: recipient ${one.recipientId} appears more than once`
+        );
+      seen.add(one.recipientId);
+      return one;
+    });
+    // One entry per asset, recipients in the given order.
+    const recipientMap: Record<string, Record<string, unknown>[]> = {};
+    for (const r of resolved) (recipientMap[r.asset] ??= []).push(r.wire);
+    // rgb-lib's bounds, before any network call.
+    if (v.expirationTimestamp !== null)
+      validateSendExpiration(Number(v.expirationTimestamp), {
+        invoiceExpirations: resolved.map((r) =>
+          r.invoiceExpiry === null ? null : Number(r.invoiceExpiry)
+        ),
+        donation: v.donation,
+      });
+    return {
+      recipientMap,
+      expiry: v.expirationTimestamp ?? sendExpiry(resolved),
+    };
+  },
+  async begin(
+    s: WasmSession,
+    v: PreparedBatch,
+    batch: ResolvedBatch,
+    online: OnlineContext,
+    dryRun: boolean
+  ): Promise<SendBegun> {
+    const begun = codec.record(
+      await s.wallet.sendBegin(
+        s.connected(),
+        batch.recipientMap,
+        v.donation,
+        v.feeRate,
+        v.minConfirmations,
+        batch.expiry,
+        online.proxyEndpoint,
+        null,
+        dryRun,
+        s.signal
+      ),
+      'send begin result'
+    );
+    return sendBegun(begun);
+  },
+  /** Begins and reserves (`onchainSendBatchBegin`). */
+  async beginReserving(
+    s: WasmSession,
+    v: PreparedBatch,
+    batch: ResolvedBatch,
+    online: OnlineContext
+  ): Promise<OnchainSendBeginResult> {
+    return sendBeginResult(await this.begin(s, v, batch, online, false));
+  },
+  /** Begin (a dry run), sign with the wallet keys, end: one queued task. */
+  async execute(
+    s: WasmSession,
+    v: PreparedBatch,
+    batch: ResolvedBatch,
+    online: OnlineContext
+  ) {
+    const signed = s.sign((await this.begin(s, v, batch, online, true)).psbt);
+    return codec.publicOperation(
+      codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
+    );
+  },
+};
 
 export const onchainSend = operation({
   prepare: prepareSend,
   async execute(s: WasmSession, v, online: OnlineContext) {
-    const signed = s.sign(await beginSend(s, v, online, true));
+    const signed = s.sign((await beginSend(s, v, online, true)).psbt);
     return codec.publicOperation(
       codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
     );
@@ -1003,8 +1294,8 @@ export const abortPendingVanillaTx = {
 
 export const onchainSendBegin = operation({
   prepare: prepareSend,
-  execute: (s: WasmSession, v, online: OnlineContext) =>
-    beginSend(s, v, online, false),
+  execute: async (s: WasmSession, v, online: OnlineContext) =>
+    sendBeginResult(await beginSend(s, v, online, false)),
 });
 
 export const onchainSendEnd = operation({
@@ -1371,15 +1662,73 @@ function receivedMintAssetId(
   return assetId;
 }
 
+/** rgb-lib's `RefreshTransferStatus` values: core's `RefreshFilterStatus`. */
+const REFRESH_FILTER_STATUSES = [
+  'WaitingCounterparty',
+  'WaitingSafeHeight',
+  'WaitingBroadcast',
+  'WaitingConfirmations',
+] as const satisfies readonly RefreshFilterStatus[];
+
+/** A checked `refresh()` call: rgb-lib's `refresh(assetId, filter, skipSync)`. */
+export interface PreparedRefresh {
+  assetId: string | null;
+  filter: { status: string; incoming: boolean }[];
+  skipSync: boolean;
+}
+
 export const refresh = {
-  async execute(s: WasmSession, skipSync: boolean) {
+  /** Core `RefreshOptions`; an unknown filter status is INVALID_PARAMS. */
+  prepare(o: RefreshOptions | null | undefined): PreparedRefresh {
+    const assetId = o?.assetId ?? null;
+    if (assetId !== null && (typeof assetId !== 'string' || !assetId))
+      throw new ValidationError(
+        'assetId must be a non-empty string',
+        'assetId'
+      );
+    const given: unknown = o?.filter ?? [];
+    if (!Array.isArray(given))
+      throw new ValidationError('filter must be an array', 'filter');
+    const filter = given.map((f: unknown, i) => {
+      const { status, incoming } = (f ?? {}) as Record<string, unknown>;
+      if (
+        typeof status !== 'string' ||
+        !(REFRESH_FILTER_STATUSES as readonly string[]).includes(status)
+      )
+        throw new ValidationError(
+          `filter[${i}].status must be one of ${REFRESH_FILTER_STATUSES.join(', ')}`,
+          'filter'
+        );
+      if (typeof incoming !== 'boolean')
+        throw new ValidationError(
+          `filter[${i}].incoming must be a boolean`,
+          'filter'
+        );
+      return { status, incoming };
+    });
+    return { assetId, filter, skipSync: skipSyncOf(o?.skipSync) };
+  },
+  async execute(s: WasmSession, v: PreparedRefresh) {
     return codec.publicRefresh(
       codec.decodeRefresh(
-        await s.wallet.refresh(s.connected(), null, [], skipSync, s.signal)
+        await s.wallet.refresh(
+          s.connected(),
+          v.assetId,
+          v.filter,
+          v.skipSync,
+          s.signal
+        )
       )
     );
   },
 };
+
+/** `refreshWallet()`: every pending transfer, after a sync. */
+export const REFRESH_ALL: PreparedRefresh = Object.freeze({
+  assetId: null,
+  filter: [],
+  skipSync: false,
+}) as PreparedRefresh;
 
 // ── VSS backup (ADR-0003) ───────────────────────────────────────────────────
 

@@ -286,16 +286,16 @@ describe('onchainSend invoice rules', () => {
     assert.equal(args[4], BigInt(NOW + 3600));
   });
 
-  it('the expiry margin is 600 s: now + 601 passes, now + 600 is refused', async (t) => {
+  it('an invoice must expire after now + 900 s (600 s margin, 300 s lead)', async (t) => {
     clock(t);
     const ok = await ready({
-      invoice: invoice({ expirationTimestamp: BigInt(NOW + 601) }),
+      invoice: invoice({ expirationTimestamp: BigInt(NOW + 901) }),
     });
     await ok.engine.onchainSend({ invoice: 'rgb:x', amount: 10 });
-    assert.equal(begin(ok.runtime)[4], BigInt(NOW + 1));
+    assert.equal(begin(ok.runtime)[4], BigInt(NOW + 301));
 
     const late = await ready({
-      invoice: invoice({ expirationTimestamp: BigInt(NOW + 600) }),
+      invoice: invoice({ expirationTimestamp: BigInt(NOW + 900) }),
     });
     await assert.rejects(
       late.engine.onchainSend({ invoice: 'rgb:x', amount: 10 }),
@@ -499,9 +499,24 @@ describe('other parity rules', () => {
       env,
       () => env.engine.onchainSend({ invoice: 'rgb:x', amount: 0 }),
       'INVALID_AMOUNT',
-      'amount is outside the supported u64 range'
+      'amount must be at least 1'
     );
   });
+
+  for (const [label, amount] of [
+    ['an unsafe number', 2 ** 53 + 2],
+    ['a negative bigint', -1n],
+    ['a string with leading zeros', '010'],
+    ['a value above u64::MAX', 2n ** 64n],
+  ])
+    it(`an amount that is ${label} is INVALID_AMOUNT before any call`, async () => {
+      const env = await ready({ invoice: invoice() });
+      await refused(
+        env,
+        () => env.engine.onchainSend({ invoice: 'rgb:x', amount }),
+        'INVALID_AMOUNT'
+      );
+    });
 
   it('estimateFeeRate takes 1..65535 blocks', async () => {
     for (const blocks of [1, 65535]) {

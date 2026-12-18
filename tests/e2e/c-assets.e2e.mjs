@@ -40,10 +40,10 @@ test('C: issue NIA, balances, onchainReceive (witness + blinded), decode, transf
     'ticker': { oneOf: ['E2ET'] },
     'name': { oneOf: ['E2E Test Asset'] },
     'precision': { oneOf: [0] },
-    'issuedSupply': { type: 'number', min: 1000, max: 1000 },
-    'balance.settled': { type: 'number', min: 1000, max: 1000 },
-    'balance.future': { type: 'number', min: 1000, max: 1000 },
-    'balance.spendable': { type: 'number', min: 1000, max: 1000 },
+    'issuedSupply': { type: 'bigint', min: 1000, max: 1000 },
+    'balance.settled': { type: 'bigint', min: 1000, max: 1000 },
+    'balance.future': { type: 'bigint', min: 1000, max: 1000 },
+    'balance.spendable': { type: 'bigint', min: 1000, max: 1000 },
   });
   expectNoWireKeys(issued);
   const { assetId } = issued;
@@ -57,9 +57,9 @@ test('C: issue NIA, balances, onchainReceive (witness + blinded), decode, transf
 
   const balance = await wcall(page, 'getAssetBalance', assetId);
   expectFields(balance, {
-    settled: { type: 'number', min: 1000, max: 1000 },
-    future: { type: 'number', min: 1000, max: 1000 },
-    spendable: { type: 'number', min: 1000, max: 1000 },
+    settled: { type: 'bigint', min: 1000, max: 1000 },
+    future: { type: 'bigint', min: 1000, max: 1000 },
+    spendable: { type: 'bigint', min: 1000, max: 1000 },
   });
 
   const missing = await wcallError(
@@ -155,9 +155,9 @@ test('C: issueAssetIfa issues a real IFA, listed, and inflate mints more', async
     ticker: { oneOf: ['E2EI'] },
     name: { oneOf: ['E2E Inflatable'] },
     precision: { oneOf: [0] },
-    initialSupply: { type: 'number', min: 500, max: 500 },
-    maxSupply: { type: 'number', min: 1000, max: 1000 },
-    knownCirculatingSupply: { type: 'number', min: 500, max: 500 },
+    initialSupply: { type: 'bigint', min: 500, max: 500 },
+    maxSupply: { type: 'bigint', min: 1000, max: 1000 },
+    knownCirculatingSupply: { type: 'bigint', min: 500, max: 500 },
   });
   expectNoWireKeys(issued);
   const { assetId } = issued;
@@ -186,13 +186,13 @@ test('C: issueAssetIfa issues a real IFA, listed, and inflate mints more', async
       (t) => t.kind === 'Inflation' && t.status === 'Settled'
     )
   );
-  expect((await wcall(page, 'getAssetBalance', assetId)).settled).toBe(700);
+  expect((await wcall(page, 'getAssetBalance', assetId)).settled).toBe(700n);
   const transfers = await wcall(page, 'listTransfers', assetId);
   report('listTransfers (ifa)', transfers);
   const inflation = transfers.find((t) => t.kind === 'Inflation');
   expect(inflation?.status).toBe('Settled');
   expect(inflation?.txid).toBe(inflated.txid);
-  expect(inflation?.amountBaseUnits).toBe('200');
+  expect(inflation?.amount).toBe(200n);
 
   // An inflation of several amounts has a transfer for each, with its amount.
   const split = await wcall(page, 'inflate', {
@@ -208,9 +208,9 @@ test('C: issueAssetIfa issues a real IFA, listed, and inflate mints more', async
     const ts = await splitTransfers();
     return ts.length === 2 && ts.every((t) => t.status === 'Settled');
   });
-  expect((await splitTransfers()).map((t) => t.amountBaseUnits).sort()).toEqual(
-    ['30', '70']
-  );
+  expect(
+    (await splitTransfers()).map((t) => t.amount).sort((a, b) => Number(a - b))
+  ).toEqual([30n, 70n]);
 
   // Only 200 inflation rights remain.
   const tooMuch = await wcallError(page, 'inflate', {

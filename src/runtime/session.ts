@@ -9,6 +9,7 @@
  * wallet calls). Depends on: `types.ts`, `codec.ts` (scalars), `config.ts`,
  * `keys.ts`, `errors.ts`.
  */
+import { logger } from '@utexo/rgb-sdk-core';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { Network } from '@utexo/rgb-sdk-core';
@@ -17,9 +18,10 @@ import type {
   RgbLibWebWitnessVersion,
 } from '../config.js';
 import { record, str } from './codec.js';
-import { RgbLibWebError } from '../errors.js';
+import { RgbLibWebError, wasmSettingMismatch } from '../errors.js';
+import type { AddressReuseOption } from '../errors.js';
 import type { RgbLibWebPublicKeys } from '../keys.js';
-import { snapshotKey } from './snapshots.js';
+import { recoverStash, snapshotKey } from './snapshots.js';
 import { acquireWalletLock, walletLockName } from './lock.js';
 import type { WalletLease } from './lock.js';
 import type { RgbLibWasmRuntime, RgbLibWasmWallet } from './types.js';
@@ -88,10 +90,36 @@ export interface SessionOptions {
   witnessVersion: RgbLibWebWitnessVersion;
   maxAllocationsPerUtxo: number;
   allowRecklessSchemas: boolean;
-  /** `addressReuseVanilla`; fixed when the wallet is created. */
-  reuseAddresses: boolean;
-  /** `addressReuseColoredAuto`; fixed when the wallet is created. */
-  reuseColoredAddresses: boolean;
+  /**
+   * `addressReuseVanilla`; fixed when the wallet is created. `undefined`:
+   * the stored value, `false` for a new wallet (core `AddressReuseOptions`).
+   */
+  reuseAddresses: boolean | undefined;
+  /** `addressReuseColoredAuto`; as `reuseAddresses`. */
+  reuseColoredAddresses: boolean | undefined;
+}
+
+/** The address reuse settings a wallet was opened with. */
+export type AddressReuse = Record<AddressReuseOption, boolean>;
+
+/**
+ * A `WalletSettingMismatch` for an address reuse setting the caller left
+ * out (`given[option] === undefined`): the stored value to adopt. Anything
+ * else, including a value the caller gave, is not adoptable.
+ */
+export function adoptableSetting(
+  error: unknown,
+  given: Partial<Record<AddressReuseOption, boolean | undefined>>
+): { option: AddressReuseOption; value: boolean } | undefined {
+  const mismatch = wasmSettingMismatch(error);
+  if (!mismatch) return undefined;
+  const option = mismatch.setting;
+  if (option !== 'reuseAddresses' && option !== 'reuseColoredAddresses')
+    return undefined;
+  if (given[option] !== undefined) return undefined;
+  if (mismatch.expected !== 'true' && mismatch.expected !== 'false')
+    return undefined;
+  return { option, value: mismatch.expected === 'true' };
 }
 
 /**
@@ -112,11 +140,13 @@ export interface WalletProfile {
   readonly bridgeNetwork: string;
   /** rgb-lib's name: `Taproot` or `SegWitV0`. */
   readonly witnessVersion: string;
-  /** `addressReuseVanilla`: the stored wallet must have the same. */
-  readonly reuseAddresses: boolean;
-  /** `addressReuseColoredAuto`: the stored wallet must have the same. */
-  readonly reuseColoredAddresses: boolean;
+  /** `addressReuseVanilla` as given; `undefined` adopts the stored value. */
+  readonly reuseAddresses: boolean | undefined;
+  /** `addressReuseColoredAuto` as given; `undefined` adopts the stored value. */
+  readonly reuseColoredAddresses: boolean | undefined;
   readonly lockName: string;
+  /** rgb-lib-wasm's IndexedDB key of the wallet (`snapshots.ts`). */
+  readonly snapshotKey: string;
   readonly stateKey: string;
 }
 
@@ -172,6 +202,7 @@ export function walletProfile(
     reuseAddresses: options.reuseAddresses,
     reuseColoredAddresses: options.reuseColoredAddresses,
     lockName: walletLockName(snapshot),
+    snapshotKey: snapshotKey(options.dataDir, keys.masterFingerprint),
     stateKey: `${snapshot}/${bridgeNetwork}`,
   };
 }
@@ -200,20 +231,32 @@ export class WasmSession {
     /** The Web Lock on this wallet's snapshot; released on close. */
     private readonly release: WalletLease,
     /** Key of the SDK's own state of this wallet (`WalletProfile.stateKey`). */
-    readonly stateKey: string
+    readonly stateKey: string,
+    /** rgb-lib-wasm's IndexedDB key of this wallet (`WalletProfile.snapshotKey`). */
+    readonly snapshotKey: string,
+    /** The address reuse settings the wallet opened with (given or stored). */
+    readonly reuse: AddressReuse
   ) {}
 
   /**
    * Derives the public keys from the mnemonic (checking given ones against
    * them) or opens watch-only from public keys, then opens the wallet and
    * restores its IndexedDB state. The wallet's Web Lock is taken first:
-   * `WALLET_STORAGE_IN_USE` when it is already open elsewhere.
+   * `WALLET_STORAGE_IN_USE` when it is already open elsewhere; or pass the
+   * `lease` of a session `detach()` freed, which this one then holds.
+   *
+   * An address reuse setting left out (`undefined`) is the stored one: the
+   * wallet opens with `false` and, on rgb-lib's `WalletSettingMismatch` for
+   * that setting, again with the stored value (`expected`). rgb-lib-wasm
+   * checks the stored settings before it writes anything, so a refused open
+   * leaves nothing behind. A given value is checked strictly.
    */
   static async open(
     runtime: RgbLibWasmRuntime,
     options: SessionOptions,
     mnemonic: string | null,
-    given: Readonly<RgbLibWebPublicKeys> | undefined
+    given: Readonly<RgbLibWebPublicKeys> | undefined,
+    lease?: WalletLease
   ): Promise<WasmSession> {
     const profile = walletProfile(runtime, options, mnemonic, given);
     const { keys, wasmNetwork, witnessVersion, bridgeNetwork } = profile;
@@ -225,11 +268,27 @@ export class WasmSession {
         )
       )
     );
-    const release = await acquireWalletLock(profile.lockName);
-    let wallet: RgbLibWasmWallet;
-    try {
-      // addressReuseColoredAuto stays at its default, off.
-      wallet = await runtime.Wallet.create(
+    const release = lease ?? (await acquireWalletLock(profile.lockName));
+    // A VSS restore cut short (tab closed) left the previous snapshot in its
+    // stash: put it back before rgb-lib reads the key. A reopen inside that
+    // restore (`lease` given) keeps the stash.
+    if (!lease) {
+      try {
+        if (await recoverStash(profile.snapshotKey, 'init'))
+          logger.warn(
+            'RgbLibWeb: put back the wallet state an unfinished VSS restore had set aside'
+          );
+      } catch (error) {
+        release();
+        throw error;
+      }
+    }
+    const reuse: AddressReuse = {
+      reuseAddresses: options.reuseAddresses ?? false,
+      reuseColoredAddresses: options.reuseColoredAddresses ?? false,
+    };
+    const create = () =>
+      runtime.Wallet.create(
         {
           dataDir: options.dataDir,
           bitcoinNetwork: wasmNetwork,
@@ -239,8 +298,8 @@ export class WasmSession {
             ...supportedSchemas(options.network, options.allowRecklessSchemas),
           ],
           allowRecklessSchemas: options.allowRecklessSchemas,
-          addressReuseVanilla: options.reuseAddresses,
-          addressReuseColoredAuto: options.reuseColoredAddresses,
+          addressReuseVanilla: reuse.reuseAddresses,
+          addressReuseColoredAuto: reuse.reuseColoredAddresses,
         },
         {
           accountXpubVanilla: keys.accountXpubVanilla,
@@ -251,6 +310,20 @@ export class WasmSession {
           mnemonic,
         }
       );
+    let wallet: RgbLibWasmWallet;
+    try {
+      // One retry per setting at most: rgb-lib reports one at a time.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          wallet = await create();
+          break;
+        } catch (error) {
+          const adopt =
+            attempt < 2 ? adoptableSetting(error, options) : undefined;
+          if (!adopt || reuse[adopt.option] === adopt.value) throw error;
+          reuse[adopt.option] = adopt.value;
+        }
+      }
     } catch (error) {
       release();
       throw error;
@@ -262,8 +335,21 @@ export class WasmSession {
       { id, network: bridgeNetwork },
       keys.masterFingerprint,
       release,
-      profile.stateKey
+      profile.stateKey,
+      profile.snapshotKey,
+      reuse
     );
+  }
+
+  /**
+   * Writes pending state to IndexedDB and frees the WASM wallet, but keeps
+   * its Web Lock: the returned lease, for the next `open()` of this wallet.
+   */
+  async detach(): Promise<WalletLease> {
+    await this.wallet.flush();
+    this.online = undefined;
+    this.wallet.free();
+    return this.release;
   }
 
   /**

@@ -216,7 +216,7 @@ describe('UDA, CFA and BFA issuance', () => {
       [[3], [4]]
     );
     assert.equal(asset.ticker, 'UNQ');
-    assert.deepEqual(asset.balance, { settled: 1, future: 1, spendable: 1 });
+    assert.deepEqual(asset.balance, { settled: 1n, future: 1n, spendable: 1n });
     assert.deepEqual(
       asset.token.attachments.map((a) => a.key),
       [0, 1]
@@ -252,7 +252,7 @@ describe('UDA, CFA and BFA issuance', () => {
       [name, details, precision, amounts, media],
       ['Collectible', 'art', 2, [5n, 6n], null]
     );
-    assert.equal(asset.issuedSupply, 11);
+    assert.equal(asset.issuedSupply, 11n);
     assert.equal('ticker' in asset, false);
   });
 
@@ -287,7 +287,7 @@ describe('UDA, CFA and BFA issuance', () => {
       null,
       false,
     ]);
-    assert.equal(asset.knownCirculatingSupply, 0);
+    assert.equal(asset.knownCirculatingSupply, 0n);
   });
 
   it('issueAssetBfa refuses mintRights outside 1..255', async () => {
@@ -421,59 +421,101 @@ describe('inspectPsbt and getDescriptors', () => {
   });
 });
 
-describe('drainWalletTo', () => {
+describe('drainTo (core WalletMaintenanceApi, C1)', () => {
   const DRAIN = { address: 'bcrt1qdest', feeRate: 2, destroyAssets: true };
+  const WATCH_ONLY = {
+    accountXpubVanilla: KEYS.accountXpubVanilla,
+    accountXpubColored: KEYS.accountXpubColored,
+    masterFingerprint: KEYS.masterFingerprint,
+  };
 
   it('needs destroyAssets: true before any call', async () => {
     const { engine, names } = await ready();
     const before = names().length;
-    await rejects(
-      engine.drainWalletTo({ address: 'bcrt1qdest' }),
-      'INVALID_PARAMS',
-      /destroys their RGB assets/
-    );
-    await rejects(
-      engine.drainWalletBegin({ address: 'bcrt1qdest', destroyAssets: 'yes' }),
-      'INVALID_PARAMS'
-    );
+    for (const destroyAssets of [undefined, false, 'yes', 1]) {
+      await rejects(
+        engine.drainTo({ address: 'bcrt1qdest', destroyAssets }),
+        'INVALID_PARAMS',
+        /destroys the wallet's RGB assets/
+      );
+      await rejects(
+        engine.beginEnd.drainToBegin({ address: 'bcrt1qdest', destroyAssets }),
+        'INVALID_PARAMS',
+        /destroyAssets: true/
+      );
+    }
+    await rejects(engine.drainTo(), 'INVALID_PARAMS', /destroyAssets/);
     assert.deepEqual(names().slice(before), []);
   });
 
-  it('begins with dryRun, signs and ends', async () => {
+  it('checks destroyAssets before the wallet state and the keys', async () => {
+    const watchOnly = await ready({ keys: WATCH_ONLY });
+    await rejects(
+      watchOnly.engine.drainTo({ address: 'bcrt1qdest' }),
+      'INVALID_PARAMS',
+      /destroyAssets/
+    );
+    await rejects(
+      watchOnly.engine.drainTo(DRAIN),
+      'UNSUPPORTED_CAPABILITY',
+      /needs the mnemonic/
+    );
+    const { engine } = create();
+    await rejects(
+      engine.drainTo({ address: 'bcrt1qdest' }),
+      'INVALID_PARAMS',
+      /destroyAssets/
+    );
+    await engine.destroy();
+    await rejects(
+      engine.drainTo({ address: 'bcrt1qdest' }),
+      'INVALID_PARAMS',
+      /destroyAssets/
+    );
+    await rejects(engine.drainTo(DRAIN), 'WALLET_DISPOSED');
+  });
+
+  it('begins with dryRun, signs and ends; resolves with the txid', async () => {
     const { engine, runtime } = await ready();
-    assert.deepEqual(await engine.drainWalletTo(DRAIN), { txid: TXID });
+    assert.equal(await engine.drainTo(DRAIN), TXID);
     const begin = runtime.calls.find((c) => c.name === 'drainToBegin');
     assert.deepEqual(begin.args.slice(1, 4), ['bcrt1qdest', 2n, true]);
     const end = runtime.calls.find((c) => c.name === 'drainToEnd');
     assert.equal(end.args[1], 'signed:psbt-drain');
   });
 
-  it('drainWalletBegin reserves the inputs and drainWalletEnd submits', async () => {
+  it('beginEnd.drainToBegin reserves the inputs and drainToEnd submits', async () => {
     const { engine, runtime } = await ready({
       overrides: { drainToBegin: async () => STAND_PSBT },
     });
-    const begun = await engine.drainWalletBegin(DRAIN);
-    assert.equal(begun.psbt, STAND_PSBT);
-    assert.match(begun.txid, /^[0-9a-f]{64}$/);
+    assert.equal(await engine.beginEnd.drainToBegin(DRAIN), STAND_PSBT);
     const begin = runtime.calls.find((c) => c.name === 'drainToBegin');
     assert.equal(begin.args[3], false);
-    assert.deepEqual(
-      await engine.drainWalletEnd({ signedPsbt: 'signed-elsewhere' }),
-      { txid: TXID }
+    assert.equal(
+      await engine.beginEnd.drainToEnd({ signedPsbt: 'signed-elsewhere' }),
+      TXID
     );
     assert.equal(runtime.calls.at(-1).args[1], 'signed-elsewhere');
   });
+
+  it('a watch-only wallet can begin a drain', async () => {
+    const { engine, names } = await ready({ keys: WATCH_ONLY });
+    assert.equal(await engine.beginEnd.drainToBegin(DRAIN), 'psbt-drain');
+    assert.ok(names().includes('drainToBegin'));
+  });
+
+  it('a runtime without drainToBegin is UNSUPPORTED_CAPABILITY', async () => {
+    const { engine } = await ready(without('drainToBegin'));
+    await rejects(engine.drainTo(DRAIN), 'UNSUPPORTED_CAPABILITY');
+  });
 });
 
-describe('deleteFailedTransfers', () => {
+describe('deleteTransfers (core WalletMaintenanceApi)', () => {
   it('passes the batch or null and the flag', async () => {
     const { engine, runtime } = await ready();
-    assert.equal(await engine.deleteFailedTransfers(), true);
-    assert.equal(
-      await engine.deleteFailedTransfers({ batchTransferIdx: 3 }),
-      true
-    );
-    await engine.deleteFailedTransfers({ noAssetOnly: true });
+    assert.equal(await engine.deleteTransfers(), true);
+    assert.equal(await engine.deleteTransfers({ batchTransferIdx: 3 }), true);
+    await engine.deleteTransfers({ noAssetOnly: true });
     assert.deepEqual(
       runtime.calls
         .filter((c) => c.name === 'deleteTransfers')
@@ -489,9 +531,19 @@ describe('deleteFailedTransfers', () => {
   it('refuses a bad batch index', async () => {
     const { engine } = await ready();
     await assert.rejects(
-      engine.deleteFailedTransfers({ batchTransferIdx: -1 }),
+      engine.deleteTransfers({ batchTransferIdx: -1 }),
       (e) => isEngineError(e) && /batchTransferIdx/.test(e.message)
     );
+  });
+
+  it('the engine-only names are gone', () => {
+    for (const name of [
+      'drainWalletTo',
+      'drainWalletBegin',
+      'drainWalletEnd',
+      'deleteFailedTransfers',
+    ])
+      assert.equal(typeof RgbLibWeb.prototype[name], 'undefined', name);
   });
 });
 

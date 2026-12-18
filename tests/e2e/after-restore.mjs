@@ -53,7 +53,7 @@ const balance = async (page, assetId) =>
   (
     await wcall(page, 'getAssetBalance', assetId).catch((error) => {
       // A wallet that has not received the asset yet.
-      if (error.code === 'ASSET_NOT_FOUND') return { settled: 0 };
+      if (error.code === 'ASSET_NOT_FOUND') return { settled: 0n };
       throw error;
     })
   ).settled;
@@ -67,8 +67,7 @@ async function expectTransfer(page, assetId, by, kind, amount) {
   expect(found[0]).toMatchObject({
     kind,
     status: 'Settled',
-    amount,
-    amountBaseUnits: String(amount),
+    amount: BigInt(amount),
   });
 }
 
@@ -96,13 +95,13 @@ export async function checkAfterRestore(browser, page, config, before) {
     await settle(
       [peer, page],
       async () =>
-        (await balance(peer, assetId)) === SENT &&
-        (await balance(page, assetId)) === start - SENT
+        (await balance(peer, assetId)) === BigInt(SENT) &&
+        (await balance(page, assetId)) === start - BigInt(SENT)
     );
     await expectTransfer(page, assetId, { txid: sent.txid }, 'Send', SENT);
     await expectTransfer(peer, assetId, to, 'ReceiveBlind', SENT);
 
-    let received = 0;
+    let received = 0n;
     const payBack = async (invoice, kind, amount) => {
       const { txid } = await wcall(peer, 'onchainSend', {
         invoice: invoice.invoice,
@@ -110,12 +109,12 @@ export async function checkAfterRestore(browser, page, config, before) {
         feeRate: 2,
         ...(kind === 'ReceiveWitness' && { witnessData: { amountSat: 1000 } }),
       });
-      received += amount;
+      received += BigInt(amount);
       await settle(
         [page, peer],
         async () =>
-          (await balance(page, assetId)) === start - SENT + received &&
-          (await balance(peer, assetId)) === SENT - received
+          (await balance(page, assetId)) === start - BigInt(SENT) + received &&
+          (await balance(peer, assetId)) === BigInt(SENT) - received
       );
       await expectTransfer(
         page,
@@ -152,7 +151,8 @@ export async function checkAfterRestore(browser, page, config, before) {
     });
     await settle(
       [page],
-      async () => (await balance(page, ifaAssetId)) === IFA_ISSUED - BURNED
+      async () =>
+        (await balance(page, ifaAssetId)) === BigInt(IFA_ISSUED - BURNED)
     );
     await expectTransfer(page, ifaAssetId, { txid: burn.txid }, 'Burn', BURNED);
     expect(
@@ -173,9 +173,9 @@ export async function checkAfterRestore(browser, page, config, before) {
     );
     expect(
       (await inflations())
-        .map((t) => [t.kind, t.amount, t.amountBaseUnits])
-        .sort((a, b) => b[1] - a[1])
-    ).toEqual(INFLATIONS.map((n) => ['Inflation', n, String(n)]));
+        .map((t) => [t.kind, t.amount])
+        .sort((a, b) => Number(b[1] - a[1]))
+    ).toEqual(INFLATIONS.map((n) => ['Inflation', BigInt(n)]));
 
     expect(
       await wcall(page, 'createUtxos', { num: 2, upTo: false, feeRate: 2 })
@@ -187,7 +187,7 @@ export async function checkAfterRestore(browser, page, config, before) {
       precision: 0,
       amounts: [42],
     });
-    expect(await balance(page, issued.assetId)).toBe(42);
+    expect(await balance(page, issued.assetId)).toBe(42n);
     const btc = async () =>
       (await wcall(peer, 'getBtcBalance')).vanilla.settled;
     const btcBefore = await btc();

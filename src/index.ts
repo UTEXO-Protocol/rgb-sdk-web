@@ -16,9 +16,6 @@ export type {
   BurnBeginResult,
   RgbLibWebBeginEndFlows,
   RgbLibWebCallOptions,
-  RgbLibWebDeleteTransfersParams,
-  RgbLibWebDrainBeginResult,
-  RgbLibWebDrainParams,
   RgbLibWebExportedContract,
   RgbLibWebImportContractOptions,
   RgbLibWebIssueAssetBfaParams,
@@ -37,6 +34,7 @@ export { generateKeys } from '@utexo/rgb-sdk-core';
 export type { GeneratedKeys } from '@utexo/rgb-sdk-core';
 export type {
   CheckProxyUrlOptions,
+  ConsignmentAmountTag,
   ConsignmentBridgeLocation,
   ConsignmentBundleFilter,
   ConsignmentData,
@@ -65,7 +63,7 @@ export type {
   ValidateConsignmentParams,
   ValidatedConsignment,
 } from './consignment.js';
-export { RgbLibWebError } from './errors.js';
+export { RgbLibWebError, RgbLibWebSettingMismatchError } from './errors.js';
 export type { RgbLibWebErrorCode } from './errors.js';
 export {
   DEFAULT_EVM_MINT_LOCK_BLOCKS,

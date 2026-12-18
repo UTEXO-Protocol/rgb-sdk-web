@@ -1,6 +1,102 @@
 # Changelog
 
-## 1.0.0-beta.20 (unreleased)
+## 1.0.0-beta.21 (unreleased)
+
+Needs `@utexo/rgb-sdk-core` 1.0.0-beta.13 (engine contract v2).
+
+### Breaking
+
+- **Address reuse is part of the wallet** (core `AddressReuseOptions`): a
+  **new** wallet gets `reuseAddresses: false` (was `true` in 1.0.0-beta.20),
+  as in rgb-lib-wasm and on React Native, so `getAddress()` gives a new
+  address each time. With `reuseAddresses` / `reuseColoredAddresses` **left
+  out**, `init()`, `RgbLibWeb.restoreBackup()` and `restoreFromVss()` use the
+  value stored in the wallet or the backup, so wallets and backups of
+  1.0.0-beta.20 open unchanged. A value **given** is strict: another value
+  than the stored one is `WALLET_SETTING_MISMATCH`, before the wallet opens
+  or a restore replaces anything. **Migration:** nothing, unless the app
+  passes `reuseAddresses: false` explicitly for wallets beta.20 created with
+  its default: leave it out (README, "Upgrading from 1.0.0-beta.20").
+- **`WALLET_SETTING_MISMATCH`** (core `WalletSettingMismatchError`): an
+  `RgbLibWebSettingMismatchError` with `setting` (the option name, e.g.
+  `reuseAddresses`), `expected` (stored) and `provided`. It replaces
+  `NATIVE_ERROR` (rgb-lib's `WalletSettingMismatch` on `init()` and
+  `restoreFromVss()`) and `INVALID_PARAMS` (`RgbLibWeb.restoreBackup()` of a
+  file made with another value). Find it with core's
+  `findWalletSettingMismatch()`, as with the React Native engine.
+- **RGB amounts are `bigint`** (core contract v2): balances
+  (`getAssetBalance()`, `listAssets()` `balance`), supplies (`issuedSupply`,
+  `initialSupply`, `maxSupply`, `knownCirculatingSupply`, also in
+  `getAssetMetadata()`, where they were decimal strings), transfer and
+  assignment `amount` (also in `listUnspents()`, `decodeRGBInvoice()` and
+  `inspectConsignment()`), and `getReceivedMint()` `amount` (was a decimal
+  string). In `inspectConsignment()` the genesis `issuedSupply` and
+  `maxSupply` and the amount entries of `globals` and `metadata`
+  (`IssuedSupply`, `BurnedAsset`, `BurnedInflation`, `AllowedInflation`;
+  new type `ConsignmentAmountTag`) are `bigint` too (were decimal strings);
+  `BeforeBlock`, an EVM block, stays a string. `amountBaseUnits` is removed: `amount` is exact at any size.
+  RGB amounts never fail with `AMOUNT_OVERFLOW` any more. BTC amounts (sats)
+  stay `number`. `JSON.stringify` throws on `bigint`.
+- RGB amount inputs (`amount`, `amounts`, `inflationAmounts`) take a
+  safe-integer `number`, a `bigint` or a decimal string, checked by core's
+  `normalizeAmount`; anything else, zero where an amount must be positive, or
+  a value above u64::MAX is `INVALID_AMOUNT` (a bad burn amount was
+  `INVALID_PARAMS`). The issued plus inflatable supply may now reach
+  u64::MAX (was 2^53 - 1, `AMOUNT_OVERFLOW`).
+- **`drainWalletTo()`, `drainWalletBegin()`, `drainWalletEnd()` and
+  `deleteFailedTransfers()` are removed**; they are now core's
+  `WalletMaintenanceApi` and `IBeginEndFlows` methods, with the same
+  behaviour: `drainTo({ address, feeRate?, destroyAssets: true })` resolves
+  with the txid (was `{ txid }`), `beginEnd.drainToBegin()` with the unsigned
+  PSBT (was `{ psbt, txid }`: use `getPsbtTxid(psbt)`),
+  `beginEnd.drainToEnd({ signedPsbt })` with the txid (was `{ txid }`), and
+  `deleteTransfers()` as `deleteFailedTransfers()` did. A drain without
+  `destroyAssets: true` is still `INVALID_PARAMS`, now before any other
+  check, also on a destroyed or watch-only wallet. The types
+  `RgbLibWebDrainParams`, `RgbLibWebDrainBeginResult` and
+  `RgbLibWebDeleteTransfersParams` are removed (use core's `DrainToParams`).
+- **`beginEnd.onchainSendBegin()` resolves with `{ psbt, batchTransferIdx }`**
+  (core `OnchainSendBeginResult`; was the PSBT string), so a declined send is
+  released with `failTransfers({ batchTransferIdx })`. Pass `begun.psbt` to
+  the signer.
+- An invoice an RGB send pays must expire after now + 15 minutes (was 10):
+  the transfer expires 10 minutes before the invoice, and rgb-lib needs at
+  least 5 minutes. An earlier one is still `INVALID_PARAMS`
+  (`Invoice expires too soon`), before any network call.
+- A receive's `expirationTimestamp` in the past or more than ten years
+  ahead is `INVALID_PARAMS` before any call (core
+  `validateReceiveExpiration`; rgb-lib refused it after the call). The
+  receives do not read `durationSeconds` when `expirationTimestamp` is
+  given.
+
+### Added
+
+- `mainnet` has a default indexer, UTEXO's Esplora
+  `https://esplora-01.mint.utexo.com`, so `network: 'mainnet'` alone is enough
+  (was none: the shared default is Electrum, which the browser cannot use).
+- Core contract v2 (`contractVersion: '2'`): needs `@utexo/rgb-sdk-core`
+  with contract v2; the engine passes core's v2 conformance, call checks
+  included.
+- `onchainSendBatch({ recipients, donation?, feeRate?, minConfirmations?,
+expirationTimestamp? })` pays several RGB invoices, of one or more assets,
+  in one transaction (rgb-lib `send` with a recipient map), and
+  `beginEnd.onchainSendBatchBegin()` begins it for `onchainSendEnd()`,
+  resolving with `{ psbt, batchTransferIdx }`. An empty list, a duplicate
+  recipient, an asset the invoice and `assetId` do not name, or an
+  `expirationTimestamp` outside rgb-lib's bounds (core
+  `validateSendExpiration`) is `INVALID_PARAMS` before any network call.
+- `issueAssetIfa()` takes core's `linkRight`, `linkedFromContract` and
+  `skipContractChecks` and passes them to rgb-lib (was always `false`,
+  none, `false`).
+- `refresh()` takes core's `assetId` and `filter` (`{ status, incoming }`
+  with any of rgb-lib's refresh statuses: `WaitingCounterparty`,
+  `WaitingSafeHeight`, `WaitingBroadcast`, `WaitingConfirmations`); another
+  status is `INVALID_PARAMS`.
+- The receives take core's `expirationTimestamp` (absolute Unix seconds,
+  wins over `durationSeconds`) and `transportEndpoints` (at most one,
+  rgb-lib's limit, core `validateTransportEndpoints`; not with `outOfBand`).
+
+## 1.0.0-beta.20 (2026-12-16)
 
 ### Breaking
 

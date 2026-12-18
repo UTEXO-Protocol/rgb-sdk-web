@@ -39,6 +39,8 @@ import type {
   BurnParams,
   CreateUtxosBeginRequestModel,
   CreateUtxosEndRequestModel,
+  DrainToEndParams,
+  DrainToParams,
   FailTransfersRequest,
   InflateAssetIfaRequestModel,
   InflateEndRequestModel,
@@ -47,11 +49,13 @@ import type {
   ListAssetsOptions,
   Network,
   OnchainReceiveParams,
+  OnchainSendBatchRequestModel,
   OnchainSendRequestModel,
   ReadOptions,
   ReceivedMint,
   ReceivedMintOptions,
   ReceiveParams,
+  RefreshOptions,
   RefreshTransfersResult,
   SendAssetEndRequestModel,
   SendBtcBeginRequestModel,
@@ -93,7 +97,17 @@ import * as ops from './operations.js';
 import { changedWallet, skipSyncOf, syncs } from './operations.js';
 import { loadRgbLibWasm, normalizeWasmUrl } from './runtime/load.js';
 import type { RgbLibWasmRuntime } from './runtime/types.js';
-import { WasmSession, walletProfile } from './runtime/session.js';
+import {
+  dropStash,
+  stashSnapshot,
+  takeSnapshot,
+  unstashSnapshot,
+} from './runtime/snapshots.js';
+import {
+  WasmSession,
+  adoptableSetting,
+  walletProfile,
+} from './runtime/session.js';
 import type { SessionOptions } from './runtime/session.js';
 
 /**
@@ -199,14 +213,16 @@ const AUTO_BACKUP: ReadonlySet<string> = new Set([
   'onchainSend',
   'onchainSendBegin',
   'onchainSendEnd',
+  'onchainSendBatch',
+  'onchainSendBatchBegin',
   'failTransfers',
   'provideOutOfBandAck',
   'provideOutOfBandConsignment',
   'importContract',
-  'drainWalletTo',
-  'drainWalletBegin',
-  'drainWalletEnd',
-  'deleteFailedTransfers',
+  'drainTo',
+  'drainToBegin',
+  'drainToEnd',
+  'deleteTransfers',
   'link',
   'linkBegin',
   'linkEnd',
@@ -385,7 +401,9 @@ export class RgbLibWebBackend {
     operation: string,
     requiresOnline: boolean,
     action: (session: WasmSession) => Promise<T>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Queue the automatic VSS upload; `false` for a read-only step. */
+    autoBackup = AUTO_BACKUP.has(operation)
   ): Promise<T> {
     try {
       this.assertAccepting();
@@ -399,7 +417,7 @@ export class RgbLibWebBackend {
     // A failure that still changed the wallet (a cancelled send whose
     // inputs were released) is uploaded too, so a restore does not bring the
     // reservation back.
-    const task = AUTO_BACKUP.has(operation)
+    const task = autoBackup
       ? async (session: WasmSession) => {
           let result: T;
           try {
@@ -594,6 +612,8 @@ export class RgbLibWebBackend {
       abortable?: boolean;
       /** An IFA or BFA operation (see `refuseReckless`). */
       reckless?: boolean;
+      /** `false`: a read-only step, no automatic VSS upload. */
+      autoBackup?: boolean;
       prepare: (owned: P) => R;
     },
     action: (session: WasmSession, owned: P, prepared: R) => Promise<T>
@@ -617,7 +637,8 @@ export class RgbLibWebBackend {
       operation,
       requiresOnline,
       (session) => action(session, owned, prepared),
-      signal
+      signal,
+      rules.autoBackup
     );
   }
 
@@ -640,8 +661,9 @@ export class RgbLibWebBackend {
       witnessVersion: this.params.witnessVersion ?? 'taproot',
       maxAllocationsPerUtxo: this.params.maxAllocationsPerUtxo ?? 5,
       allowRecklessSchemas: this.params.allowRecklessSchemas ?? false,
-      reuseAddresses: this.params.reuseAddresses ?? true,
-      reuseColoredAddresses: this.params.reuseColoredAddresses ?? false,
+      // Left out: the stored value, false for a new wallet (core U1 rule).
+      reuseAddresses: this.params.reuseAddresses,
+      reuseColoredAddresses: this.params.reuseColoredAddresses,
     };
   }
 
@@ -1031,6 +1053,58 @@ export class RgbLibWebBackend {
     );
   }
 
+  /**
+   * `onchainSendBatch` and `onchainSendBatchBegin`: an offline queued step
+   * decodes the invoices and applies the send rules (no connect, no network),
+   * then the send runs online as its own queued task.
+   */
+  private sendBatch<T>(
+    operation: 'onchainSendBatch' | 'onchainSendBatchBegin',
+    params: OnchainSendBatchRequestModel & RgbLibWebCallOptions,
+    signs: boolean,
+    send: (
+      s: WasmSession,
+      v: ops.PreparedBatch,
+      batch: ops.ResolvedBatch
+    ) => Promise<T>
+  ): Promise<T> {
+    const { signal } = splitSignal(params);
+    return this.checked(
+      operation,
+      false,
+      params,
+      {
+        signs,
+        abortable: true,
+        autoBackup: false,
+        prepare: ops.onchainSendBatch.prepare,
+      },
+      async (s, _p, v) => ({ v, batch: ops.onchainSendBatch.resolve(s, v) })
+    ).then(({ v, batch }) =>
+      this.run(operation, true, (s) => send(s, v, batch), signal)
+    );
+  }
+
+  onchainSendBatch(
+    params: OnchainSendBatchRequestModel & RgbLibWebCallOptions
+  ) {
+    return this.sendBatch('onchainSendBatch', params, true, (s, v, batch) =>
+      ops.onchainSendBatch.execute(s, v, batch, this.onlineContext())
+    );
+  }
+
+  onchainSendBatchBegin(
+    params: OnchainSendBatchRequestModel & RgbLibWebCallOptions
+  ) {
+    return this.sendBatch(
+      'onchainSendBatchBegin',
+      params,
+      false,
+      (s, v, batch) =>
+        ops.onchainSendBatch.beginReserving(s, v, batch, this.onlineContext())
+    );
+  }
+
   onchainSendEnd(params: SendAssetEndRequestModel) {
     return this.checked(
       'onchainSendEnd',
@@ -1224,43 +1298,52 @@ export class RgbLibWebBackend {
     );
   }
 
-  drainWalletTo(params: only.RgbLibWebDrainParams & RgbLibWebCallOptions) {
+  /**
+   * `WalletMaintenanceApi.drainTo`. The `destroyAssets` consent is checked
+   * first, before the params object, watch-only, state or network checks.
+   */
+  drainTo(params: DrainToParams & RgbLibWebCallOptions): Promise<string> {
+    only.drainConsent(params, 'drainTo');
     return this.checked(
-      'drainWalletTo',
+      'drainTo',
       true,
       params,
-      { signs: true, abortable: true, prepare: only.drainWallet.prepare },
-      (s, _p, v) => only.drainWallet.execute(s, v)
+      { signs: true, abortable: true, prepare: only.drainTo.prepare },
+      (s, _p, v) => only.drainTo.execute(s, v)
     );
   }
 
-  drainWalletBegin(params: only.RgbLibWebDrainParams & RgbLibWebCallOptions) {
+  drainToBegin(params: DrainToParams & RgbLibWebCallOptions): Promise<string> {
+    only.drainConsent(params, 'drainToBegin');
     return this.checked(
-      'drainWalletBegin',
+      'drainToBegin',
       true,
       params,
-      { abortable: true, prepare: only.drainWalletBegin.prepare },
-      (s, _p, v) => only.drainWalletBegin.execute(s, v)
+      { abortable: true, prepare: only.drainToBegin.prepare },
+      (s, _p, v) => only.drainToBegin.execute(s, v)
     );
   }
 
-  drainWalletEnd(params: { signedPsbt: string }) {
+  drainToEnd(params: DrainToEndParams): Promise<string> {
     return this.checked(
-      'drainWalletEnd',
+      'drainToEnd',
       true,
       params,
-      { prepare: only.drainWalletEnd.prepare },
-      (s, _p, v) => only.drainWalletEnd.execute(s, v)
+      { prepare: only.drainToEnd.prepare },
+      (s, _p, v) => only.drainToEnd.execute(s, v)
     );
   }
 
-  deleteFailedTransfers(params: only.RgbLibWebDeleteTransfersParams = {}) {
+  /** `WalletMaintenanceApi.deleteTransfers`. Offline. */
+  deleteTransfers(
+    params: { batchTransferIdx?: number; noAssetOnly?: boolean } = {}
+  ): Promise<boolean> {
     return this.checked(
-      'deleteFailedTransfers',
+      'deleteTransfers',
       false,
       params,
-      { prepare: only.deleteFailedTransfers.prepare },
-      (s, _p, v) => only.deleteFailedTransfers.execute(s, v)
+      { prepare: only.deleteTransfers.prepare },
+      (s, _p, v) => only.deleteTransfers.execute(s, v)
     );
   }
 
@@ -1349,14 +1432,15 @@ export class RgbLibWebBackend {
   }
 
   refresh(
-    options?: ReadOptions & RgbLibWebCallOptions
+    options?: RefreshOptions & RgbLibWebCallOptions
   ): Promise<RefreshTransfersResult> {
+    let prepared: ops.PreparedRefresh | undefined;
     return this.withOptions(
       'refresh',
-      // Always online; the flag is checked here, before any connect.
-      (owned) => (skipSyncOf(owned?.skipSync), true),
+      // Always online; the options are checked here, before any connect.
+      (owned) => ((prepared = ops.refresh.prepare(owned)), true),
       options,
-      (s, owned) => ops.refresh.execute(s, skipSyncOf(owned?.skipSync)),
+      (s) => ops.refresh.execute(s, prepared!),
       true
     );
   }
@@ -1366,7 +1450,7 @@ export class RgbLibWebBackend {
       'refreshWallet',
       true,
       options,
-      (s) => ops.refresh.execute(s, false),
+      (s) => ops.refresh.execute(s, ops.REFRESH_ALL),
       true
     ).then(() => undefined);
   }
@@ -1525,7 +1609,7 @@ export class RgbLibWebBackend {
       // In the task: a connect queued ahead of this one (unlock() called
       // first, without awaiting) has finished by now and counts too.
       if (this.online) throw this.restoreTooLate('restoreFromVss');
-      const restored = await ops.restoreFromVss.execute(s, prepared);
+      const restored = await this.restoreVss(s, prepared);
       // The local state is the server copy now: nothing is due. A version
       // that could not be read is unknown, not the old one.
       const target = this.vssTarget!;
@@ -1539,6 +1623,118 @@ export class RgbLibWebBackend {
       this.cloudChecked = true;
       this.backupHeld = false;
     });
+  }
+
+  /**
+   * `restoreFromStore`, adopting the backup's address reuse (core U1). The
+   * runtime refuses a backup made with other address reuse settings and
+   * changes nothing (`WalletSettingMismatch`). For a setting the config
+   * leaves out, the wallet is reopened with the backup's value and the
+   * restore runs again; a setting the config gives stays strict
+   * (WALLET_SETTING_MISMATCH).
+   *
+   * The reopen keeps the Web Lock: flush and free the wallet, move its
+   * snapshot to a stash key in IndexedDB (not to memory, so a tab closed
+   * mid-restore loses nothing: the next open puts it back), open a new wallet
+   * with the backup's settings, restore into it, drop the stash. If any step
+   * fails, the stash is put back and the wallet reopened as it was, then the
+   * error is thrown.
+   */
+  private async restoreVss(
+    s: WasmSession,
+    prepared: { overwrite: boolean }
+  ): Promise<{ version: number | null }> {
+    let adopt: ReturnType<typeof adoptableSetting>;
+    try {
+      return await ops.restoreFromVss.execute(s, prepared);
+    } catch (error) {
+      adopt = adoptableSetting(error, this.params);
+      if (!adopt) throw error;
+    }
+    const runtime =
+      this.runtime ??
+      (await loadRgbLibWasm(this.params.wasmUrl, 'restoreFromVss'));
+    let mnemonic: string | null = null;
+    if (this.keys.readMnemonic)
+      mnemonic = await readMnemonic(this.keys.readMnemonic, 'restoreFromVss');
+    const open = async (reuse: SessionOptions, lease: () => void) => {
+      const next = await WasmSession.open(
+        runtime,
+        reuse,
+        mnemonic,
+        this.keys.publicKeys,
+        lease
+      );
+      ops.configureVss(next, this.vss, mnemonic, this.vssProfile());
+      return next;
+    };
+    const before = s.reuse;
+    const lease = await s.detach();
+    this.session = undefined;
+    try {
+      await stashSnapshot(s.snapshotKey, 'restoreFromVss');
+    } catch (error) {
+      this.session = await open({ ...this.sessionOptions(), ...before }, lease);
+      throw error;
+    }
+    let next: WasmSession | undefined;
+    try {
+      const reuse = { ...before };
+      // One reopen per setting at most: rgb-lib reports one at a time.
+      for (let attempt = 0; ; attempt++) {
+        reuse[adopt.option] = adopt.value;
+        if (next) {
+          await next.detach();
+          await takeSnapshot(next.snapshotKey, 'restoreFromVss');
+        }
+        next = await open({ ...this.sessionOptions(), ...reuse }, lease);
+        try {
+          const restored = await ops.restoreFromVss.execute(next, {
+            overwrite: true,
+          });
+          this.session = next;
+          try {
+            await dropStash(s.snapshotKey, 'restoreFromVss');
+          } catch (error) {
+            // The restore is saved; a stash left behind would undo it on the
+            // next open, so say so.
+            logger.error(
+              'RgbLibWeb: the VSS restore succeeded but its stash of the previous wallet could not be removed; the next open puts the previous wallet back',
+              {
+                message: error instanceof Error ? error.message : String(error),
+              }
+            );
+          }
+          return restored;
+        } catch (error) {
+          const again = adoptableSetting(error, this.params);
+          if (!again || attempt >= 1) throw error;
+          adopt = again;
+        }
+      }
+    } catch (error) {
+      try {
+        if (next) await next.detach();
+        await unstashSnapshot(s.snapshotKey, 'restoreFromVss');
+        this.session = await open(
+          { ...this.sessionOptions(), ...before },
+          lease
+        );
+      } catch (undo) {
+        // The old snapshot is back (or the put failed and was logged); the
+        // wallet is closed: init() is needed again.
+        lease();
+        logger.error(
+          'RgbLibWeb: could not reopen the wallet after a failed VSS restore',
+          {
+            message: undo instanceof Error ? undo.message : String(undo),
+          }
+        );
+      }
+      throw error;
+    } finally {
+      mnemonic = null;
+    }
   }
 
   private vssProfile(): ops.VssProfile {

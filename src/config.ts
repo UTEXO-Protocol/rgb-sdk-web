@@ -42,31 +42,34 @@ export interface RgbLibWebOptions {
   maxAllocationsPerUtxo?: number;
   /**
    * Reuse the wallet's first vanilla (bitcoin) address: rgb-lib-wasm's
-   * `addressReuseVanilla`. Default `true`, as in wdk-wallet-rgb. With `true`,
-   * `getAddress()` always returns that address and the bitcoin change of the
-   * wallet's transactions goes to it, so **all the wallet's bitcoin activity
-   * is linkable on-chain**. With `false`, every `getAddress()` gives a new
-   * address.
+   * `addressReuseVanilla`. With `true`, `getAddress()` always returns that
+   * address and the bitcoin change of the wallet's transactions goes to it,
+   * so **all the wallet's bitcoin activity is linkable on-chain**; with
+   * `false` every `getAddress()` gives a new address.
    *
-   * Fixed when the wallet is created: the wallet stores it, so opening it, or
-   * restoring a VSS backup into it, with another value fails with
-   * rgb-lib's `WalletSettingMismatch` (`NATIVE_ERROR`), and
-   * `RgbLibWeb.restoreBackup()` refuses a file made with another value
-   * (`INVALID_PARAMS`). Colored addresses: see `reuseColoredAddresses`.
+   * Fixed when the wallet is created: rgb-lib stores it with the wallet and
+   * in its backups (core `AddressReuseOptions`).
+   * - **Left out:** the stored value of the wallet, or of the backup being
+   *   restored (file or VSS). A new wallet gets `false`, as in rgb-lib-wasm
+   *   and on React Native. So a wallet created by 1.0.0-beta.20 (default
+   *   `true`) opens unchanged.
+   * - **Given:** checked strictly. Another value than the stored one rejects
+   *   with `WALLET_SETTING_MISMATCH` (`RgbLibWebSettingMismatchError`:
+   *   `setting: 'reuseAddresses'`, `expected`, `provided`) before the wallet
+   *   opens or a restore replaces anything.
+   *
+   * Colored addresses: see `reuseColoredAddresses`.
    */
   reuseAddresses?: boolean;
   /**
    * Reuse the wallet's first colored address for the colored outputs rgb-lib
-   * picks: rgb-lib-wasm's `addressReuseColoredAuto`. Default `false`. These
-   * are the UTXOs of `createUtxos` and the change of RGB operations; the new
-   * supply of an inflation and a witness receive without an address still
-   * get new addresses. With `true`, **those outputs are linkable on-chain**.
+   * picks: rgb-lib-wasm's `addressReuseColoredAuto`. These are the UTXOs of
+   * `createUtxos` and the change of RGB operations; the new supply of an
+   * inflation and a witness receive without an address still get new
+   * addresses. With `true`, **those outputs are linkable on-chain**.
    * Engine-only (React Native and WDK have no such option).
    *
-   * Fixed when the wallet is created, as `reuseAddresses` is: another value
-   * on a stored wallet or a VSS backup fails with `WalletSettingMismatch`
-   * (`NATIVE_ERROR`), and `RgbLibWeb.restoreBackup()` refuses such a file
-   * (`INVALID_PARAMS`).
+   * Left out, given: as `reuseAddresses` (a new wallet gets `false`).
    */
   reuseColoredAddresses?: boolean;
   /**
@@ -201,14 +204,15 @@ export const DEFAULT_EVM_MINT_LOCK_BLOCKS: Readonly<RgbLibWebMintLockBlocks> =
   Object.freeze({ min: 1200, max: 28800 });
 
 /**
- * The `@utexo/rgb-sdk-rn` defaults; only Esplora (HTTP) indexers apply here.
- * Signet has none: UTEXO serves it over Electrum only, and mempool.space's
- * Esplora answers no CORS preflight, which rgb-lib-wasm's requests need.
+ * The `@utexo/rgb-sdk-rn` defaults, with UTEXO's Esplora on mainnet in place
+ * of RN's Electrum: only Esplora (HTTP) indexers apply here. Signet has none:
+ * UTEXO serves it over Electrum only, and mempool.space's Esplora answers no
+ * CORS preflight (OPTIONS is 404), which rgb-lib-wasm's requests need.
  */
 const SDK_INDEXER_URLS: Readonly<Record<DefaultEndpointNetwork, string>> =
   Object.freeze({
     ...CORE_DEFAULT_INDEXER_URLS,
-    mainnet: 'ssl://electrs-01.utexo.com:50002',
+    mainnet: 'https://esplora-01.mint.utexo.com',
     utexo: 'https://dev.esplora-01.mint.utexo.com',
   });
 const SDK_TRANSPORT_ENDPOINTS: Readonly<
@@ -225,7 +229,7 @@ function networkDefaults(network: string) {
     return undefined;
   const indexerUrl = SDK_INDEXER_URLS[network as DefaultEndpointNetwork];
   return {
-    // Electrum defaults (mainnet, signet) do not work in the browser.
+    // Electrum defaults (signet) do not work in the browser.
     indexerUrl: /^https?:\/\//.test(indexerUrl) ? indexerUrl : undefined,
     proxyEndpoint: SDK_TRANSPORT_ENDPOINTS[network as DefaultEndpointNetwork],
   };

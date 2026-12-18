@@ -49,11 +49,11 @@ test('J: reuseAddresses keeps one vanilla address, change included, and a restor
   const { list, close } = await pages(browser, 3);
   const [reusing, rotating, restored] = list;
   try {
-    const boot = await bootWallet(reusing);
+    const boot = await bootWallet(reusing, { reuseAddresses: true });
     const first = await wcall(reusing, 'getAddress');
     expect(await wcall(reusing, 'getAddress')).toBe(first);
 
-    await bootWallet(rotating, { reuseAddresses: false });
+    await bootWallet(rotating); // the default: reuseAddresses false
     const a = await wcall(rotating, 'getAddress');
     expect(await wcall(rotating, 'getAddress')).not.toBe(a);
 
@@ -81,6 +81,7 @@ test('J: reuseAddresses keeps one vanilla address, change included, and a restor
       mnemonic: boot.mnemonic,
       dataDir: boot.dataDir,
       vssUrl: null,
+      reuseAddresses: true,
     };
     const mismatch = await scallError(
       restored,
@@ -88,15 +89,22 @@ test('J: reuseAddresses keeps one vanilla address, change included, and a restor
       { bytes: backup, password: 'e2e-pw' },
       { ...config, reuseAddresses: false }
     );
-    expect(mismatch.code).toBe('INVALID_PARAMS');
-    expect(mismatch.message).toContain('reuseAddresses: true');
+    // A given value is strict: core WALLET_SETTING_MISMATCH.
+    expect(mismatch.code).toBe('WALLET_SETTING_MISMATCH');
+    expect(mismatch.detail).toMatchObject({
+      setting: 'reuseAddresses',
+      expected: 'true',
+      provided: 'false',
+    });
     await scall(
       restored,
       'restoreBackup',
       { bytes: backup, password: 'e2e-pw' },
       config
     );
-    await bootWallet(restored, { ...config, unlock: false });
+    // Left out, the wallet opens with its stored value (core U1).
+    const { reuseAddresses: _stored, ...leftOut } = config;
+    await bootWallet(restored, { ...leftOut, unlock: false });
     expect(await wcall(restored, 'getAddress')).toBe(first);
   } finally {
     await close();
@@ -205,10 +213,10 @@ test('J: an invoice with no endpoint needs outOfBand, and the out-of-band flow s
 
     await settle([receiver, sender], async () => {
       const [got, left] = await Promise.all([
-        balanceOf(receiver, assetId).catch(() => 0),
+        balanceOf(receiver, assetId).catch(() => 0n),
         balanceOf(sender, assetId),
       ]);
-      return got === 7 && left === 93;
+      return got === 7n && left === 93n;
     });
   } finally {
     await close();
@@ -238,7 +246,7 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
       media: png,
     });
     report('issueAssetCfaFromBytes', cfa);
-    expect(cfa.issuedSupply).toBe(50);
+    expect(cfa.issuedSupply).toBe(50n);
     expect(cfa.media?.mime).toBeTruthy();
     const uda = await wcall(sender, 'issueAssetUdaFromBytes', {
       ticker: 'E2EU',
@@ -288,7 +296,7 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
       const got = await wcall(receiver, 'listAssets');
       const cfaGot = got.cfa.find((x) => x.assetId === cfa.assetId);
       const udaGot = got.uda.find((x) => x.assetId === uda.assetId);
-      return cfaGot?.balance.settled === 20 && udaGot?.balance.settled === 1;
+      return cfaGot?.balance.settled === 20n && udaGot?.balance.settled === 1n;
     });
     report('receiver assets', await wcall(receiver, 'listAssets'));
 
@@ -319,7 +327,7 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
   }
 });
 
-test('J: inspectPsbt, descriptors, receive address, deleteFailedTransfers, link and drain', async ({
+test('J: inspectPsbt, descriptors, receive address, deleteTransfers, link and drainTo', async ({
   browser,
 }) => {
   test.setTimeout(600_000);
@@ -384,7 +392,7 @@ test('J: inspectPsbt, descriptors, receive address, deleteFailedTransfers, link 
       batchTransferIdx: blind.batchTransferIdx,
     });
     expect(
-      await wcall(page, 'deleteFailedTransfers', {
+      await wcall(page, 'deleteTransfers', {
         batchTransferIdx: blind.batchTransferIdx,
       })
     ).toBe(true);
@@ -408,16 +416,16 @@ test('J: inspectPsbt, descriptors, receive address, deleteFailedTransfers, link 
     report('link of an NIA', { code: linked.code, message: linked.message });
     expect(linked.operation).toBe('link');
 
-    // drainWalletTo needs destroyAssets, then empties the wallet.
-    const refused = await wcallError(page, 'drainWalletTo', { address: to });
+    // drainTo (core) needs destroyAssets, then empties the wallet.
+    const refused = await wcallError(page, 'drainTo', { address: to });
     expect(refused.code).toBe('INVALID_PARAMS');
-    const drained = await wcall(page, 'drainWalletTo', {
+    const drainedTxid = await wcall(page, 'drainTo', {
       address: to,
       feeRate: 2,
       destroyAssets: true,
     });
     await mine(1);
-    expect(await outputAddresses(drained.txid)).toEqual([to]);
+    expect(await outputAddresses(drainedTxid)).toEqual([to]);
     const btc = await wcall(page, 'getBtcBalance');
     expect(btc.vanilla.settled + btc.colored.settled).toBe(0);
   } finally {
@@ -468,7 +476,7 @@ test('J: checkProxyUrl and fillSpvProofs need no wallet', async ({
     });
     await settle(
       [receiver, sender],
-      async () => (await balanceOf(sender, assetId)) === 7
+      async () => (await balanceOf(sender, assetId)) === 7n
     );
     const consignment = await wcall(
       sender,

@@ -48,9 +48,9 @@ async function rejects(promise, code, operation) {
 }
 
 describe('reuseAddresses (rgb-lib-wasm beta.8 addressReuseVanilla)', () => {
-  it('defaults to true, as in wdk-wallet-rgb', async () => {
+  it('defaults to false, as rgb-lib-wasm does', async () => {
     const { args } = await ready();
-    assert.equal(args('create')[0].addressReuseVanilla, true);
+    assert.equal(args('create')[0].addressReuseVanilla, false);
     assert.equal(args('create')[0].addressReuseColoredAuto, false);
   });
 

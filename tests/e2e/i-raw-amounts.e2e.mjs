@@ -60,7 +60,7 @@ const settled = (pages, assetId, expected) =>
     return true;
   });
 
-const shown = (t) => [t.kind, t.recipientId, t.amount, t.amountBaseUnits];
+const shown = (t) => [t.kind, t.recipientId, t.amount];
 
 test('I: one send to two wallets shows each recipient its own amount', async ({
   browser,
@@ -90,22 +90,24 @@ test('I: one send to two wallets shows each recipient its own amount', async ({
 
     const sent = await transfers(sender, assetId, { txid });
     report('one send to two wallets', sent);
-    expect(sent.map(shown).sort((x, y) => x[2] - y[2])).toEqual([
-      ['Send', a.recipientId, 100, '100'],
-      ['Send', b.recipientId, 250, '250'],
+    expect(sent.map(shown).sort((x, y) => Number(x[2] - y[2]))).toEqual([
+      ['Send', a.recipientId, 100n],
+      ['Send', b.recipientId, 250n],
     ]);
     // Both rows share the change, which is not an amount sent to anyone.
     for (const row of sent)
       expect(row.assignments).toMatchObject([
-        { type: 'Fungible', amount: 650 },
+        { type: 'Fungible', amount: 650n },
       ]);
     expect((await transfers(first, assetId, a)).map(shown)).toEqual([
-      ['ReceiveBlind', a.recipientId, 100, '100'],
+      ['ReceiveBlind', a.recipientId, 100n],
     ]);
     expect((await transfers(second, assetId, b)).map(shown)).toEqual([
-      ['ReceiveBlind', b.recipientId, 250, '250'],
+      ['ReceiveBlind', b.recipientId, 250n],
     ]);
-    expect((await wcall(sender, 'getAssetBalance', assetId)).settled).toBe(650);
+    expect((await wcall(sender, 'getAssetBalance', assetId)).settled).toBe(
+      650n
+    );
   } finally {
     await close();
   }
@@ -157,28 +159,26 @@ test('I: a send of units and an inflation right shows no amount for the right', 
     const sent = await transfers(sender, assetId, { txid });
     report('a send of units and a right', sent);
     const row = (to) => sent.find((t) => t.recipientId === to.recipientId);
-    expect(shown(row(units))).toEqual(['Send', units.recipientId, 66, '66']);
+    expect(shown(row(units))).toEqual(['Send', units.recipientId, 66n]);
     expect(row(right).kind).toBe('Send');
     expect(row(right)).not.toHaveProperty('amount');
-    expect(row(right)).not.toHaveProperty('amountBaseUnits');
     expect(row(right).requestedAssignment).toMatchObject({
       type: 'InflationRight',
-      amount: 30,
+      amount: 30n,
     });
     // The change is in the row of the right too.
     expect(row(right).assignments).toContainEqual(
-      expect.objectContaining({ type: 'Fungible', amount: 934 })
+      expect.objectContaining({ type: 'Fungible', amount: 934n })
     );
 
     expect((await transfers(first, assetId, units)).map(shown)).toEqual([
-      ['ReceiveBlind', units.recipientId, 66, '66'],
+      ['ReceiveBlind', units.recipientId, 66n],
     ]);
     const [got] = await transfers(second, assetId, right);
     expect(got.kind).toBe('ReceiveBlind');
     expect(got).not.toHaveProperty('amount');
-    expect(got).not.toHaveProperty('amountBaseUnits');
     expect(got.assignments).toMatchObject([
-      { type: 'InflationRight', amount: 30 },
+      { type: 'InflationRight', amount: 30n },
     ]);
   } finally {
     await close();
@@ -218,7 +218,7 @@ test('I: a BFA mint shows the minted amount to both wallets', async ({
     report('getReceivedMint before the lock', mint);
     expect(mint).toMatchObject({
       opid,
-      amount: '100',
+      amount: 100n,
       beforeBlock: String(beforeBlock),
       evmChainId: EVM_CHAIN_ID,
     });
@@ -233,13 +233,13 @@ test('I: a BFA mint shows the minted amount to both wallets', async ({
 
     const [minted] = await transfers(issuer, assetId, { txid });
     report('the mint of the issuer', minted);
-    expect(shown(minted)).toEqual(['Mint', to.recipientId, 100, '100']);
+    expect(shown(minted)).toEqual(['Mint', to.recipientId, 100n]);
     expect(minted.assignments).toEqual([]);
     expect((await transfers(receiver, assetId, to)).map(shown)).toEqual([
-      ['ReceiveBlind', to.recipientId, 100, '100'],
+      ['ReceiveBlind', to.recipientId, 100n],
     ]);
     expect((await wcall(receiver, 'getAssetBalance', assetId)).settled).toBe(
-      100
+      100n
     );
   } finally {
     await close();

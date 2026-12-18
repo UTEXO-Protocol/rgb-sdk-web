@@ -1,7 +1,7 @@
-// Public API: the RgbLibWeb class, the 29 SharedWalletApi methods, burn
-// (BurnApi), consignments (ConsignmentApi), contract metadata
-// (AssetMetadataApi), the indexer check
-// (IndexerCheckApi) and the backup extensions (BackupExportApi,
+// Public API: the RgbLibWeb class, the 30 SharedWalletApi methods of core
+// contract v2, burn (BurnApi), consignments (ConsignmentApi), contract
+// metadata (AssetMetadataApi), the indexer check (IndexerCheckApi), drain and
+// cleanup (WalletMaintenanceApi) and the backup extensions (BackupExportApi,
 // BackupRestoreApi, VssBackupApi, VssRestoreApi, VssBackupInfoApi). Each method passes through `backend.guarded()`
 // (synchronous argument errors become rejected Promises) to RgbLibWebBackend;
 // no wallet logic here. The static `inspectConsignment()`,
@@ -19,6 +19,7 @@ import type {
   BurnResult,
   ConsignmentApi,
   CreateUtxosBeginRequestModel,
+  DrainToParams,
   EngineCapabilities,
   FailTransfersRequest,
   IBeginEndFlows,
@@ -31,11 +32,14 @@ import type {
   IssueAssetNiaRequestModel,
   ListAssetsOptions,
   OnchainReceiveParams,
+  OnchainSendBatchRequestModel,
+  OnchainSendBeginResult,
   OnchainSendRequestModel,
   ReadOptions,
   ReceiveParams,
   ReceivedMintApi,
   ReceivedMintOptions,
+  RefreshOptions,
   SendBtcBeginRequestModel,
   BackupExportApi,
   BackupRestoreApi,
@@ -43,6 +47,7 @@ import type {
   VssBackupApi,
   VssBackupInfoApi,
   VssRestoreApi,
+  WalletMaintenanceApi,
 } from '@utexo/rgb-sdk-core';
 import { RgbLibWebBackend } from './backend.js';
 import * as consignments from './consignment.js';
@@ -74,8 +79,6 @@ import type {
   RgbLibWebSendOptions,
 } from './operations.js';
 import type {
-  RgbLibWebDeleteTransfersParams,
-  RgbLibWebDrainParams,
   RgbLibWebImportContractOptions,
   RgbLibWebIssueAssetBfaParams,
   RgbLibWebIssueAssetCfaParams,
@@ -90,9 +93,6 @@ export type {
   RgbLibWebSendOptions,
 } from './operations.js';
 export type {
-  RgbLibWebDeleteTransfersParams,
-  RgbLibWebDrainBeginResult,
-  RgbLibWebDrainParams,
   RgbLibWebImportContractOptions,
   RgbLibWebIssueAssetBfaParams,
   RgbLibWebIssueAssetCfaParams,
@@ -119,8 +119,9 @@ type Abortable<P> = P & RgbLibWebCallOptions;
  * If the end is interrupted, call it again with the same signed PSBT:
  * `onchainSendEnd`, `inflateEnd` and `burnEnd` resolve with the result when
  * the operation was already submitted. To abandon a begun RGB operation, call
- * `failTransfers({ batchTransferIdx })`. To abandon `sendBtcBegin` or
- * `createUtxosBegin`, call `abortPendingVanillaTx(txid)` (see core's
+ * `failTransfers({ batchTransferIdx })`. To abandon `sendBtcBegin`,
+ * `createUtxosBegin` or `drainToBegin`, call `abortPendingVanillaTx(txid)`
+ * (see core's
  * `IPendingVanillaTxs` for when it is safe). If its save fails, call it again.
  */
 export interface RgbLibWebBeginEndFlows
@@ -132,19 +133,33 @@ export interface RgbLibWebBeginEndFlows
   /** `outOfBand` (`RgbLibWebSendOptions`) is engine-only. */
   onchainSendBegin(
     params: Abortable<OnchainSendRequestModel & RgbLibWebSendOptions>
-  ): Promise<string>;
+  ): Promise<OnchainSendBeginResult>;
+  /**
+   * Begins `onchainSendBatch` and reserves its inputs; finish it with
+   * `onchainSendEnd`, or release it with `failTransfers({ batchTransferIdx })`.
+   */
+  onchainSendBatchBegin(
+    params: Abortable<OnchainSendBatchRequestModel>
+  ): Promise<OnchainSendBeginResult>;
   sendBtcBegin(params: Abortable<SendBtcBeginRequestModel>): Promise<string>;
   inflateBegin(params: Abortable<InflateAssetIfaRequestModel>): Promise<string>;
   /** Prepares a burn and reserves its inputs; nothing is signed or sent. */
   burnBegin(params: Abortable<BurnParams>): Promise<BurnBeginResult>;
   /** Broadcasts a burn signed after `burnBegin`. */
   burnEnd(params: { signedPsbt: string }): Promise<BurnResult>;
+  /**
+   * Prepares a drain (`drainTo`) and reserves **every** UTXO of the wallet;
+   * signing it and calling `drainToEnd` destroys every RGB asset. Rejects
+   * with `INVALID_PARAMS` unless `destroyAssets: true`.
+   */
+  drainToBegin(params: Abortable<DrainToParams>): Promise<string>;
 }
 
 /**
  * The RGB_L1 engine for browsers, over `@utexo/rgb-lib-wasm`. It implements
- * the 29 `SharedWalletApi` methods, `burn()` (`BurnApi`), `getConsignment()`
- * (`ConsignmentApi`), `checkIndexerUrl()` and the backup
+ * the 30 `SharedWalletApi` methods of core contract v2, `burn()`
+ * (`BurnApi`), `getConsignment()` (`ConsignmentApi`), `checkIndexerUrl()`,
+ * `drainTo()` and `deleteTransfers()` (`WalletMaintenanceApi`) and the backup
  * extensions (ADR-0003):
  * `exportBackup()`, `restoreBackup()` (bytes) and `backupToVss()`,
  * `restoreFromVss()`, `getVssBackupInfo()` (VSS). Static methods need no
@@ -199,6 +214,7 @@ export class RgbLibWeb
     AssetMetadataApi,
     IndexerCheckApi,
     ReceivedMintApi,
+    WalletMaintenanceApi,
     BackupExportApi,
     BackupRestoreApi,
     VssBackupApi,
@@ -206,7 +222,7 @@ export class RgbLibWeb
     VssBackupInfoApi
 {
   /** Embedded, never read from core: a newer core must not make this engine claim more. */
-  readonly contractVersion = '1' as const;
+  readonly contractVersion = '2' as const;
   readonly protocol = 'RGB_L1' as const;
   /** Signing with this wallet's keys; absent on a watch-only wallet. */
   readonly psbt: IPsbtSigning | undefined;
@@ -371,6 +387,10 @@ export class RgbLibWeb
         backend.guarded('createUtxosEnd', () => backend.createUtxosEnd(p)),
       onchainSendBegin: (p) =>
         backend.guarded('onchainSendBegin', () => backend.onchainSendBegin(p)),
+      onchainSendBatchBegin: (p) =>
+        backend.guarded('onchainSendBatchBegin', () =>
+          backend.onchainSendBatchBegin(p)
+        ),
       onchainSendEnd: (p) =>
         backend.guarded('onchainSendEnd', () => backend.onchainSendEnd(p)),
       sendBtcBegin: (p) =>
@@ -389,6 +409,10 @@ export class RgbLibWeb
       burnBegin: (p) =>
         backend.guarded('burnBegin', () => backend.burnBegin(p)),
       burnEnd: (p) => backend.guarded('burnEnd', () => backend.burnEnd(p)),
+      drainToBegin: (p) =>
+        backend.guarded('drainToBegin', () => backend.drainToBegin(p)),
+      drainToEnd: (p) =>
+        backend.guarded('drainToEnd', () => backend.drainToEnd(p)),
     };
   }
 
@@ -481,7 +505,7 @@ export class RgbLibWeb
   }
   /**
    * `AssetMetadataApi`: the contract's genesis data (schema, name, precision,
-   * supplies as exact decimal strings, …), as on React Native. Offline.
+   * supplies as exact `bigint`s, …), as on React Native. Offline.
    */
   getAssetMetadata(assetId: string): Promise<AssetMetadata> {
     return this.backend.guarded('getAssetMetadata', () =>
@@ -502,7 +526,8 @@ export class RgbLibWeb
     return this.backend.guarded('inflate', () => this.backend.inflate(params));
   }
   /**
-   * Burns `amount` (exact decimal base units) of an asset. Signs, so a
+   * Burns `amount` (base units: a number, bigint or decimal string) of an
+   * asset. Signs, so a
    * watch-only wallet rejects with `UNSUPPORTED_CAPABILITY`.
    */
   burn(params: Abortable<BurnParams>) {
@@ -550,7 +575,13 @@ export class RgbLibWeb
       this.backend.checkIndexerUrl(url)
     );
   }
-  /** `RgbLibWebReceiveOptions` (quota, amount policy, encryption) are engine-only. */
+  /**
+   * `RgbLibWebReceiveOptions` (quota, amount policy, encryption) are
+   * engine-only. Core's `expirationTimestamp` (absolute, wins over
+   * `durationSeconds`) and `transportEndpoints` (one endpoint: rgb-lib-wasm
+   * takes one; default the connected proxy) set the invoice's expiry and
+   * proxy; `outOfBand: true` makes one with none.
+   */
   blindReceive(params: ReceiveParams & RgbLibWebReceiveOptions) {
     return this.backend.guarded('blindReceive', () =>
       this.backend.receive('blindReceive', false, params)
@@ -590,6 +621,51 @@ export class RgbLibWeb
   ) {
     return this.backend.guarded('onchainSend', () =>
       this.backend.onchainSend(params)
+    );
+  }
+
+  /**
+   * Pays several RGB invoices, of one or more assets, in one Bitcoin
+   * transaction (rgb-lib `send` with a recipient map: the recipients of one
+   * asset go into one entry). Each recipient follows `onchainSend`'s rules
+   * (a blank invoice of a UDA moves its token: amount 1 or absent). An empty
+   * list, a recipient that appears twice or an asset that the invoice and
+   * `assetId` do not name is `INVALID_PARAMS`, before any network call. An
+   * invoice with no transport endpoint is `UNSUPPORTED_CAPABILITY` (pay it
+   * with `onchainSend({ outOfBand: true })`). Without `expirationTimestamp`
+   * the transfers expire 10 minutes before the earliest invoice does, or in
+   * one hour. Takes a `signal` (engine-only).
+   */
+  onchainSendBatch(params: Abortable<OnchainSendBatchRequestModel>) {
+    return this.backend.guarded('onchainSendBatch', () =>
+      this.backend.onchainSendBatch(params)
+    );
+  }
+
+  // ── WalletMaintenanceApi ──────────────────────────────────────────────────
+
+  /**
+   * rgb-lib's `drainTo`: sends **every** UTXO of the wallet, colored ones
+   * included, to `address`, and resolves with the txid. **It destroys every
+   * RGB asset of the wallet**, so `destroyAssets: true` is required: without
+   * it the call rejects with `INVALID_PARAMS` before any other check. To move
+   * BTC only, use `sendBtc`. Signs, so a watch-only wallet uses
+   * `beginEnd.drainToBegin` instead. Takes a `signal` (engine-only).
+   */
+  drainTo(params: Abortable<DrainToParams>): Promise<string> {
+    return this.backend.guarded('drainTo', () => this.backend.drainTo(params));
+  }
+  /**
+   * rgb-lib's `deleteTransfers`: deletes failed transfers, one batch or all
+   * (`noAssetOnly`: only those with no asset). Resolves `true` when any was
+   * deleted. Offline.
+   */
+  deleteTransfers(params?: {
+    batchTransferIdx?: number;
+    noAssetOnly?: boolean;
+  }): Promise<boolean> {
+    return this.backend.guarded('deleteTransfers', () =>
+      this.backend.deleteTransfers(params)
     );
   }
 
@@ -686,42 +762,6 @@ export class RgbLibWeb
     );
   }
   /**
-   * rgb-lib's `drainTo`: sends every UTXO, colored ones included, to
-   * `address`. **It destroys the wallet's RGB assets**, so
-   * `destroyAssets: true` is required. Resolves with the txid. Engine-only;
-   * not core's `drainTo`, which sends the vanilla balance only.
-   */
-  drainWalletTo(params: Abortable<RgbLibWebDrainParams>) {
-    return this.backend.guarded('drainWalletTo', () =>
-      this.backend.drainWalletTo(params)
-    );
-  }
-  /**
-   * {@link drainWalletTo} in two steps: the unsigned PSBT to sign elsewhere,
-   * with its inputs reserved until {@link drainWalletEnd} or
-   * `abortPendingVanillaTx`. Engine-only.
-   */
-  drainWalletBegin(params: Abortable<RgbLibWebDrainParams>) {
-    return this.backend.guarded('drainWalletBegin', () =>
-      this.backend.drainWalletBegin(params)
-    );
-  }
-  /** Broadcasts a signed {@link drainWalletBegin} PSBT. Engine-only. */
-  drainWalletEnd(params: { signedPsbt: string }) {
-    return this.backend.guarded('drainWalletEnd', () =>
-      this.backend.drainWalletEnd(params)
-    );
-  }
-  /**
-   * rgb-lib's `deleteTransfers`: deletes failed transfers, one batch or all.
-   * Resolves `true` when any was deleted. Engine-only.
-   */
-  deleteFailedTransfers(params?: RgbLibWebDeleteTransfersParams) {
-    return this.backend.guarded('deleteFailedTransfers', () =>
-      this.backend.deleteFailedTransfers(params)
-    );
-  }
-  /**
    * Links an IFA or BFA asset that has the link right to another contract.
    * Mainnet needs `allowRecklessSchemas`. Engine-only.
    */
@@ -752,8 +792,13 @@ export class RgbLibWeb
       this.backend.listTransactions(options)
     );
   }
-  /** Refreshes pending transfers; `skipSync: true` skips the sync first. */
-  refresh(options?: Abortable<ReadOptions>) {
+  /**
+   * Refreshes pending transfers; `skipSync: true` skips the sync first.
+   * `assetId` and `filter` (status `WaitingCounterparty` or
+   * `WaitingConfirmations`, incoming or outgoing) limit which transfers are
+   * refreshed; another status is `INVALID_PARAMS`.
+   */
+  refresh(options?: Abortable<RefreshOptions>) {
     return this.backend.guarded('refresh', () => this.backend.refresh(options));
   }
   /** `refresh()` without the result. */

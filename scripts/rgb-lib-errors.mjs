@@ -16,8 +16,8 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '1.0.0-beta.8';
-const RUST_COMMIT = 'b99ebfb30af9ed5e2ee1e2cf5907b278ca0f8693'; // tag v1.0.0-beta.8
+const VERSION = '1.0.0-beta.9';
+const RUST_COMMIT = '1e1a34e3ce4594ffb2166f92ea458fb9031c9e17'; // tag v1.0.0-beta.9
 
 /**
  * Texts that several sources produce with different codes. Each needs a
@@ -28,25 +28,28 @@ const AMBIGUOUS = {
     variant: 'InvalidExpiration',
     code: 'INVALID_PARAMS',
     reason:
-      'ExpirationInvalid (NATIVE_ERROR by the rgb-sdk-rn rule) and InvalidExpiration print the same text; both reject the expiration the caller passed, and the earlier prefix rule gave INVALID_PARAMS',
+      'ExpirationInvalid (NATIVE_ERROR by the variant rule) and InvalidExpiration print the same text; both reject the expiration the caller passed, and the earlier prefix rule gave INVALID_PARAMS',
   },
 };
 
 /**
- * The rgb-sdk-rn rule (@utexo/rgb-sdk-rn src/wallet/rgb-lib/errors.ts), plus
- * Offline and Aborted.
+ * The variant rule: a few variants by name, then Invalid* → INVALID_PARAMS,
+ * Insufficient* → INSUFFICIENT_FUNDS, the rest NATIVE_ERROR.
  */
 function codeOf(source, variant) {
   if (source === 'binding') return 'INVALID_PARAMS';
-  // Only this engine can cancel a call (an AbortSignal); React Native cannot.
+  // A call cancelled through its AbortSignal.
   if (variant === 'Aborted') return 'ABORTED';
   if (variant === 'AssetNotFound') return 'ASSET_NOT_FOUND';
   if (variant === 'WatchOnly') return 'UNSUPPORTED_CAPABILITY';
   // The send was revoked on the sender proxy and can never complete: the app
   // must begin a new one, so it needs its own code (rgb-lib-wasm #279, #294).
   if (variant === 'SendCancelled') return 'SEND_CANCELLED';
-  // Kept from the earlier prefix rule; rgb-sdk-rn reports NATIVE_ERROR here.
+  // Kept from the earlier prefix rule.
   if (variant === 'Offline') return 'WALLET_OFFLINE';
+  // A recipient ID given twice (send, and inflate since rgb-lib 0.3.0-beta.9):
+  // the caller's input.
+  if (variant === 'RecipientIDDuplicated') return 'INVALID_PARAMS';
   if (variant.startsWith('Invalid')) return 'INVALID_PARAMS';
   if (variant.startsWith('Insufficient')) return 'INSUFFICIENT_FUNDS';
   return 'NATIVE_ERROR';

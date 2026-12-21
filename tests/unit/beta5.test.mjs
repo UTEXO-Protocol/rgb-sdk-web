@@ -86,7 +86,7 @@ describe('AbortSignal', () => {
     const { engine, args } = await ready();
     const { signal } = new AbortController();
     await engine.createUtxos({ num: 1, feeRate: 1, signal });
-    assert.equal(args('createUtxosBegin')[8], signal);
+    assert.equal(args('createUtxos')[7], signal);
     await engine.refresh({ signal });
     assert.equal(args('refresh')[4], signal);
   });
@@ -146,15 +146,15 @@ describe('AbortSignal', () => {
     await rejects(queued, 'ABORTED', 'createUtxos');
     release();
     assert.deepEqual(await first, { feeRate: 2 });
-    assert.ok(!names().includes('createUtxosBegin'));
+    assert.ok(!names().includes('createUtxos'));
   });
 
   it('a running call that the runtime aborts rejects with ABORTED', async () => {
     const { engine } = await ready({
       overrides: {
-        createUtxosBegin: (...args) =>
+        createUtxos: (...args) =>
           new Promise((_, reject) => {
-            args[8].addEventListener('abort', () => reject('Aborted'));
+            args[7].addEventListener('abort', () => reject('Aborted'));
           }),
       },
     });
@@ -175,7 +175,7 @@ describe('AbortSignal', () => {
     const controller = new AbortController();
     const { engine } = await ready({
       overrides: {
-        createUtxosEnd: () =>
+        createUtxos: () =>
           new Promise((resolve) => {
             finish = () => resolve(3);
           }),
@@ -419,6 +419,38 @@ describe('getAssetMetadata', () => {
     });
     assert.deepEqual(args('getAssetMetadata'), [ASSET_ID]);
   });
+
+  for (const assetSchema of ['Cfa', 'Ifa', 'Bfa']) {
+    it(`gives ticker: null for a ${assetSchema} without one`, async () => {
+      const { engine } = await ready({
+        overrides: {
+          getAssetMetadata: () => ({
+            assetSchema,
+            initialSupply: 100n,
+            maxSupply: 100n,
+            knownCirculatingSupply: 100n,
+            timestamp: 1700000000n,
+            name: 'No ticker',
+            precision: 0,
+            ticker: null,
+            details: null,
+            token: null,
+            bridgeLocation: null,
+            rejectList: null,
+            linkedFromContract: null,
+            linkedToContract: null,
+          }),
+        },
+      });
+      const metadata = await engine.getAssetMetadata(ASSET_ID);
+      assert.equal(metadata.assetSchema, assetSchema);
+      assert.ok('ticker' in metadata, JSON.stringify(Object.keys(metadata)));
+      assert.equal(metadata.ticker, null);
+      // Other absent optional fields stay left out.
+      assert.ok(!('details' in metadata));
+      assert.ok(!('rejectListUrl' in metadata));
+    });
+  }
 
   it('maps an unknown asset to ASSET_NOT_FOUND', async () => {
     const { engine } = await ready({

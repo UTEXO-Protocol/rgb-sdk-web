@@ -25,7 +25,7 @@ src/
     lock.ts           the Web Lock on an open wallet (WALLET_STORAGE_IN_USE)
     psbt.ts           fee, size and txid of a PSBT before approval
     codec.ts          decoding of every rgb-lib-wasm `Wallet` result to the core types
-    rgb-lib-messages.generated.ts   beta.8 error table (generated)
+    rgb-lib-messages.generated.ts   beta.9 error table (generated)
 ```
 
 ## Rules
@@ -52,11 +52,18 @@ goOnline), so an end step that broadcast is never reported as aborted.
 
 ## Decoding rules
 
-The runtime is `@utexo/rgb-lib-wasm` 1.0.0-beta.8; the normative source is its
-tag `v1.0.0-beta.8` (`b99ebfb`). Whether wallet state saved by beta.7 opens
-with beta.8 is not verified (beta.8 changed the stored snapshot). The
-fixtures are still the beta.7 captures, converted to the beta.8 shapes by
-`tests/fixtures/beta8.mjs` until they are captured again.
+The runtime is `@utexo/rgb-lib-wasm` 1.0.0-beta.9; the normative source is its
+tag `v1.0.0-beta.9` (`1e1a34e`). IFA and BFA have new schema ids in beta.9:
+assets of beta.8 stay listed but cannot move to or from a beta.9 wallet
+(`UnknownRgbSchema`); NIA, CFA and UDA are not affected. The captured fixtures are still beta.8 captures: beta.9 changes no
+captured shape except a null IFA/BFA ticker and a null `inspectPsbt`
+`feeSat`, which the handmade samples cover, until they are captured again.
+
+The one-step operations call rgb-lib-wasm's own one-step methods
+(`createUtxos`, `sendBtc`, `send`, `inflate`, `burn`, `link`, `drainTo`): a
+real begin, signing and the end in one call that restores the wallet on any
+failure. Since beta.9 a dry-run begin saves and reserves nothing and its end
+is `UnknownTransfer`, so no begin passes `dryRun: true` before an end.
 
 - Each result is decoded in two stages. `decode*` checks the raw value and
   keeps numbers exact (u64 and i64 stay `BigInt`); a value that breaks the
@@ -72,13 +79,13 @@ fixtures are still the beta.7 captures, converted to the beta.8 shapes by
   (`refresh`), a plain object for `unknownQueryParams`, `undefined` for an
   absent `Option`.
 - Integers are checked by their Rust type (`u8`, `u32`, `i32`, `u64`, `i64`);
-  enum variants must be ones beta.8 has.
-- `FIELDS` in `src/runtime/codec.ts` lists every field of the beta.8 structs
+  enum variants must be ones beta.9 has.
+- `FIELDS` in `src/runtime/codec.ts` lists every field of the beta.9 structs
   the adapter reads, each `mapped` (public), `internal` (used, not public) or
   dropped with the reason. Only `mapped` and `internal` fields are read;
   unknown fields are ignored at runtime, so an additive runtime release keeps
   working, and fail the fixture schema test (`tests/unit/codec.test.mjs`).
-- Inputs go in the wire form beta.8 takes: `BigInt` for u64 amounts, expiry,
+- Inputs go in the wire form beta.9 takes: `BigInt` for u64 amounts, expiry,
   fee rates and `WitnessData`; objects, not JSON strings, for `Wallet.create`;
   a `Map` by chain ID for `evmChains`; the VSS key as 32 bytes.
 - Runtime errors (JS `Error`s with the variant in `code`) map to public codes
@@ -106,4 +113,5 @@ fixtures are still the beta.7 captures, converted to the beta.8 shapes by
 | rgb-lib-wasm 1.0.0-beta.8: `RgbLibWeb.validateConsignment()` through Esplora, with e2e                  | done  |
 | Requested amounts of outgoing transfers in the history, with e2e                                        | done  |
 | `signet_custom` network, unit tests                                                                     | done  |
-| `listPendingVanillaTxs()`, `abortPendingVanillaTx()`; a failed one-step call reserves nothing, with e2e | done  |
+| `listPendingVanillaTxs()`, `abortPendingVanillaTx()`; failed one-step reserves nothing (e2e: broadcast) | done  |
+| rgb-lib-wasm 1.0.0-beta.9: one-step calls are the runtime's own, optional IFA/BFA ticker, unit tests     | done  |

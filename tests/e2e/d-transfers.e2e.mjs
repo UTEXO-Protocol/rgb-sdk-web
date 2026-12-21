@@ -84,6 +84,7 @@ test('D: onchainSend pays blinded, witness and donation invoices', async ({
       expectFields(sent, {
         txid: { type: 'string', pattern: HEX_32 },
         batchTransferIdx: { type: 'number' },
+        entropy: { type: 'bigint' },
       });
       expectNoWireKeys(sent);
       paid += BigInt(SEND_AMOUNT);

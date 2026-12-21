@@ -176,6 +176,7 @@ test('C: issueAssetIfa issues a real IFA, listed, and inflate mints more', async
   expectFields(inflated, {
     txid: { type: 'string', pattern: HEX_32 },
     batchTransferIdx: { type: 'number' },
+    entropy: { type: 'bigint' },
   });
   expectNoWireKeys(inflated);
   // Right after the inflation tx confirms, one refresh can still leave it

@@ -16,7 +16,7 @@ import type {
   AssetMetadataApi,
   BurnApi,
   BurnParams,
-  BurnResult,
+  OperationEndResult,
   ConsignmentApi,
   CreateUtxosBeginRequestModel,
   DrainToParams,
@@ -118,7 +118,8 @@ type Abortable<P> = P & RgbLibWebCallOptions;
  *
  * If the end is interrupted, call it again with the same signed PSBT:
  * `onchainSendEnd`, `inflateEnd` and `burnEnd` resolve with the result when
- * the operation was already submitted. To abandon a begun RGB operation, call
+ * the operation was already submitted, read from the wallet's transfers and
+ * so without `entropy`. To abandon a begun RGB operation, call
  * `failTransfers({ batchTransferIdx })`. To abandon `sendBtcBegin`,
  * `createUtxosBegin` or `drainToBegin`, call `abortPendingVanillaTx(txid)`
  * (see core's
@@ -145,8 +146,11 @@ export interface RgbLibWebBeginEndFlows
   inflateBegin(params: Abortable<InflateAssetIfaRequestModel>): Promise<string>;
   /** Prepares a burn and reserves its inputs; nothing is signed or sent. */
   burnBegin(params: Abortable<BurnParams>): Promise<BurnBeginResult>;
-  /** Broadcasts a burn signed after `burnBegin`. */
-  burnEnd(params: { signedPsbt: string }): Promise<BurnResult>;
+  /**
+   * Broadcasts a burn signed after `burnBegin`. `entropy` is left out when
+   * the end is repeated and the result comes from the wallet's transfers.
+   */
+  burnEnd(params: { signedPsbt: string }): Promise<OperationEndResult>;
   /**
    * Prepares a drain (`drainTo`) and reserves **every** UTXO of the wallet;
    * signing it and calling `drainToEnd` destroys every RGB asset. Rejects

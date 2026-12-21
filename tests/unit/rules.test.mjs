@@ -37,6 +37,10 @@ const clock = (t) => t.mock.timers.enable({ apis: ['Date'], now: NOW * 1000 });
 
 const argsOf = (runtime, name) =>
   runtime.calls.find((c) => c.name === name)?.args;
+/** The arguments of the one-step `send` (onchainSend) or of `sendBegin`. */
+const sendArgs = (runtime) =>
+  argsOf(runtime, 'send') ?? argsOf(runtime, 'sendBegin');
+const SENDS = (n) => n === 'send' || n === 'sendBegin';
 
 /** Rejects with `code` (and `message`, when given) and calls nothing. */
 async function refused(env, run, code, message) {
@@ -239,8 +243,43 @@ describe('engine-only receive options (rgb-lib-wasm beta.8)', () => {
 });
 
 describe('onchainSend invoice rules', () => {
-  /** sendBegin's arguments after the online handle. */
-  const begin = (runtime) => argsOf(runtime, 'sendBegin').slice(1, 9);
+  /**
+   * The one-step `send`'s arguments after the online handle: recipients,
+   * donation, feeRate, minConfirmations, expiry, endpoint (no lockTime and
+   * no dryRun: it is a real begin, sign and end in one call).
+   */
+  const begin = (runtime) => argsOf(runtime, 'send').slice(1, 7);
+
+  it('passes a u64 blinding above 2^53 exactly', async (t) => {
+    clock(t);
+    const { engine, runtime } = await ready({ invoice: invoice() });
+    await engine.onchainSend({
+      invoice: 'rgb:x',
+      amount: 10,
+      feeRate: 3,
+      witnessData: { amountSat: 1000, blinding: '18446744073709551615' },
+    });
+    assert.equal(
+      begin(runtime)[0][ASSET_ID][0].witnessData.blinding,
+      2n ** 64n - 1n
+    );
+  });
+
+  it('refuses a blinding number above 2^53 before any call', async (t) => {
+    clock(t);
+    const env = await ready({ invoice: invoice() });
+    await refused(
+      env,
+      () =>
+        env.engine.onchainSend({
+          invoice: 'rgb:x',
+          amount: 10,
+          feeRate: 3,
+          witnessData: { amountSat: 1000, blinding: 2 ** 53 + 2 },
+        }),
+      'INVALID_AMOUNT'
+    );
+  });
 
   it('passes the full wire arguments for an Any invoice', async (t) => {
     clock(t);
@@ -270,8 +309,6 @@ describe('onchainSend invoice rules', () => {
       1,
       BigInt(NOW + 7200 - 600),
       ONLINE.proxyEndpoint,
-      null,
-      true,
     ]);
   });
 
@@ -303,7 +340,7 @@ describe('onchainSend invoice rules', () => {
         isEngineError(e, 'INVALID_PARAMS') &&
         e.message === 'Invoice expires too soon'
     );
-    assert.ok(!late.names().includes('sendBegin'));
+    assert.ok(!late.names().some(SENDS));
   });
 
   const refusals = [
@@ -347,7 +384,7 @@ describe('onchainSend invoice rules', () => {
         engine.onchainSend({ invoice: 'rgb:x', ...params }),
         (e) => isEngineError(e, 'INVALID_PARAMS') && e.message === message
       );
-      assert.ok(!names().includes('sendBegin'));
+      assert.ok(!names().some(SENDS));
     });
 
   for (const step of ['onchainSend', 'onchainSendBegin'])
@@ -367,7 +404,7 @@ describe('onchainSend invoice rules', () => {
         assert.match(e.message, /no transport endpoint.*out of band/);
         return true;
       });
-      assert.ok(!env.names().includes('sendBegin'));
+      assert.ok(!env.names().some(SENDS));
     });
 
   for (const schema of ['Uda', 'Cfa']) {
@@ -384,7 +421,7 @@ describe('onchainSend invoice rules', () => {
     clock(t);
     const env = await ready({ invoice: invoice({ assetSchema: 'Cfa' }) });
     await env.engine.onchainSend({ invoice: 'rgb:x', amount: 10 });
-    const [, recipients] = argsOf(env.runtime, 'sendBegin');
+    const [, recipients] = sendArgs(env.runtime);
     assert.deepEqual(recipients[ASSET_ID][0].assignment, { Fungible: 10n });
   });
 
@@ -393,7 +430,7 @@ describe('onchainSend invoice rules', () => {
       clock(t);
       const env = await ready({ invoice: invoice({ assetSchema: 'Uda' }) });
       await env.engine.onchainSend({ invoice: 'rgb:x', amount });
-      const [, recipients] = argsOf(env.runtime, 'sendBegin');
+      const [, recipients] = sendArgs(env.runtime);
       assert.equal(recipients[ASSET_ID][0].assignment, 'NonFungible');
     });
 
@@ -406,7 +443,7 @@ describe('onchainSend invoice rules', () => {
         isEngineError(e, 'INVALID_PARAMS') &&
         /UDA is sent whole/.test(e.message)
     );
-    assert.ok(!env.names().includes('sendBegin'));
+    assert.ok(!env.names().some(SENDS));
   });
 
   it("a blank invoice takes the schema from the wallet's own asset", async (t) => {
@@ -433,7 +470,7 @@ describe('onchainSend invoice rules', () => {
       },
     });
     await env.engine.onchainSend({ invoice: 'rgb:x', assetId: ASSET_ID });
-    const [, recipients] = argsOf(env.runtime, 'sendBegin');
+    const [, recipients] = sendArgs(env.runtime);
     assert.equal(recipients[ASSET_ID][0].assignment, 'NonFungible');
   });
 

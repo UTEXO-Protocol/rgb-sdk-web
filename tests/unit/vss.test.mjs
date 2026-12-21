@@ -665,9 +665,7 @@ describe('unrestored server backup', () => {
     await engine.createUtxos({ num: 1 });
     await drained(engine);
     const calls = names();
-    assert.ok(
-      calls.indexOf('vssBackupInfo') < calls.indexOf('createUtxosBegin')
-    );
+    assert.ok(calls.indexOf('vssBackupInfo') < calls.indexOf('createUtxos'));
     assert.ok(!calls.includes('ensureInitialBackup'));
   });
 

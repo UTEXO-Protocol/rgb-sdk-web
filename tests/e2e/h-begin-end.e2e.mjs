@@ -104,13 +104,22 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
   );
 
   const ended = await wcall(page, 'beginEnd.burnEnd', { signedPsbt });
+  // The end that submits gives rgb-lib's entropy (u64).
   expect(ended).toEqual({
     txid: begun.txid,
     batchTransferIdx: begun.batchTransferIdx,
+    entropy: expect.any(BigInt),
   });
+  // A repeated end reads the wallet's transfers, which keep no entropy.
+  const repeated = {
+    txid: ended.txid,
+    batchTransferIdx: ended.batchTransferIdx,
+  };
 
   // Submitted twice is still one operation.
-  expect(await wcall(page, 'beginEnd.burnEnd', { signedPsbt })).toEqual(ended);
+  expect(await wcall(page, 'beginEnd.burnEnd', { signedPsbt })).toStrictEqual(
+    repeated
+  );
   const listed = (await wcall(page, 'listTransfers', assetId)).filter(
     (t) => t.txid === begun.txid
   );
@@ -127,7 +136,9 @@ test('H: a burn is prepared, declined or approved, and submitted once', async ({
     [page],
     async () => (await settled(page, assetId)) === BigInt(ISSUED - BURNED)
   );
-  expect(await wcall(page, 'beginEnd.burnEnd', { signedPsbt })).toEqual(ended);
+  expect(await wcall(page, 'beginEnd.burnEnd', { signedPsbt })).toStrictEqual(
+    repeated
+  );
   const transfer = (await wcall(page, 'listTransfers', assetId)).find(
     (t) => t.txid === begun.txid
   );
@@ -196,11 +207,15 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
     const inflated = await wcall(sender, 'beginEnd.inflateEnd', {
       signedPsbt: signedInflation,
     });
+    expect(typeof inflated.entropy).toBe('bigint');
     expect(
       await wcall(sender, 'beginEnd.inflateEnd', {
         signedPsbt: signedInflation,
       })
-    ).toEqual(inflated);
+    ).toStrictEqual({
+      txid: inflated.txid,
+      batchTransferIdx: inflated.batchTransferIdx,
+    });
     await settle(
       [sender],
       async () => (await settled(sender, assetId)) === BigInt(ISSUED + INFLATED)
@@ -224,9 +239,15 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
     expect(sent.txid).toMatch(HEX_32);
     // The begin named the batch transfer the end completed.
     expect(sent.batchTransferIdx).toBe(begun.batchTransferIdx);
+    expect(typeof sent.entropy).toBe('bigint');
+    // A repeated end comes from the transfers, without entropy.
+    const sentAgain = {
+      txid: sent.txid,
+      batchTransferIdx: sent.batchTransferIdx,
+    };
     expect(
       await wcall(sender, 'beginEnd.onchainSendEnd', { signedPsbt: signedSend })
-    ).toEqual(sent);
+    ).toStrictEqual(sentAgain);
     await settle([receiver, sender], async () => {
       const received = await wcall(receiver, 'listTransfers', assetId).catch(
         () => []
@@ -238,7 +259,7 @@ test('H: inflate, send and sendBtc run as separate steps', async ({
     expect(await settled(receiver, assetId)).toBe(BigInt(SENT));
     expect(
       await wcall(sender, 'beginEnd.onchainSendEnd', { signedPsbt: signedSend })
-    ).toEqual(sent);
+    ).toStrictEqual(sentAgain);
 
     // Both sides read the consignment of the send by its txid: the sender the
     // one it sent, the receiver the one it received and validated.
@@ -509,11 +530,10 @@ test('H: a failed sendBtc or createUtxos reserves nothing, also after a reload',
     ],
     ['createUtxos', { num: 2, size: 2000, feeRate: 2 }],
   ]) {
-    await page.evaluate(() => window.harness.failNextSign());
-    const unsigned = await wcallError(page, method, params);
-    expect(unsigned.message).toContain('signing failed');
-    expect(await pending()).toEqual([]);
-
+    // rgb-lib-wasm 1.0.0-beta.9 signs one-step calls in Rust, so
+    // failNextSign (a JS signPsbt hook) cannot fail them any more; only the
+    // lost-broadcast half stays here. A Rust-side signing failure is not
+    // covered by e2e.
     await cutOff(page, isBroadcast, () => wcallError(page, method, params));
     expect(await pending()).toEqual([]);
 
@@ -587,11 +607,10 @@ test('H: a failed inflate, burn or send leaves no transfer, also after a reload'
     ]) {
       const before = await history();
 
-      await page.evaluate(() => window.harness.failNextSign());
-      const unsigned = await wcallError(page, method, params);
-      expect(unsigned.message).toContain('signing failed');
-      expect(await history()).toEqual(before);
-
+      // rgb-lib-wasm 1.0.0-beta.9 signs one-step calls in Rust, so
+      // failNextSign (a JS signPsbt hook) cannot fail them any more; only the
+      // lost-broadcast half stays here. A Rust-side signing failure is not
+      // covered by e2e.
       await cutOff(page, cut, () => wcallError(page, method, params));
       expect(await history()).toEqual(before);
 

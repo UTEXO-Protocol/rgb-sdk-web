@@ -9,6 +9,7 @@ import {
   KEYS,
   TXID,
   createFakeRuntime,
+  rgbLibError,
 } from '../fake-rgb-lib-wasm.mjs';
 
 const expect = (actual) => ({
@@ -317,7 +318,7 @@ describe('RgbLibWeb lifecycle', () => {
       });
       if (ownNetwork) await send;
       else await rejects(send, 'INVALID_PARAMS', 'onchainSend');
-      assert.equal(names().includes('sendBegin'), ownNetwork);
+      assert.equal(names().includes('send'), ownNetwork);
     }
   });
 
@@ -336,12 +337,14 @@ describe('RgbLibWeb lifecycle', () => {
     assert.deepEqual(balance.vanilla, { settled: 5, future: 5, spendable: 5 });
   });
 
-  it('signet: the UTEXO sandbox proxy by default, no default indexer', async () => {
+  it('signet: the UTEXO sandbox Esplora and proxy by default', async () => {
     const { engine, runtime } = create({ params: { network: 'signet' } });
     await engine.init();
-    await rejects(engine.getBtcBalance(), 'WALLET_OFFLINE', 'getBtcBalance');
-    await engine.unlock({ indexerUrl: 'https://esplora.example/signet/api' });
     await engine.blindReceive({ assetId: 'rgb:fake-asset', amount: 1 });
+    const online = runtime.calls.find((c) => c.name === 'goOnline').args[0];
+    assert.deepEqual(online.indexerConfig, {
+      Esplora: { url: 'https://sandbox.esplora-01.mint.utexo.com' },
+    });
     const receive = runtime.calls.find((c) => c.name === 'blindReceive');
     assert.deepEqual(receive.args[5], [
       'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc',
@@ -512,10 +515,11 @@ describe('RgbLibWeb mapping', () => {
     const { engine } = await ready();
     const assets = await engine.listAssets();
     assert.equal(assets.nia[0].issuedSupply, 1000n);
-    assert.deepEqual(
-      [assets.ifa, assets.cfa, assets.uda, assets.bfa],
-      [[], [], [], []]
-    );
+    assert.equal(assets.nia[0].ticker, 'FAKE');
+    // beta.9: IFA and BFA may have no ticker; null, not undefined or ''.
+    assert.equal(assets.ifa[0].ticker, null);
+    assert.equal(assets.bfa[0].ticker, null);
+    assert.deepEqual([assets.cfa, assets.uda], [[], []]);
   });
 
   it('refresh passes assetId, filter and skipSync to rgb-lib (C5)', async () => {
@@ -576,7 +580,7 @@ describe('RgbLibWeb mapping', () => {
   it('maps rgb-lib-wasm string rejections to codes', async () => {
     const { engine } = await ready({
       overrides: {
-        sendBtcBegin: async () => {
+        sendBtc: async () => {
           throw "Insufficient bitcoin funds: needed '10', available '1'";
         },
       },
@@ -590,33 +594,23 @@ describe('RgbLibWeb mapping', () => {
 });
 
 describe('RgbLibWeb operations', () => {
-  it('createUtxos and sendBtc run begin, sign and end', async () => {
+  it("createUtxos and sendBtc are rgb-lib-wasm's one-step calls", async () => {
     const { engine, runtime, names } = await ready();
     assert.equal(await engine.createUtxos({ num: 2, feeRate: 3 }), 3);
-    const begin = runtime.calls.find((c) => c.name === 'createUtxosBegin').args;
-    // online, upTo, exact, num, size, feeRate, skipSync, dryRun, signal
-    assert.deepEqual(begin.slice(1, 8), [
-      true,
-      false,
-      2,
-      null,
-      3n,
-      false,
-      true,
-    ]);
-    assert.deepEqual(names().slice(-3), [
-      'createUtxosBegin',
-      'signPsbt',
-      'createUtxosEnd',
-    ]);
+    const utxos = runtime.calls.find((c) => c.name === 'createUtxos').args;
+    // online, upTo, exact, num, size, feeRate, skipSync, signal
+    assert.equal(utxos.length, 8);
+    assert.deepEqual(utxos.slice(1, 7), [true, false, 2, null, 3n, false]);
+    assert.equal(names().at(-1), 'createUtxos');
     assert.equal(
       await engine.sendBtc({ address: 'bcrt1q', amount: 500, feeRate: 2 }),
       TXID
     );
-    assert.equal(
-      runtime.calls.find((c) => c.name === 'sendBtcEnd').args[1],
-      'signed:psbt-btc'
-    );
+    const btc = runtime.calls.find((c) => c.name === 'sendBtc').args;
+    // online, address, amount, feeRate, skipSync, signal
+    assert.equal(btc.length, 6);
+    assert.deepEqual(btc.slice(1, 5), ['bcrt1q', 500n, 2n, false]);
+    assert.ok(!names().some((n) => /Begin$|End$|^signPsbt$/.test(n)));
   });
 
   it('blindReceive sends the proxy, an expiry and a Fungible assignment', async () => {
@@ -723,14 +717,17 @@ describe('RgbLibWeb operations', () => {
       amount: 10,
       feeRate: 2,
     });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9 });
-    const begin = runtime.calls.find((c) => c.name === 'sendBegin').args;
-    const recipient = begin[1][ASSET_ID][0];
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9, entropy: 7n });
+    const send = runtime.calls.find((c) => c.name === 'send').args;
+    // online, recipientMap, donation, feeRate, minConfirmations,
+    // expirationTimestamp, senderTransportEndpoint, signal
+    assert.equal(send.length, 8);
+    const recipient = send[1][ASSET_ID][0];
     assert.deepEqual(recipient.assignment, { Fungible: 10n });
     assert.equal(recipient.expirationTimestamp, exp);
-    assert.equal(begin[5], exp - 600n);
-    assert.equal(begin[6], ONLINE.proxyEndpoint);
-    assert.deepEqual(names().slice(-3), ['sendBegin', 'signPsbt', 'sendEnd']);
+    assert.equal(send[5], exp - 600n);
+    assert.equal(send[6], ONLINE.proxyEndpoint);
+    assert.equal(names().at(-1), 'send');
   });
 
   it('onchainSend refuses an invoice for another network', async () => {
@@ -754,7 +751,7 @@ describe('RgbLibWeb operations', () => {
       'INVALID_PARAMS',
       'onchainSend'
     );
-    assert.ok(!names().includes('sendBegin'));
+    assert.ok(!names().some((n) => n === 'send' || n === 'sendBegin'));
   });
 
   it('decodeRGBInvoice maps the invoice data', async () => {
@@ -856,8 +853,10 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
     if (!data) throw new Error(`unknown invoice ${value}`);
     return data;
   };
-  const sendMapOf = (runtime) =>
-    runtime.calls.find((c) => c.name === 'sendBegin').args[1];
+  /** The one-step `send` (or `sendBegin`, for onchainSendBatchBegin). */
+  const sendArgsOf = (runtime) =>
+    runtime.calls.find((c) => c.name === 'send' || c.name === 'sendBegin').args;
+  const sendMapOf = (runtime) => sendArgsOf(runtime)[1];
 
   it('groups the recipients of one asset into one entry and sends once', async () => {
     const soon = exp();
@@ -881,8 +880,8 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       feeRate: 3,
       donation: true,
     });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9 });
-    const begin = runtime.calls.find((c) => c.name === 'sendBegin').args;
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9, entropy: 7n });
+    const begin = sendArgsOf(runtime);
     const map = begin[1];
     assert.deepEqual(Object.keys(map), [ASSET_ID, OTHER]);
     assert.deepEqual(
@@ -893,17 +892,15 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       ]
     );
     assert.deepEqual(map[OTHER][0].assignment, { Fungible: 5n });
-    // donation, feeRate, minConfirmations, expiry, endpoint, lockTime, dryRun
-    assert.deepEqual(begin.slice(2, 9), [
+    // the one-step send: donation, feeRate, minConfirmations, expiry, endpoint
+    assert.deepEqual(begin.slice(2, 7), [
       true,
       3n,
       1,
       soon - 600n,
       ONLINE.proxyEndpoint,
-      null,
-      true,
     ]);
-    assert.deepEqual(names().slice(-3), ['sendBegin', 'signPsbt', 'sendEnd']);
+    assert.equal(names().at(-1), 'send');
   });
 
   it('takes an explicit expirationTimestamp', async () => {
@@ -913,10 +910,7 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       recipients: [{ invoice: 'rgb:a', amount: 1 }],
       expirationTimestamp: at,
     });
-    assert.equal(
-      runtime.calls.find((c) => c.name === 'sendBegin').args[5],
-      BigInt(at)
-    );
+    assert.equal(sendArgsOf(runtime)[5], BigInt(at));
   });
 
   // rgb-lib's bounds (core validateSendExpiration): now + 300 s to ten
@@ -953,7 +947,10 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
         'onchainSendBatch'
       );
       assert.equal(names().includes('goOnline'), false);
-      assert.equal(names().includes('sendBegin'), false);
+      assert.equal(
+        names().some((n) => n === 'send' || n === 'sendBegin'),
+        false
+      );
     });
 
   it('a donation may outlast the invoice; assetId null means absent', async () => {
@@ -966,7 +963,7 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       donation: true,
       expirationTimestamp: at,
     });
-    const args = runtime.calls.find((c) => c.name === 'sendBegin').args;
+    const args = sendArgsOf(runtime);
     assert.equal(args[2], true);
     assert.equal(args[5], BigInt(at));
   });
@@ -1039,7 +1036,10 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
         'onchainSendBatch'
       );
       assert.equal(names().includes('goOnline'), false);
-      assert.equal(names().includes('sendBegin'), false);
+      assert.equal(
+        names().some((n) => n === 'send' || n === 'sendBegin'),
+        false
+      );
     });
 
   it('refuses skipSync: true and an invoice with no endpoint', async () => {
@@ -1061,7 +1061,10 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       'UNSUPPORTED_CAPABILITY',
       'onchainSendBatch'
     );
-    assert.equal(names().includes('sendBegin'), false);
+    assert.equal(
+      names().some((n) => n === 'send' || n === 'sendBegin'),
+      false
+    );
   });
 
   it('beginEnd.onchainSendBatchBegin reserves; onchainSendEnd finishes', async () => {
@@ -1087,7 +1090,7 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
     );
     assert.deepEqual(
       await engine.beginEnd.onchainSendEnd({ signedPsbt: 'signed-elsewhere' }),
-      { txid: TXID, batchTransferIdx: 9 }
+      { txid: TXID, batchTransferIdx: 9, entropy: 7n }
     );
   });
 
@@ -1109,7 +1112,10 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       'UNSUPPORTED_CAPABILITY',
       'onchainSendBatch'
     );
-    assert.equal(names().includes('sendBegin'), false);
+    assert.equal(
+      names().some((n) => n === 'send' || n === 'sendBegin'),
+      false
+    );
     assert.deepEqual(
       await engine.beginEnd.onchainSendBatchBegin({
         recipients: [{ invoice: 'rgb:a', amount: 1 }],
@@ -1207,6 +1213,96 @@ describe('RgbLibWeb IFA', () => {
     assert.equal(asset.rejectListUrl, undefined);
   });
 
+  // rgb-lib-wasm beta.9: the IFA ticker is optional; rgb-lib checks a given one.
+  for (const [label, ticker] of [
+    ['omitted', undefined],
+    ['null', null],
+  ])
+    it(`issues an IFA without a ticker (${label}): null to rgb-lib and in the result`, async () => {
+      const { engine, runtime } = await ready({
+        overrides: {
+          issueAssetIfa: (t, name, precision, amounts) => ({
+            assetId: ASSET_ID,
+            ticker: t,
+            name,
+            details: null,
+            precision,
+            initialSupply: amounts[0],
+            maxSupply: amounts[0],
+            knownCirculatingSupply: amounts[0],
+            timestamp: 1n,
+            addedAt: 1n,
+            balance: { settled: 1n, future: 1n, spendable: 1n },
+            media: null,
+            rejectList: null,
+          }),
+        },
+      });
+      const asset = await engine.issueAssetIfa({
+        ...(ticker === undefined ? {} : { ticker }),
+        name: 'No ticker',
+        precision: 0,
+        amounts: [1],
+      });
+      const args = runtime.calls.find((c) => c.name === 'issueAssetIfa').args;
+      assert.equal(args[0], null);
+      assert.equal(asset.ticker, null);
+    });
+
+  it('passes a lower-case Unicode IFA ticker as given (rgb-lib checks it)', async () => {
+    const { engine, runtime } = await ready();
+    await engine.issueAssetIfa({
+      ticker: 'ünï',
+      name: 'Lower',
+      precision: 0,
+      amounts: [1],
+    });
+    assert.equal(
+      runtime.calls.find((c) => c.name === 'issueAssetIfa').args[0],
+      'ünï'
+    );
+  });
+
+  it("maps rgb-lib's InvalidTicker to INVALID_PARAMS", async () => {
+    const { engine } = await ready({
+      overrides: {
+        issueAssetIfa: () => {
+          throw rgbLibError(
+            'InvalidTicker',
+            'Invalid ticker: ticker has 17 characters, while at most 16 are allowed.',
+            { details: 'ticker has 17 characters' }
+          );
+        },
+      },
+    });
+    await rejects(
+      engine.issueAssetIfa({
+        ticker: 'X'.repeat(17),
+        name: 'Long',
+        precision: 0,
+        amounts: [1],
+      }),
+      'INVALID_PARAMS',
+      'issueAssetIfa'
+    );
+  });
+
+  it('refuses a ticker that is not a string before any call', async () => {
+    const { engine, names } = await ready();
+    const before = names().length;
+    await rejects(
+      engine.issueAssetIfa({
+        ticker: 5,
+        name: 'N',
+        precision: 0,
+        amounts: [1],
+      }),
+      'INVALID_PARAMS',
+      'issueAssetIfa'
+    );
+    assert.equal(names().length, before);
+  });
+
   it('passes the link params to rgb-lib (C3)', async () => {
     const { engine, runtime } = await ready();
     await engine.issueAssetIfa({
@@ -1278,7 +1374,7 @@ describe('RgbLibWeb IFA', () => {
     assert.equal(runtime.calls.length, before);
   });
 
-  it('inflate runs begin, sign and end with BigInt amounts', async () => {
+  it("inflate is rgb-lib-wasm's one-step call, with BigInt amounts", async () => {
     const { engine, runtime, names } = await ready();
     const result = await engine.inflate({
       assetId: ASSET_ID,
@@ -1286,15 +1382,12 @@ describe('RgbLibWeb IFA', () => {
       feeRate: 3,
       minConfirmations: 2,
     });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 2 });
-    const begin = runtime.calls.find((c) => c.name === 'inflateBegin').args;
-    assert.deepEqual(begin.slice(1, 6), [ASSET_ID, [5n, 6n], 3n, 2, true]);
-    assert.deepEqual(names().slice(-3), [
-      'inflateBegin',
-      'signPsbt',
-      'inflateEnd',
-    ]);
-    assert.equal(runtime.calls.at(-1).args[1], 'signed:psbt-inflate');
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 2, entropy: 1n });
+    const call = runtime.calls.find((c) => c.name === 'inflate').args;
+    // online, assetId, inflationAmounts, feeRate, minConfirmations, signal
+    assert.equal(call.length, 6);
+    assert.deepEqual(call.slice(1, 5), [ASSET_ID, [5n, 6n], 3n, 2]);
+    assert.equal(names().at(-1), 'inflate');
   });
 });
 
@@ -1510,29 +1603,28 @@ describe('RgbLibWeb burn', () => {
     ...over,
   });
 
-  it('runs begin, sign and end with an exact BigInt amount', async () => {
+  it("is rgb-lib-wasm's one-step burn, with an exact BigInt amount", async () => {
     const { engine, runtime, names } = await ready();
     const result = await engine.burn(params());
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4 });
-    const begin = runtime.calls.find((c) => c.name === 'burnBegin').args;
-    // online, assetId, amount, burnReason, feeRate, minConfirmations, dryRun, signal
-    assert.deepEqual(begin.slice(1, 7), [
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4, entropy: 5n });
+    const call = runtime.calls.find((c) => c.name === 'burn').args;
+    // online, assetId, amount, burnReason, feeRate, minConfirmations, signal
+    assert.equal(call.length, 7);
+    assert.deepEqual(call.slice(1, 6), [
       ASSET_ID,
       18446744073709551615n,
       REASON,
       3n,
       2,
-      true,
     ]);
-    assert.deepEqual(names().slice(-3), ['burnBegin', 'signPsbt', 'burnEnd']);
-    assert.equal(runtime.calls.at(-1).args[1], 'signed:psbt-burn');
+    assert.equal(names().at(-1), 'burn');
   });
 
   it('passes no burn reason when burnRecipient is absent', async () => {
     const { engine, runtime } = await ready();
     await engine.burn(params({ burnRecipient: undefined }));
-    const begin = runtime.calls.find((c) => c.name === 'burnBegin').args;
-    assert.equal(begin[3], null);
+    const call = runtime.calls.find((c) => c.name === 'burn').args;
+    assert.equal(call[3], null);
   });
 
   for (const [label, amount] of [
@@ -1542,10 +1634,7 @@ describe('RgbLibWeb burn', () => {
     it(`takes ${label} amount (AmountInput)`, async () => {
       const { engine, runtime } = await ready();
       await engine.burn(params({ amount }));
-      assert.equal(
-        runtime.calls.find((c) => c.name === 'burnBegin').args[2],
-        5n
-      );
+      assert.equal(runtime.calls.find((c) => c.name === 'burn').args[2], 5n);
     });
 
   for (const [label, over, code] of [
@@ -1820,4 +1909,107 @@ describe('RgbLibWeb validation inside the queue', () => {
       assert.equal(names().length, before);
     });
   }
+});
+
+describe('rgb-lib shapes of core 1.0.0-beta.14', () => {
+  it('a blind receive has publicKey and no address; a witness one has its address', async () => {
+    const { engine } = await ready();
+    const blind = await engine.blindReceive({ assetId: ASSET_ID, amount: 1 });
+    assert.equal(blind.publicKey, 'pk');
+    assert.ok(!('address' in blind));
+    const witness = await engine.witnessReceive({ amount: 1n });
+    assert.equal(witness.publicKey, 'pk');
+    assert.equal(witness.address, 'bcrt1qwitness');
+    assert.equal(typeof witness.expirationTimestamp, 'number');
+  });
+
+  it('rejects a receive without an expiration as INVALID_NATIVE_RESPONSE', async () => {
+    const { engine } = await ready({
+      overrides: {
+        blindReceive: async () => ({
+          invoice: 'rgb:invoice',
+          recipientId: 'utxob:fake',
+          expirationTimestamp: null,
+          batchTransferIdx: 4,
+          publicKey: 'pk',
+          address: null,
+        }),
+      },
+    });
+    await rejects(
+      engine.blindReceive({ assetId: ASSET_ID, amount: 1 }),
+      'INVALID_NATIVE_RESPONSE',
+      'blindReceive'
+    );
+  });
+
+  const unspentWith = (assignment) => ({
+    listUnspents: async () => [
+      {
+        utxo: {
+          outpoint: { txid: TXID, vout: 0 },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 0,
+        },
+        rgbAllocations: [{ assetId: ASSET_ID, assignment, settled: true }],
+        pendingBlinded: 0,
+      },
+    ],
+  });
+
+  for (const type of ['LinkRight', 'MintRight']) {
+    it(`lists a ${type} allocation with its type`, async () => {
+      const { engine } = await ready({ overrides: unspentWith(type) });
+      const [unspent] = await engine.listUnspents();
+      assert.deepEqual(unspent.rgbAllocations[0].assignment, { type });
+    });
+  }
+
+  it('rejects an assignment rgb-lib does not have (ReplaceRight)', async () => {
+    const { engine } = await ready({ overrides: unspentWith('ReplaceRight') });
+    await rejects(
+      engine.listUnspents(),
+      'INVALID_NATIVE_RESPONSE',
+      'listUnspents'
+    );
+  });
+
+  it('gives a BFA its media digest and known circulating supply', async () => {
+    const media = {
+      filePath: '/m',
+      digest: 'ab'.repeat(32),
+      mime: 'image/png',
+    };
+    const bfa = {
+      assetId: 'rgb:bfa',
+      ticker: null,
+      name: 'BFA',
+      details: null,
+      precision: 0,
+      knownCirculatingSupply: 5n,
+      timestamp: 1700000000n,
+      addedAt: 1700000001n,
+      balance: { settled: 0n, future: 0n, spendable: 0n },
+      media,
+      rejectList: null,
+      bridgeLocation: null,
+    };
+    const lists = (asset) => ({
+      listAssets: () => ({ bfa: [asset] }),
+    });
+    const { engine } = await ready({ overrides: lists(bfa) });
+    const [listed] = (await engine.listAssets()).bfa;
+    assert.deepEqual(listed.media, media);
+    assert.equal(listed.knownCirculatingSupply, 5n);
+
+    const { knownCirculatingSupply: _, ...missing } = bfa;
+    const without = await ready({ overrides: lists(missing) });
+    await rejects(
+      without.engine.listAssets(),
+      'INVALID_NATIVE_RESPONSE',
+      'listAssets'
+    );
+  });
 });

@@ -2,7 +2,7 @@
  * The public operations (ADR-0002 step 4), each in two parts:
  *
  * - `prepare`: pure. Validates the owned params, applies the input rules and
- *   builds the WASM arguments in the wire form beta.8 takes (BigInt for u64
+ *   builds the WASM arguments in the wire form beta.9 takes (BigInt for u64
  *   amounts, fee rates and `WitnessData`). It runs before
  *   admission: no network, no WASM call, no queue.
  * - `execute`: one queued task. Calls the WASM wallet through the session,
@@ -38,7 +38,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
   AmountInput,
   BurnParams,
-  BurnResult,
+  OperationEndResult,
   CreateUtxosBeginRequestModel,
   CreateUtxosEndRequestModel,
   EstimateFeeResult,
@@ -91,10 +91,15 @@ function operation<A extends unknown[], V, X extends unknown[], R>(op: {
   return op;
 }
 
-// The begins take `dryRun`. The one-step operations pass true, as rgb-lib's own
-// do: begin, sign and end are one queued task, so nothing can take the inputs
-// in between, and a failed signing or end leaves nothing reserved. The separate
-// begins pass false: their inputs stay reserved while the user decides.
+// The one-step operations (`createUtxos`, `sendBtc`, `onchainSend`,
+// `onchainSendBatch`, `inflate`, `burn`, and `drainTo` and `link` in
+// `engine-only.ts`) call rgb-lib-wasm's own one-step method: a real begin,
+// signing with the wallet keys and the end in one call, which restores the
+// wallet on any failure, so a failed signing or end leaves nothing reserved.
+// Since beta.9 a dry-run begin saves and reserves nothing and its end rejects
+// with `UnknownTransfer`, so no begin here passes `dryRun: true` before an end.
+// The separate begins (`beginEnd`) pass false: their inputs stay reserved
+// while the user decides.
 
 function fail(message: string): never {
   throw new RgbLibWebError('INVALID_PARAMS', message);
@@ -205,7 +210,7 @@ function resolveReceiveAssignment(
   return resolved;
 }
 
-/** Every schema of rgb-lib-wasm beta.8. */
+/** Every schema of rgb-lib-wasm beta.9. */
 const WASM_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'];
 function validateAssetSchemas(schemas: unknown): string[] {
   if (schemas === undefined) return [];
@@ -281,14 +286,23 @@ export const createUtxos = operation({
     skipSync: skipSyncOf(p.skipSync),
   }),
   /**
-   * Begin, sign with the wallet keys, end. The signal can stop the begin;
-   * once the PSBT is signed the end runs to its result.
+   * rgb-lib-wasm's `createUtxos`: begin, sign with the wallet keys, end. The
+   * signal can stop the begin; once the PSBT is signed the end runs to its
+   * result.
    */
   async execute(s: WasmSession, v) {
-    const online = s.connected();
-    const signed = s.sign(await beginCreateUtxos(s, v, true));
     return codec.int(
-      await s.wallet.createUtxosEnd(online, signed),
+      await s.wallet.createUtxos(
+        s.connected(),
+        v.upTo,
+        // Not exact: up to `num` UTXOs as funds allow.
+        false,
+        v.num,
+        v.size,
+        v.feeRate,
+        v.skipSync,
+        s.signal
+      ),
       'created UTXOs',
       'u8'
     );
@@ -297,19 +311,18 @@ export const createUtxos = operation({
 
 function beginCreateUtxos(
   s: WasmSession,
-  v: ReturnType<typeof createUtxos.prepare>,
-  dryRun: boolean
+  v: ReturnType<typeof createUtxos.prepare>
 ): Promise<string> {
   return s.wallet.createUtxosBegin(
     s.connected(),
     v.upTo,
-    // Not exact: up to `num` UTXOs as funds allow, as on React Native.
+    // Not exact: up to `num` UTXOs as funds allow.
     false,
     v.num,
     v.size,
     v.feeRate,
     v.skipSync,
-    dryRun,
+    false,
     s.signal
   );
 }
@@ -321,17 +334,25 @@ export const sendBtc = operation({
     feeRate: wireFeeRate(p.feeRate),
     skipSync: skipSyncOf(p.skipSync),
   }),
+  /** rgb-lib-wasm's `sendBtc`: begin, sign, end, as `createUtxos`. */
   async execute(s: WasmSession, v) {
-    const online = s.connected();
-    const signed = s.sign(await beginSendBtc(s, v, true));
-    return codec.str(await s.wallet.sendBtcEnd(online, signed), 'txid');
+    return codec.str(
+      await s.wallet.sendBtc(
+        s.connected(),
+        v.address,
+        v.amount,
+        v.feeRate,
+        v.skipSync,
+        s.signal
+      ),
+      'txid'
+    );
   },
 });
 
 function beginSendBtc(
   s: WasmSession,
-  v: ReturnType<typeof sendBtc.prepare>,
-  dryRun: boolean
+  v: ReturnType<typeof sendBtc.prepare>
 ): Promise<string> {
   return s.wallet.sendBtcBegin(
     s.connected(),
@@ -339,7 +360,7 @@ function beginSendBtc(
     v.amount,
     v.feeRate,
     v.skipSync,
-    dryRun,
+    false,
     s.signal
   );
 }
@@ -409,6 +430,18 @@ function flag(value: unknown, field: string): boolean {
   return value;
 }
 
+/**
+ * An IFA or BFA ticker (rgb-lib-wasm beta.9): omitted or null issues the
+ * asset without one. rgb-lib checks a given one (1 to 16 Unicode
+ * characters, any case; else `InvalidTicker`, INVALID_PARAMS).
+ */
+export function optionalTicker(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string')
+    throw new ValidationError('ticker must be a string or null', 'ticker');
+  return value;
+}
+
 export const issueAssetIfa = operation({
   prepare: (p: IssueAssetIfaRequestModel) => {
     const exact = issuanceAmounts(p.amounts, p.inflationAmounts);
@@ -419,7 +452,7 @@ export const issueAssetIfa = operation({
         'linkedFromContract'
       );
     return {
-      ticker: p.ticker,
+      ticker: optionalTicker(p.ticker),
       name: p.name,
       amounts: exact.amounts,
       inflationAmounts: exact.inflationAmounts,
@@ -457,11 +490,19 @@ export const inflate = operation({
     feeRate: wireFeeRate(p.feeRate),
     minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
   }),
+  /** rgb-lib-wasm's `inflate`: begin, sign, end, as `createUtxos`. */
   async execute(s: WasmSession, v) {
-    const online = s.connected();
-    const signed = s.sign(await beginInflate(s, v, true));
     return codec.publicOperation(
-      codec.decodeOperation(await s.wallet.inflateEnd(online, signed))
+      codec.decodeOperation(
+        await s.wallet.inflate(
+          s.connected(),
+          v.assetId,
+          v.amounts,
+          v.feeRate,
+          v.minConfirmations,
+          s.signal
+        )
+      )
     );
   },
 });
@@ -469,8 +510,7 @@ export const inflate = operation({
 /** `inflateBegin` returns an `InflateBeginResult`; the PSBT is what is signed. */
 async function beginInflate(
   s: WasmSession,
-  v: ReturnType<typeof inflate.prepare>,
-  dryRun: boolean
+  v: ReturnType<typeof inflate.prepare>
 ): Promise<string> {
   const begun = codec.record(
     await s.wallet.inflateBegin(
@@ -479,7 +519,7 @@ async function beginInflate(
       v.amounts,
       v.feeRate,
       v.minConfirmations,
-      dryRun,
+      false,
       s.signal
     ),
     'inflate begin result'
@@ -503,24 +543,20 @@ export const burn = operation({
       minConfirmations: minConfirmations(p.minConfirmations, 1, 1),
     };
   },
+  /** rgb-lib-wasm's `burn`: begin, sign, end, as `createUtxos`. */
   async execute(s: WasmSession, v) {
-    const online = s.connected();
-    const begun = codec.record(
-      await s.wallet.burnBegin(
-        online,
-        v.assetId,
-        v.amount,
-        v.burnReason,
-        v.feeRate,
-        v.minConfirmations,
-        true,
-        s.signal
-      ),
-      'burn begin result'
-    );
-    const signed = s.sign(codec.str(begun.psbt, 'PSBT'));
     return codec.publicOperation(
-      codec.decodeOperation(await s.wallet.burnEnd(online, signed))
+      codec.decodeOperation(
+        await s.wallet.burn(
+          s.connected(),
+          v.assetId,
+          v.amount,
+          v.burnReason,
+          v.feeRate,
+          v.minConfirmations,
+          s.signal
+        )
+      )
     );
   },
 });
@@ -528,8 +564,8 @@ export const burn = operation({
 // ── receive and send ────────────────────────────────────────────────────────
 
 /**
- * Receive options of rgb-lib-wasm beta.8 that React Native and WDK do not
- * have, so only `RgbLibWeb` takes them (not core's `ReceiveParams`).
+ * Receive options of rgb-lib-wasm beta.9 that core's `ReceiveParams` does
+ * not have, so only `RgbLibWeb` takes them.
  */
 export interface RgbLibWebReceiveOptions {
   /**
@@ -743,8 +779,8 @@ const SEND_EXPIRY_MARGIN_SECONDS = 600n;
 const SEND_MIN_LEAD_SECONDS = 300n;
 
 /**
- * Send options of rgb-lib-wasm beta.8 that React Native and WDK do not have,
- * so only `RgbLibWeb` takes them (not core's `OnchainSendRequestModel`).
+ * Send options of rgb-lib-wasm beta.9 that core's `OnchainSendRequestModel`
+ * does not have, so only `RgbLibWeb` takes them.
  */
 export interface RgbLibWebSendOptions {
   /**
@@ -848,7 +884,7 @@ function resolveRecipient(
     r.assetId !== invoice.assetId
   )
     fail('Asset override does not match invoice');
-  // rgb-lib-wasm beta.8 pays an invoice with no transport endpoint out of
+  // rgb-lib-wasm beta.9 pays an invoice with no transport endpoint out of
   // band: the send waits for provideOutOfBandAck, which only RgbLibWeb has,
   // so the caller must ask for it, or the assets stay locked in the send.
   if (invoice.transportEndpoints.length === 0 && !r.outOfBand)
@@ -926,8 +962,7 @@ function sendExpiry(recipients: readonly ResolvedRecipient[]): bigint {
 async function beginSend(
   s: WasmSession,
   v: ReturnType<typeof prepareSend>,
-  online: OnlineContext,
-  dryRun: boolean
+  online: OnlineContext
 ): Promise<SendBegun> {
   const handle = s.connected();
   const recipient = resolveRecipient(s, v, 'onchainSend');
@@ -941,7 +976,7 @@ async function beginSend(
       sendExpiry([recipient]),
       online.proxyEndpoint,
       null,
-      dryRun,
+      false,
       s.signal
     ),
     'send begin result'
@@ -951,7 +986,8 @@ async function beginSend(
 
 /**
  * rgb-lib's `SendBeginResult`: the PSBT, and the batch transfer the begin
- * recorded (null for a dry run, which records nothing).
+ * recorded (null only for a dry run, which records nothing; no begin here is
+ * one).
  */
 interface SendBegun {
   psbt: string;
@@ -1106,8 +1142,7 @@ export const onchainSendBatch = {
     s: WasmSession,
     v: PreparedBatch,
     batch: ResolvedBatch,
-    online: OnlineContext,
-    dryRun: boolean
+    online: OnlineContext
   ): Promise<SendBegun> {
     const begun = codec.record(
       await s.wallet.sendBegin(
@@ -1119,7 +1154,7 @@ export const onchainSendBatch = {
         batch.expiry,
         online.proxyEndpoint,
         null,
-        dryRun,
+        false,
         s.signal
       ),
       'send begin result'
@@ -1133,28 +1168,51 @@ export const onchainSendBatch = {
     batch: ResolvedBatch,
     online: OnlineContext
   ): Promise<OnchainSendBeginResult> {
-    return sendBeginResult(await this.begin(s, v, batch, online, false));
+    return sendBeginResult(await this.begin(s, v, batch, online));
   },
-  /** Begin (a dry run), sign with the wallet keys, end: one queued task. */
+  /** rgb-lib-wasm's `send`: begin, sign, end, as `createUtxos`. */
   async execute(
     s: WasmSession,
     v: PreparedBatch,
     batch: ResolvedBatch,
     online: OnlineContext
   ) {
-    const signed = s.sign((await this.begin(s, v, batch, online, true)).psbt);
     return codec.publicOperation(
-      codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
+      codec.decodeOperation(
+        await s.wallet.send(
+          s.connected(),
+          batch.recipientMap,
+          v.donation,
+          v.feeRate,
+          v.minConfirmations,
+          batch.expiry,
+          online.proxyEndpoint,
+          s.signal
+        )
+      )
     );
   },
 };
 
 export const onchainSend = operation({
   prepare: prepareSend,
+  /** rgb-lib-wasm's `send`, after the invoice checks of `beginSend`. */
   async execute(s: WasmSession, v, online: OnlineContext) {
-    const signed = s.sign((await beginSend(s, v, online, true)).psbt);
+    const handle = s.connected();
+    const recipient = resolveRecipient(s, v, 'onchainSend');
     return codec.publicOperation(
-      codec.decodeOperation(await s.wallet.sendEnd(s.connected(), signed))
+      codec.decodeOperation(
+        await s.wallet.send(
+          handle,
+          { [recipient.asset]: [recipient.wire] },
+          v.donation,
+          v.feeRate,
+          v.minConfirmations,
+          sendExpiry([recipient]),
+          online.proxyEndpoint,
+          s.signal
+        )
+      )
     );
   },
 });
@@ -1179,8 +1237,14 @@ export function signedPsbtOf(p: { signedPsbt: string }): string {
   return p.signedPsbt;
 }
 
-/** A transfer that left `Initiated` for good: its TX is out. */
+/**
+ * A transfer that left `Initiated` through its end: the end ran. Since beta.9
+ * an end refuses any send that is not `Initiated` (`CannotEndTransfer`),
+ * also one still `WaitingCounterparty` after an end whose answer was lost
+ * (a non-donation send waits for the recipients' ACK there).
+ */
 const SUBMITTED = new Set([
+  'WaitingCounterparty',
   'WaitingBroadcast',
   'WaitingConfirmations',
   'Settled',
@@ -1196,7 +1260,7 @@ async function endOnce(
   signedPsbt: string,
   kind: 'Send' | 'Burn' | 'Inflation',
   end: () => Promise<unknown>
-) {
+): Promise<OperationEndResult> {
   try {
     return codec.publicOperation(codec.decodeOperation(await end()));
   } catch (error) {
@@ -1208,6 +1272,7 @@ async function endOnce(
         (t) => t.txid === txid && t.kind === kind && SUBMITTED.has(t.status)
       );
     if (!submitted) throw error;
+    // The transfers keep no entropy: the result leaves it out.
     return { txid, batchTransferIdx: submitted.batchTransferIdx };
   }
 }
@@ -1216,11 +1281,11 @@ export const createUtxosBegin = operation({
   prepare: createUtxos.prepare as (
     p: CreateUtxosBeginRequestModel
   ) => ReturnType<typeof createUtxos.prepare>,
-  execute: (s: WasmSession, v) => beginCreateUtxos(s, v, false),
+  execute: (s: WasmSession, v) => beginCreateUtxos(s, v),
 });
 
 /**
- * The ends take no `skipSync` in beta.8: the flag of the core model is still
+ * The ends take no `skipSync` in beta.9: the flag of the core model is still
  * checked, and has no effect, as on React Native.
  */
 export const createUtxosEnd = operation({
@@ -1239,7 +1304,7 @@ export const createUtxosEnd = operation({
 
 export const sendBtcBegin = operation({
   prepare: sendBtc.prepare,
-  execute: (s: WasmSession, v) => beginSendBtc(s, v, false),
+  execute: (s: WasmSession, v) => beginSendBtc(s, v),
 });
 
 export const sendBtcEnd = operation({
@@ -1295,7 +1360,7 @@ export const abortPendingVanillaTx = {
 export const onchainSendBegin = operation({
   prepare: prepareSend,
   execute: async (s: WasmSession, v, online: OnlineContext) =>
-    sendBeginResult(await beginSend(s, v, online, false)),
+    sendBeginResult(await beginSend(s, v, online)),
 });
 
 export const onchainSendEnd = operation({
@@ -1390,7 +1455,7 @@ async function releaseCancelledSend(
 
 export const inflateBegin = operation({
   prepare: inflate.prepare,
-  execute: (s: WasmSession, v) => beginInflate(s, v, false),
+  execute: (s: WasmSession, v) => beginInflate(s, v),
 });
 
 export const inflateEnd = operation({
@@ -1432,7 +1497,7 @@ export const burnBegin = operation({
 
 export const burnEnd = operation({
   prepare: (p: { signedPsbt: string }) => signedPsbtOf(p),
-  execute: (s: WasmSession, signedPsbt): Promise<BurnResult> =>
+  execute: (s: WasmSession, signedPsbt): Promise<OperationEndResult> =>
     endOnce(s, signedPsbt, 'Burn', () =>
       s.wallet.burnEnd(s.connected(), signedPsbt)
     ),
@@ -1847,7 +1912,7 @@ export const restoreFromVss = {
     prepared: { overwrite: boolean }
   ): Promise<{ version: number | null }> {
     await refuseLocalData(s, prepared.overwrite, 'restoreFromVss');
-    // beta.8 returns no version. A concurrent writer can advance the store
+    // beta.9 returns no version. A concurrent writer can advance the store
     // after the download, so the post-restore version alone is not proof.
     const before = await storeVersion(s);
     await s.wallet.restoreFromStore();
@@ -1966,7 +2031,7 @@ export const restoreBackup = {
     };
   },
   /**
-   * rgb-lib-wasm 1.0.0-beta.8 has no restore into an open wallet: its
+   * rgb-lib-wasm 1.0.0-beta.9 has no restore into an open wallet: its
    * `restoreBackup(bytes, password, dataDir)` writes only into a data
    * directory that holds no wallet of the backup's fingerprint, and opening
    * this wallet already saved one there. So the restore is refused; the

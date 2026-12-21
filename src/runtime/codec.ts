@@ -1,5 +1,5 @@
 /**
- * Decoding of rgb-lib-wasm 1.0.0-beta.8 results (ADR-0002, "Rules for
+ * Decoding of rgb-lib-wasm 1.0.0-beta.9 results (ADR-0002, "Rules for
  * codec.ts"). Pure functions, in two stages:
  *
  * - `decode*`: raw `unknown` → an internal value with exact numbers (u64 and
@@ -404,7 +404,7 @@ export const FIELDS = {
     fields: {
       txid: 'mapped',
       batchTransferIdx: 'mapped',
-      entropy: NOT_IN_CORE,
+      entropy: 'mapped',
     },
   },
   SendBeginResult: {
@@ -639,6 +639,14 @@ export const RESULTS: Readonly<Record<string, StructName | null>> = {
   deleteTransfers: null,
   linkBegin: 'LinkBeginResult',
   linkEnd: 'OperationResult',
+  // The one-step calls (beta.9): each returns what its end returns.
+  createUtxos: null,
+  sendBtc: null,
+  send: 'OperationResult',
+  inflate: 'OperationResult',
+  burn: 'OperationResult',
+  link: 'OperationResult',
+  drainTo: null,
 };
 
 /**
@@ -1094,14 +1102,17 @@ interface AssetBase {
 export interface AssetNia extends AssetBase {
   issuedSupply: bigint;
 }
-export interface AssetIfaExact extends AssetBase {
+/** IFA and BFA may have no ticker (rgb-lib-wasm 1.0.0-beta.9): `null`. */
+export interface AssetIfaExact extends Omit<AssetBase, 'ticker'> {
+  ticker: string | null;
   initialSupply: bigint;
   maxSupply: bigint;
   knownCirculatingSupply: bigint;
   rejectListUrl: string | null;
 }
 /** A BFA is issued with no units: its supply is what was minted. */
-export interface AssetBfaExact extends AssetBase {
+export interface AssetBfaExact extends Omit<AssetBase, 'ticker'> {
+  ticker: string | null;
   knownCirculatingSupply: bigint;
   rejectListUrl: string | null;
 }
@@ -1219,12 +1230,21 @@ export function decodeCfa(value: unknown): AssetCfa {
     issuedSupply: supply(v.issuedSupply, 'issued supply', 'issuedSupply'),
   };
 }
+/**
+ * An IFA or BFA ticker: a non-empty string, or `null` for an asset issued
+ * without one (rgb-lib-wasm 1.0.0-beta.9). A missing field or `''` is not
+ * a beta.9 value.
+ */
+function optTicker(value: unknown): string | null {
+  if (value === null) return null;
+  return needStr(value, 'ticker', 'ticker');
+}
 export function decodeIfa(value: unknown): AssetIfaExact {
   const v = record(value, 'asset');
   const base = decodeBase(v);
   return {
     ...base,
-    ticker: needStr(v.ticker, 'ticker', 'ticker'),
+    ticker: optTicker(v.ticker),
     initialSupply: supply(v.initialSupply, 'initial supply', 'initialSupply'),
     maxSupply: supply(v.maxSupply, 'max supply', 'maxSupply'),
     knownCirculatingSupply: supply(
@@ -1240,7 +1260,7 @@ export function decodeBfa(value: unknown): AssetBfaExact {
   const base = decodeBase(v);
   return {
     ...base,
-    ticker: needStr(v.ticker, 'ticker', 'ticker'),
+    ticker: optTicker(v.ticker),
     knownCirculatingSupply: supply(
       v.knownCirculatingSupply,
       'circulating supply',
@@ -1251,8 +1271,10 @@ export function decodeBfa(value: unknown): AssetBfaExact {
 }
 
 /**
- * `getAssetMetadata`: the contract's genesis data, as on React Native. Supplies
- * stay exact u64 decimal strings; an absent optional field is left out.
+ * `getAssetMetadata`: the contract's genesis data. Supplies are exact
+ * bigints. `ticker` is always there: `null` for a CFA and for an IFA or BFA
+ * issued without one, as rgb-lib gives it; any other absent optional field
+ * is left out.
  */
 export function decodeAssetMetadata(value: unknown): AssetMetadata {
   const v = record(value, 'asset metadata');
@@ -1269,7 +1291,7 @@ export function decodeAssetMetadata(value: unknown): AssetMetadata {
     ),
     name: str(v.name, 'asset name'),
     precision: int(v.precision, 'precision', 'u8'),
-    ...(ticker !== null ? { ticker } : {}),
+    ticker,
     ...(details !== null ? { details } : {}),
     timestamp: toNumber(big(v.timestamp, 'timestamp', true), 'timestamp'),
     initialSupply: big(v.initialSupply, 'initial supply'),
@@ -1558,10 +1580,10 @@ const INVOICE_NETWORKS: Readonly<Record<string, BitcoinNetwork>> = {
   SignetCustom: 'signet_custom',
   Regtest: 'regtest',
 };
-/** beta.8 `TransportType` (`src/database/enums.rs`): its only variant. */
+/** beta.9 `TransportType` (`src/database/enums.rs`): its only variant. */
 const TRANSPORT_TYPES = ['JsonRpc'] as const;
 /**
- * Every beta.8 `AssetSchema`. Invoices, inspections and validations may name
+ * Every beta.9 `AssetSchema`. Invoices, inspections and validations may name
  * any of them, also a schema the wallet does not support.
  */
 const ASSET_SCHEMAS = ['Nia', 'Uda', 'Cfa', 'Ifa', 'Bfa'] as const;
@@ -1652,10 +1674,12 @@ export function publicInvoice(
   };
 }
 
-/** `OperationResult` of sendEnd, inflateEnd and burnEnd. The entropy is not read. */
+/** `OperationResult` of the sends, inflations, burns and links. */
 export interface Operation {
   txid: string;
   batchTransferIdx: number;
+  /** rgb-lib's entropy of the transfer's seal blindings (u64). */
+  entropy: bigint;
 }
 /**
  * `getReceivedMint`: the checked mints of the recipient, one per transfer.
@@ -1697,7 +1721,11 @@ export interface PsbtInspection {
   }[];
   totalInputSat: number;
   totalOutputSat: number;
-  feeSat: number;
+  /**
+   * `totalInputSat - totalOutputSat`, or `null` when the outputs exceed the
+   * inputs (rgb-lib-wasm 1.0.0-beta.9; was always a number).
+   */
+  feeSat: number | null;
   signatureCount: number;
   sizeVbytes: number;
 }
@@ -1736,7 +1764,7 @@ export function decodePsbtInspection(value: unknown): PsbtInspection {
     }),
     totalInputSat: sats(v.totalInputSat, 'totalInputSat'),
     totalOutputSat: sats(v.totalOutputSat, 'totalOutputSat'),
-    feeSat: sats(v.feeSat, 'feeSat'),
+    feeSat: v.feeSat === null ? null : sats(v.feeSat, 'feeSat'),
     signatureCount: int(v.signatureCount, 'signature count', 'u32'),
     sizeVbytes: sats(v.sizeVbytes, 'sizeVbytes'),
   };
@@ -1804,10 +1832,14 @@ export function decodeOperation(value: unknown): Operation {
   const batchTransferIdx = int(v.batchTransferIdx, 'batch transfer idx', 'i32');
   if (!/^[0-9a-f]{64}$/.test(txid) || batchTransferIdx < 0)
     rejected('Invalid operation result');
-  return { txid, batchTransferIdx };
+  return { txid, batchTransferIdx, entropy: big(v.entropy, 'entropy') };
 }
 export function publicOperation(value: Operation) {
-  return { txid: value.txid, batchTransferIdx: value.batchTransferIdx };
+  return {
+    txid: value.txid,
+    batchTransferIdx: value.batchTransferIdx,
+    entropy: value.entropy,
+  };
 }
 
 /**
@@ -1927,7 +1959,7 @@ const TRANSITION_TYPES = [
   'TransferLink',
   'Propagate',
 ] as const;
-/** `CloseMethod`: rgb-lib-wasm 1.0.0-beta.8 writes rgb-lib's spelling. */
+/** `CloseMethod`: rgb-lib-wasm 1.0.0-beta.9 writes rgb-lib's spelling. */
 const CLOSE_METHODS = {
   OpretFirst: 'OpretFirst',
   TapretFirst: 'TapretFirst',
@@ -2295,7 +2327,7 @@ const BITCOIN_NETWORKS = [
   'Regtest',
 ] as const;
 
-/** The Rust field types of the beta.8 `Error` variants, as text. */
+/** The Rust field types of the beta.9 `Error` variants, as text. */
 const ERROR_FIELD = {
   'String': (v: unknown, f: string) => str(v, f),
   'Vec<String>': (v: unknown, f: string) =>
@@ -2321,7 +2353,7 @@ export const ERROR_FIELD_TYPES: readonly string[] = Object.keys(ERROR_FIELD);
 
 /**
  * A failure: a JS `Error` whose `code` is the variant and whose other
- * properties are its fields in camelCase. The variant must be one of beta.8.
+ * properties are its fields in camelCase. The variant must be one of beta.9.
  * The message is the one of the earlier runtimes: the variant, then for a
  * struct variant its fields by their Rust names, in Rust order, exact.
  * Fields a struct variant does not have are ignored; a unit variant with

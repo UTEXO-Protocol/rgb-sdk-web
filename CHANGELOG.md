@@ -3,8 +3,8 @@
 ## 1.0.0-beta.22 (unreleased)
 
 Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.9 (rgb-lib 0.3.0-beta.9, RGB
-0.11.2-rc.4). Needs `@utexo/rgb-sdk-core` 1.0.0-beta.14 (nullable IFA/BFA
-ticker).
+0.11.2-rc.4). Needs `@utexo/rgb-sdk-core` 1.0.0-beta.14 (rgb-lib's result
+types: nullable tickers, `entropy`, receive and media shapes).
 
 ### Before you upgrade: IFA and BFA assets cannot be migrated
 
@@ -86,7 +86,6 @@ finish or fail their pending transfers.
   `abortPendingVanillaTx`** reject with `NATIVE_ERROR` (rgb-lib
   `UnknownTransfer`) and broadcast nothing; beta.21 broadcast such a PSBT.
   The same holds for a PSBT that another wallet instance began.
-
 - **Result types follow rgb-lib** (core 1.0.0-beta.14); the values are
   the ones this package already returned:
   - `blindReceive()` and `witnessReceive()`: `expirationTimestamp` is a
@@ -100,7 +99,6 @@ finish or fail their pending transfers.
 - **`witnessData.blinding`** (send and batch recipients) is a u64: pass a
   `bigint` or a decimal string above 2^53; a number above 2^53 is
   `INVALID_AMOUNT`.
-
 - **Results carry rgb-lib's `entropy`** (u64, `bigint`; core
   1.0.0-beta.14): `onchainSend()`, `onchainSendBatch()`, `inflate()`,
   `burn()`, `link()`, `linkEnd()` and `provideOutOfBandAck()` always have

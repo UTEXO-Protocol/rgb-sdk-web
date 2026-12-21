@@ -205,18 +205,15 @@ export const DEFAULT_EVM_MINT_LOCK_BLOCKS: Readonly<RgbLibWebMintLockBlocks> =
 
 /**
  * Core's default indexers, with Esplora where core's is Electrum (only
- * Esplora, over HTTP, works in the browser): UTEXO's on mainnet, and on
- * signet, which UTEXO serves over Electrum only, mempool.space's public one.
- * It answers no CORS preflight (OPTIONS is 404), but rgb-lib-wasm needs none:
- * esplora-client sends GETs without headers and broadcasts the hex as a
- * text/plain POST, both simple requests.
+ * Esplora, over HTTP, works in the browser): UTEXO's on mainnet and on
+ * signet.
  */
 const SDK_INDEXER_URLS: Readonly<Record<DefaultEndpointNetwork, string>> =
   Object.freeze({
     ...CORE_DEFAULT_INDEXER_URLS,
     mainnet: 'https://esplora-01.mint.utexo.com',
     utexo: 'https://dev.esplora-01.mint.utexo.com',
-    signet: 'https://mempool.space/signet/api',
+    signet: 'https://sandbox.esplora-01.mint.utexo.com',
   });
 const SDK_TRANSPORT_ENDPOINTS: Readonly<
   Record<DefaultEndpointNetwork, string>

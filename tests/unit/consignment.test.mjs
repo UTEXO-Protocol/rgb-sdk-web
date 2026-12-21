@@ -293,7 +293,7 @@ describe('RgbLibWeb.validateConsignment', () => {
       runtime: sig,
     });
     assert.deepEqual(sig.calls[0].args[1], {
-      Esplora: { url: 'https://mempool.space/signet/api' },
+      Esplora: { url: 'https://sandbox.esplora-01.mint.utexo.com' },
     });
     for (const network of ['regtest', 'signet_custom']) {
       await rejects(

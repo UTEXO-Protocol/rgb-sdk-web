@@ -337,13 +337,13 @@ describe('RgbLibWeb lifecycle', () => {
     assert.deepEqual(balance.vanilla, { settled: 5, future: 5, spendable: 5 });
   });
 
-  it("signet: mempool.space's Esplora and the UTEXO sandbox proxy by default", async () => {
+  it('signet: the UTEXO sandbox Esplora and proxy by default', async () => {
     const { engine, runtime } = create({ params: { network: 'signet' } });
     await engine.init();
     await engine.blindReceive({ assetId: 'rgb:fake-asset', amount: 1 });
     const online = runtime.calls.find((c) => c.name === 'goOnline').args[0];
     assert.deepEqual(online.indexerConfig, {
-      Esplora: { url: 'https://mempool.space/signet/api' },
+      Esplora: { url: 'https://sandbox.esplora-01.mint.utexo.com' },
     });
     const receive = runtime.calls.find((c) => c.name === 'blindReceive');
     assert.deepEqual(receive.args[5], [

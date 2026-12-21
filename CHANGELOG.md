@@ -89,9 +89,8 @@ finish or fail their pending transfers.
 
 ### Added
 
-- `signet` has a default indexer, mempool.space's public Esplora
-  `https://mempool.space/signet/api`, so `network: 'signet'` alone is enough
-  (was none). It answers no CORS preflight, which rgb-lib-wasm does not need.
+- `signet` has a default indexer, UTEXO's Esplora
+  `https://sandbox.esplora-01.mint.utexo.com`, so `network: 'signet'` alone is enough (was none).
 
 ### Fixed by rgb-lib-wasm 1.0.0-beta.9
 

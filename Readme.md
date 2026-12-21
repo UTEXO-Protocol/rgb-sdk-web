@@ -562,7 +562,7 @@ Network defaults:
 | --------------------- | ----------------------------------------------------------------------------- |
 | `mainnet`, `utexo`    | Yes: UTEXO Esplora and proxy                                                  |
 | `testnet`, `testnet4` | Yes: UTEXO Esplora and proxy                                                  |
-| `signet`              | Yes: mempool.space's public Esplora and the UTEXO sandbox proxy               |
+| `signet`              | Yes: UTEXO sandbox Esplora and proxy                                          |
 | `regtest`             | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
 | `signet_custom`       | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
 

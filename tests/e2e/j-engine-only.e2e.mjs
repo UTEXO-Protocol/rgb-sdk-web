@@ -6,7 +6,7 @@
  * link, checkProxyUrl and fillSpvProofs.
  */
 import { test, expect } from '@playwright/test';
-import { report } from '@utexo/rgb-sdk-core/conformance';
+import { report, HEX_32 } from '@utexo/rgb-sdk-core/conformance';
 import {
   bootWallet,
   fundAndCreateUtxos,
@@ -172,6 +172,9 @@ test('J: an invoice with no endpoint needs outOfBand, and the out-of-band flow s
       durationSeconds: 3600,
       outOfBand: true,
     });
+    // A blind receive has the invoice's public key and no address.
+    expect(inv.publicKey).toMatch(/^[0-9a-f]+$/);
+    expect(inv).not.toHaveProperty('address');
     const decoded = await wcall(sender, 'decodeRGBInvoice', {
       invoice: inv.invoice,
     });
@@ -202,6 +205,7 @@ test('J: an invoice with no endpoint needs outOfBand, and the out-of-band flow s
       outOfBand: true,
     });
     report('out-of-band send', sent);
+    expect(typeof sent.entropy).toBe('bigint');
     const consignment = await wcall(
       sender,
       'getConsignment',
@@ -255,6 +259,10 @@ test('J: UDA and CFA issue, list and send; a contract imports into another walle
     report('issueAssetCfaFromBytes', cfa);
     expect(cfa.issuedSupply).toBe(50n);
     expect(cfa.media?.mime).toBeTruthy();
+    expect(cfa.media?.digest).toMatch(HEX_32);
+    // A CFA has no ticker: the metadata says so with null.
+    const cfaMetadata = await wcall(sender, 'getAssetMetadata', cfa.assetId);
+    expect(cfaMetadata.ticker).toBeNull();
     const uda = await wcall(sender, 'issueAssetUdaFromBytes', {
       ticker: 'E2EU',
       name: 'E2E Unique',
@@ -378,6 +386,9 @@ test('J: inspectPsbt, descriptors, receive address, deleteTransfers, link and dr
       durationSeconds: 3600,
     };
     const earlier = await wcall(other, 'witnessReceive', receive);
+    // A witness receive has its public key and the address it receives on.
+    expect(earlier.publicKey).toMatch(/^[0-9a-f]+$/);
+    expect(earlier.address).toMatch(/^bcrt1/);
     const again = await wcall(other, 'witnessReceive', {
       ...receive,
       address: earlier.address,
@@ -422,6 +433,21 @@ test('J: inspectPsbt, descriptors, receive address, deleteTransfers, link and dr
     });
     report('link of an NIA', { code: linked.code, message: linked.message });
     expect(linked.operation).toBe('link');
+
+    // An IFA issued with linkRight holds a LinkRight allocation.
+    const linkable = await wcall(page, 'issueAssetIfa', {
+      ticker: 'E2EK',
+      name: 'E2E Linkable',
+      precision: 0,
+      amounts: [10],
+      inflationAmounts: [],
+      linkRight: true,
+    });
+    const allocations = (await wcall(page, 'listUnspents')).flatMap((u) =>
+      u.rgbAllocations.filter((a) => a.assetId === linkable.assetId)
+    );
+    report('allocations of a linkable IFA', allocations);
+    expect(allocations.map((a) => a.assignment.type)).toContain('LinkRight');
 
     // drainTo (core) needs destroyAssets, then empties the wallet.
     const refused = await wcallError(page, 'drainTo', { address: to });

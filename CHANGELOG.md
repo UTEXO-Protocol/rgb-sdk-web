@@ -87,6 +87,20 @@ finish or fail their pending transfers.
   `UnknownTransfer`) and broadcast nothing; beta.21 broadcast such a PSBT.
   The same holds for a PSBT that another wallet instance began.
 
+- **Result types follow rgb-lib** (core 1.0.0-beta.14); the values are
+  the ones this package already returned:
+  - `blindReceive()` and `witnessReceive()`: `expirationTimestamp` is a
+    `number`, never `null`; `publicKey` is typed; `address` is there for a
+    witness receive and left out for a blind one.
+  - An allocation's `assignment.type` can be `LinkRight` or `MintRight`;
+    `ReplaceRight` is gone (rgb-lib has no such assignment).
+  - `media` always has `filePath`, `digest` and `mime`, a BFA's too.
+  - A BFA's `knownCirculatingSupply` is always present.
+  - An invoice's `assetSchema` can be `Bfa`.
+- **`witnessData.blinding`** (send and batch recipients) is a u64: pass a
+  `bigint` or a decimal string above 2^53; a number above 2^53 is
+  `INVALID_AMOUNT`.
+
 ### Added
 
 - `signet` has a default indexer, UTEXO's Esplora

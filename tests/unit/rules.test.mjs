@@ -250,6 +250,37 @@ describe('onchainSend invoice rules', () => {
    */
   const begin = (runtime) => argsOf(runtime, 'send').slice(1, 7);
 
+  it('passes a u64 blinding above 2^53 exactly', async (t) => {
+    clock(t);
+    const { engine, runtime } = await ready({ invoice: invoice() });
+    await engine.onchainSend({
+      invoice: 'rgb:x',
+      amount: 10,
+      feeRate: 3,
+      witnessData: { amountSat: 1000, blinding: '18446744073709551615' },
+    });
+    assert.equal(
+      begin(runtime)[0][ASSET_ID][0].witnessData.blinding,
+      2n ** 64n - 1n
+    );
+  });
+
+  it('refuses a blinding number above 2^53 before any call', async (t) => {
+    clock(t);
+    const env = await ready({ invoice: invoice() });
+    await refused(
+      env,
+      () =>
+        env.engine.onchainSend({
+          invoice: 'rgb:x',
+          amount: 10,
+          feeRate: 3,
+          witnessData: { amountSat: 1000, blinding: 2 ** 53 + 2 },
+        }),
+      'INVALID_AMOUNT'
+    );
+  });
+
   it('passes the full wire arguments for an Any invoice', async (t) => {
     clock(t);
     const { engine, runtime } = await ready({ invoice: invoice() });

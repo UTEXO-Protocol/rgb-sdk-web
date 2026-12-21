@@ -1910,3 +1910,106 @@ describe('RgbLibWeb validation inside the queue', () => {
     });
   }
 });
+
+describe('rgb-lib shapes of core 1.0.0-beta.14', () => {
+  it('a blind receive has publicKey and no address; a witness one has its address', async () => {
+    const { engine } = await ready();
+    const blind = await engine.blindReceive({ assetId: ASSET_ID, amount: 1 });
+    assert.equal(blind.publicKey, 'pk');
+    assert.ok(!('address' in blind));
+    const witness = await engine.witnessReceive({ amount: 1n });
+    assert.equal(witness.publicKey, 'pk');
+    assert.equal(witness.address, 'bcrt1qwitness');
+    assert.equal(typeof witness.expirationTimestamp, 'number');
+  });
+
+  it('rejects a receive without an expiration as INVALID_NATIVE_RESPONSE', async () => {
+    const { engine } = await ready({
+      overrides: {
+        blindReceive: async () => ({
+          invoice: 'rgb:invoice',
+          recipientId: 'utxob:fake',
+          expirationTimestamp: null,
+          batchTransferIdx: 4,
+          publicKey: 'pk',
+          address: null,
+        }),
+      },
+    });
+    await rejects(
+      engine.blindReceive({ assetId: ASSET_ID, amount: 1 }),
+      'INVALID_NATIVE_RESPONSE',
+      'blindReceive'
+    );
+  });
+
+  const unspentWith = (assignment) => ({
+    listUnspents: async () => [
+      {
+        utxo: {
+          outpoint: { txid: TXID, vout: 0 },
+          btcAmount: 1000n,
+          colorable: true,
+          exists: true,
+          derivationIndex: 0,
+        },
+        rgbAllocations: [{ assetId: ASSET_ID, assignment, settled: true }],
+        pendingBlinded: 0,
+      },
+    ],
+  });
+
+  for (const type of ['LinkRight', 'MintRight']) {
+    it(`lists a ${type} allocation with its type`, async () => {
+      const { engine } = await ready({ overrides: unspentWith(type) });
+      const [unspent] = await engine.listUnspents();
+      assert.deepEqual(unspent.rgbAllocations[0].assignment, { type });
+    });
+  }
+
+  it('rejects an assignment rgb-lib does not have (ReplaceRight)', async () => {
+    const { engine } = await ready({ overrides: unspentWith('ReplaceRight') });
+    await rejects(
+      engine.listUnspents(),
+      'INVALID_NATIVE_RESPONSE',
+      'listUnspents'
+    );
+  });
+
+  it('gives a BFA its media digest and known circulating supply', async () => {
+    const media = {
+      filePath: '/m',
+      digest: 'ab'.repeat(32),
+      mime: 'image/png',
+    };
+    const bfa = {
+      assetId: 'rgb:bfa',
+      ticker: null,
+      name: 'BFA',
+      details: null,
+      precision: 0,
+      knownCirculatingSupply: 5n,
+      timestamp: 1700000000n,
+      addedAt: 1700000001n,
+      balance: { settled: 0n, future: 0n, spendable: 0n },
+      media,
+      rejectList: null,
+      bridgeLocation: null,
+    };
+    const lists = (asset) => ({
+      listAssets: () => ({ bfa: [asset] }),
+    });
+    const { engine } = await ready({ overrides: lists(bfa) });
+    const [listed] = (await engine.listAssets()).bfa;
+    assert.deepEqual(listed.media, media);
+    assert.equal(listed.knownCirculatingSupply, 5n);
+
+    const { knownCirculatingSupply: _, ...missing } = bfa;
+    const without = await ready({ overrides: lists(missing) });
+    await rejects(
+      without.engine.listAssets(),
+      'INVALID_NATIVE_RESPONSE',
+      'listAssets'
+    );
+  });
+});

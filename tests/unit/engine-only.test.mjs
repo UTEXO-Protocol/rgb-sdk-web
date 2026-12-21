@@ -135,6 +135,7 @@ describe('out of band', () => {
     assert.deepEqual(await engine.provideOutOfBandAck('utxob:recipient'), {
       txid: TXID,
       batchTransferIdx: 9,
+      entropy: 7n,
     });
     assert.equal(args('provideOutOfBandAck')[1], 'utxob:recipient');
     const waiting = await ready({
@@ -592,7 +593,7 @@ describe('link', () => {
   it("link is rgb-lib-wasm's one-step link", async () => {
     const { engine, runtime, names } = await ready();
     const result = await engine.link(LINK);
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 6 });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 6, entropy: 1n });
     const link = runtime.calls.find((c) => c.name === 'link');
     // online, assetId, linkedToContract, feeRate, minConfirmations,
     // skipContractChecks, signal
@@ -625,6 +626,7 @@ describe('link', () => {
     assert.deepEqual(await engine.linkEnd({ signedPsbt: 'signed-elsewhere' }), {
       txid: TXID,
       batchTransferIdx: 6,
+      entropy: 1n,
     });
   });
 

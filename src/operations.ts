@@ -38,7 +38,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
   AmountInput,
   BurnParams,
-  BurnResult,
+  OperationEndResult,
   CreateUtxosBeginRequestModel,
   CreateUtxosEndRequestModel,
   EstimateFeeResult,
@@ -1260,7 +1260,7 @@ async function endOnce(
   signedPsbt: string,
   kind: 'Send' | 'Burn' | 'Inflation',
   end: () => Promise<unknown>
-) {
+): Promise<OperationEndResult> {
   try {
     return codec.publicOperation(codec.decodeOperation(await end()));
   } catch (error) {
@@ -1272,6 +1272,7 @@ async function endOnce(
         (t) => t.txid === txid && t.kind === kind && SUBMITTED.has(t.status)
       );
     if (!submitted) throw error;
+    // The transfers keep no entropy: the result leaves it out.
     return { txid, batchTransferIdx: submitted.batchTransferIdx };
   }
 }
@@ -1496,7 +1497,7 @@ export const burnBegin = operation({
 
 export const burnEnd = operation({
   prepare: (p: { signedPsbt: string }) => signedPsbtOf(p),
-  execute: (s: WasmSession, signedPsbt): Promise<BurnResult> =>
+  execute: (s: WasmSession, signedPsbt): Promise<OperationEndResult> =>
     endOnce(s, signedPsbt, 'Burn', () =>
       s.wallet.burnEnd(s.connected(), signedPsbt)
     ),

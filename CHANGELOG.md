@@ -101,6 +101,15 @@ finish or fail their pending transfers.
   `bigint` or a decimal string above 2^53; a number above 2^53 is
   `INVALID_AMOUNT`.
 
+- **Results carry rgb-lib's `entropy`** (u64, `bigint`; core
+  1.0.0-beta.14): `onchainSend()`, `onchainSendBatch()`, `inflate()`,
+  `burn()`, `link()`, `linkEnd()` and `provideOutOfBandAck()` always have
+  it. `beginEnd.onchainSendEnd()`,
+  `inflateEnd()` and `burnEnd()` (now `OperationEndResult`; `burnEnd` gave a
+  `BurnResult`) have it on the end that submits the operation, and leave it
+  out when a repeated end resolves from the wallet's transfers, which do not
+  keep it.
+
 ### Added
 
 - `signet` has a default indexer, UTEXO's Esplora

@@ -268,7 +268,7 @@ describe('burnEnd', () => {
   it('submits exactly the signed PSBT it is given', async () => {
     const { engine, runtime, names } = await ready();
     const result = await engine.beginEnd.burnEnd({ signedPsbt: PSBT });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4 });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4, entropy: 5n });
     assert.equal(runtime.calls.at(-1).args[1], PSBT);
     assert.ok(!names().includes('signPsbt'));
   });
@@ -609,6 +609,37 @@ describe('psbt carrier', () => {
         'INVALID_PARAMS',
         'estimateFee'
       );
+    });
+  }
+});
+
+describe('entropy of an end', () => {
+  const ends = [
+    ['onchainSendEnd', 'sendEnd', 'Send', 9, 7n],
+    ['inflateEnd', 'inflateEnd', 'Inflation', 2, 1n],
+    ['burnEnd', 'burnEnd', 'Burn', 4, 5n],
+  ];
+  for (const [method, wasm, kind, batch, entropy] of ends) {
+    it(`${method} gives rgb-lib's entropy on the first end`, async () => {
+      const { engine } = await ready();
+      const result = await engine.beginEnd[method]({ signedPsbt: PSBT });
+      assert.match(result.txid, /^[0-9a-f]{64}$/);
+      assert.equal(result.batchTransferIdx, batch);
+      assert.equal(result.entropy, entropy);
+    });
+
+    it(`${method} leaves entropy out when a repeated end reads the history`, async () => {
+      const { engine } = await ready({
+        overrides: {
+          [wasm]: alreadyEnded,
+          listTransfers: () => [
+            transfer({ kind, batchTransferIdx: batch, status: 'Settled' }),
+          ],
+        },
+      });
+      const result = await engine.beginEnd[method]({ signedPsbt: PSBT });
+      assert.deepEqual(result, { txid: TXID, batchTransferIdx: batch });
+      assert.ok(!('entropy' in result));
     });
   }
 });

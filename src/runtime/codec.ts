@@ -404,7 +404,7 @@ export const FIELDS = {
     fields: {
       txid: 'mapped',
       batchTransferIdx: 'mapped',
-      entropy: NOT_IN_CORE,
+      entropy: 'mapped',
     },
   },
   SendBeginResult: {
@@ -1674,10 +1674,12 @@ export function publicInvoice(
   };
 }
 
-/** `OperationResult` of sendEnd, inflateEnd and burnEnd. The entropy is not read. */
+/** `OperationResult` of the sends, inflations, burns and links. */
 export interface Operation {
   txid: string;
   batchTransferIdx: number;
+  /** rgb-lib's entropy of the transfer's seal blindings (u64). */
+  entropy: bigint;
 }
 /**
  * `getReceivedMint`: the checked mints of the recipient, one per transfer.
@@ -1830,10 +1832,14 @@ export function decodeOperation(value: unknown): Operation {
   const batchTransferIdx = int(v.batchTransferIdx, 'batch transfer idx', 'i32');
   if (!/^[0-9a-f]{64}$/.test(txid) || batchTransferIdx < 0)
     rejected('Invalid operation result');
-  return { txid, batchTransferIdx };
+  return { txid, batchTransferIdx, entropy: big(v.entropy, 'entropy') };
 }
 export function publicOperation(value: Operation) {
-  return { txid: value.txid, batchTransferIdx: value.batchTransferIdx };
+  return {
+    txid: value.txid,
+    batchTransferIdx: value.batchTransferIdx,
+    entropy: value.entropy,
+  };
 }
 
 /**

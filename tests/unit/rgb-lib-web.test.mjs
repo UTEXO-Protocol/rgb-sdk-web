@@ -717,7 +717,7 @@ describe('RgbLibWeb operations', () => {
       amount: 10,
       feeRate: 2,
     });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9 });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9, entropy: 7n });
     const send = runtime.calls.find((c) => c.name === 'send').args;
     // online, recipientMap, donation, feeRate, minConfirmations,
     // expirationTimestamp, senderTransportEndpoint, signal
@@ -880,7 +880,7 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
       feeRate: 3,
       donation: true,
     });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9 });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 9, entropy: 7n });
     const begin = sendArgsOf(runtime);
     const map = begin[1];
     assert.deepEqual(Object.keys(map), [ASSET_ID, OTHER]);
@@ -1090,7 +1090,7 @@ describe('RgbLibWeb onchainSendBatch (C4)', () => {
     );
     assert.deepEqual(
       await engine.beginEnd.onchainSendEnd({ signedPsbt: 'signed-elsewhere' }),
-      { txid: TXID, batchTransferIdx: 9 }
+      { txid: TXID, batchTransferIdx: 9, entropy: 7n }
     );
   });
 
@@ -1382,7 +1382,7 @@ describe('RgbLibWeb IFA', () => {
       feeRate: 3,
       minConfirmations: 2,
     });
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 2 });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 2, entropy: 1n });
     const call = runtime.calls.find((c) => c.name === 'inflate').args;
     // online, assetId, inflationAmounts, feeRate, minConfirmations, signal
     assert.equal(call.length, 6);
@@ -1606,7 +1606,7 @@ describe('RgbLibWeb burn', () => {
   it("is rgb-lib-wasm's one-step burn, with an exact BigInt amount", async () => {
     const { engine, runtime, names } = await ready();
     const result = await engine.burn(params());
-    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4 });
+    assert.deepEqual(result, { txid: TXID, batchTransferIdx: 4, entropy: 5n });
     const call = runtime.calls.find((c) => c.name === 'burn').args;
     // online, assetId, amount, burnReason, feeRate, minConfirmations, signal
     assert.equal(call.length, 7);

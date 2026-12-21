@@ -267,6 +267,7 @@ export const golden = {
       value: {
         txid: "f3ae83cc3376ed068f40a75ac4ad4d482f34a298f18da31259adcda9c62a2c3d",
         batchTransferIdx: 3,
+        entropy: 9520780218206257018n,
       },
     },
     calls: [
@@ -1859,6 +1860,7 @@ export const golden = {
       value: {
         txid: "d897dd207cc49bec3aaa5337b01ea7c37b11c0ea29ade216bd792e263d83ce59",
         batchTransferIdx: 4,
+        entropy: 12269046403045481683n,
       },
     },
     calls: [
@@ -1873,6 +1875,7 @@ export const golden = {
       value: {
         txid: "5ea7f21cbfed7a742e99e1eb4323577ccb8404ae26e6fbcead0d5e9689ff16e4",
         batchTransferIdx: 5,
+        entropy: 17777150513769081844n,
       },
     },
     calls: [

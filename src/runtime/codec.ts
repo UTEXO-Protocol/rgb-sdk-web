@@ -1271,8 +1271,10 @@ export function decodeBfa(value: unknown): AssetBfaExact {
 }
 
 /**
- * `getAssetMetadata`: the contract's genesis data, as on React Native. Supplies
- * stay exact u64 decimal strings; an absent optional field is left out.
+ * `getAssetMetadata`: the contract's genesis data. Supplies are exact
+ * bigints. `ticker` is always there: `null` for a CFA and for an IFA or BFA
+ * issued without one, as rgb-lib gives it; any other absent optional field
+ * is left out.
  */
 export function decodeAssetMetadata(value: unknown): AssetMetadata {
   const v = record(value, 'asset metadata');
@@ -1289,7 +1291,7 @@ export function decodeAssetMetadata(value: unknown): AssetMetadata {
     ),
     name: str(v.name, 'asset name'),
     precision: int(v.precision, 'precision', 'u8'),
-    ...(ticker !== null ? { ticker } : {}),
+    ticker,
     ...(details !== null ? { details } : {}),
     timestamp: toNumber(big(v.timestamp, 'timestamp', true), 'timestamp'),
     initialSupply: big(v.initialSupply, 'initial supply'),

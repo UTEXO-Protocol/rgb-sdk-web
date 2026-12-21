@@ -420,31 +420,37 @@ describe('getAssetMetadata', () => {
     assert.deepEqual(args('getAssetMetadata'), [ASSET_ID]);
   });
 
-  it('leaves ticker out for an IFA without one (beta.9)', async () => {
-    const { engine } = await ready({
-      overrides: {
-        getAssetMetadata: () => ({
-          assetSchema: 'Ifa',
-          initialSupply: 100n,
-          maxSupply: 100n,
-          knownCirculatingSupply: 100n,
-          timestamp: 1700000000n,
-          name: 'No ticker',
-          precision: 0,
-          ticker: null,
-          details: null,
-          token: null,
-          bridgeLocation: null,
-          rejectList: null,
-          linkedFromContract: null,
-          linkedToContract: null,
-        }),
-      },
+  for (const assetSchema of ['Cfa', 'Ifa', 'Bfa']) {
+    it(`gives ticker: null for a ${assetSchema} without one`, async () => {
+      const { engine } = await ready({
+        overrides: {
+          getAssetMetadata: () => ({
+            assetSchema,
+            initialSupply: 100n,
+            maxSupply: 100n,
+            knownCirculatingSupply: 100n,
+            timestamp: 1700000000n,
+            name: 'No ticker',
+            precision: 0,
+            ticker: null,
+            details: null,
+            token: null,
+            bridgeLocation: null,
+            rejectList: null,
+            linkedFromContract: null,
+            linkedToContract: null,
+          }),
+        },
+      });
+      const metadata = await engine.getAssetMetadata(ASSET_ID);
+      assert.equal(metadata.assetSchema, assetSchema);
+      assert.ok('ticker' in metadata, JSON.stringify(Object.keys(metadata)));
+      assert.equal(metadata.ticker, null);
+      // Other absent optional fields stay left out.
+      assert.ok(!('details' in metadata));
+      assert.ok(!('rejectListUrl' in metadata));
     });
-    const metadata = await engine.getAssetMetadata(ASSET_ID);
-    assert.equal(metadata.name, 'No ticker');
-    assert.ok(!('ticker' in metadata), JSON.stringify(Object.keys(metadata)));
-  });
+  }
 
   it('maps an unknown asset to ASSET_NOT_FOUND', async () => {
     const { engine } = await ready({

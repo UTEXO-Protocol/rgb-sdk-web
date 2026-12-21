@@ -34,7 +34,8 @@ finish or fail their pending transfers.
   `issueAssetIfa()` and `issueAssetBfa()` take `ticker?: string | null`
   (omitted or `null`: no ticker), and the IFA and BFA assets of
   `listAssets()` and of the issue results have `ticker: string | null`;
-  `getAssetMetadata()` leaves `ticker` out for such an asset. A given ticker
+  `getAssetMetadata()` always has `ticker`: `null` for such an asset and
+  for a CFA (it left the field out before). A given ticker
   has 1 to 16 Unicode characters, any case (IFA no longer needs upper
   case), else `INVALID_PARAMS` (rgb-lib `InvalidTicker`); a ticker that is
   not a string is `INVALID_PARAMS` before any call. NIA and UDA keep their

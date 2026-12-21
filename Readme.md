@@ -217,7 +217,7 @@ const asset = await wallet.issueAssetNia({
   Mainnet needs `allowRecklessSchemas` for IFA.
 - The IFA and BFA `ticker` is optional: leave it out or pass `null` to issue
   without one; `listAssets()` and the issue result then give `ticker: null`
-  (`getAssetMetadata()` leaves `ticker` out). A given ticker has 1 to 16
+  (`getAssetMetadata()` gives `ticker: null` too). A given ticker has 1 to 16
   Unicode characters in any case, else `INVALID_PARAMS`. NIA and UDA keep
   their rules (a ticker is required).
 - The one-step `createUtxos`, `sendBtc`, `onchainSend`, `onchainSendBatch`,

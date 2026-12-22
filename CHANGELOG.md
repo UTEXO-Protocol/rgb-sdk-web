@@ -1,6 +1,22 @@
 # Changelog
 
-## 1.0.0-beta.22 (unreleased)
+## Unreleased
+
+### Changed (breaking)
+
+- **A fungible invoice is paid the amount you pass, as in rgb-lib.**
+  `onchainSend`, `onchainSendBatch` and their `beginEnd` begins send
+  `amount` as given, also when it differs from the invoice's (it was
+  `INVALID_PARAMS`, `Amount override does not match invoice`); omit it to
+  pay the invoice's amount. The invoice and its recipient details stay as
+  they are, for Witness and Blinded recipients. The receiver decides: an
+  invoice made with `receiveAmountPolicy` `Exact` refuses another amount,
+  and `AtLeast` a lower one; the transfer then fails, and the SDK does not
+  send it again at the invoice's amount. If you relied on the refusal to
+  catch a wrong amount, compare it with `decodeRGBInvoice()` before you
+  send. Invoices with no amount, and non-fungible ones, are not affected.
+
+## 1.0.0-beta.22
 
 Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.9 (rgb-lib 0.3.0-beta.9, RGB
 0.11.2-rc.4). Needs `@utexo/rgb-sdk-core` 1.0.0-beta.14 (rgb-lib's result

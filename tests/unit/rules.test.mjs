@@ -364,12 +364,6 @@ describe('onchainSend invoice rules', () => {
     ],
     ['Any without amount', {}, {}, 'Amount is required'],
     [
-      'a Fungible amount mismatch',
-      { assignment: { Fungible: 10n } },
-      { amount: 9 },
-      'Amount override does not match invoice',
-    ],
-    [
       'an amount on a NonFungible invoice',
       { assignment: 'NonFungible' },
       { amount: 1 },
@@ -527,6 +521,143 @@ describe('onchainSend invoice rules', () => {
       assert.equal(asset, params.assetId ?? ASSET_ID);
       assert.deepEqual(recipients[asset][0].assignment, assignment);
     });
+});
+
+describe('the amount of a fungible invoice, as rgb-lib', () => {
+  const INVOICE_AMOUNT = 200_000n;
+  const fungible = (over = {}) =>
+    invoice({ assignment: { Fungible: INVOICE_AMOUNT }, ...over });
+  const recipients = {
+    Blinded: { invoice: {}, params: {} },
+    Witness: {
+      invoice: { recipientId: 'wvout:x' },
+      params: { witnessData: { amountSat: 1000 } },
+    },
+  };
+  const steps = {
+    onchainSend: (engine, p) => engine.onchainSend(p),
+    onchainSendBegin: (engine, p) => engine.beginEnd.onchainSendBegin(p),
+    onchainSendBatch: (engine, { feeRate, ...p }) =>
+      engine.onchainSendBatch({ recipients: [p], feeRate }),
+    onchainSendBatchBegin: (engine, { feeRate, ...p }) =>
+      engine.beginEnd.onchainSendBatchBegin({ recipients: [p], feeRate }),
+  };
+  /** The one recipient the wallet got. */
+  const sent = (runtime) => sendArgs(runtime)[1][ASSET_ID][0];
+  /** Rejects with INVALID_PARAMS and `message`; the wallet sends nothing. */
+  async function noSend(env, run, message) {
+    await assert.rejects(run(), (error) => {
+      assert.ok(isEngineError(error, 'INVALID_PARAMS'), error?.message);
+      assert.equal(error.message, message);
+      return true;
+    });
+    assert.ok(!env.names().some(SENDS));
+  }
+
+  for (const [step, run] of Object.entries(steps))
+    for (const [kind, r] of Object.entries(recipients))
+      for (const [label, amount, expected] of [
+        ['a lower', 100_000, 100_000n],
+        ['the equal', 200_000, 200_000n],
+        ['a higher', 300_000n, 300_000n],
+        ['an omitted', undefined, INVOICE_AMOUNT],
+      ])
+        it(`${step} sends ${label} amount to a ${kind} recipient`, async (t) => {
+          clock(t);
+          const { engine, runtime } = await ready({
+            invoice: fungible(r.invoice),
+          });
+          await run(engine, {
+            invoice: 'rgb:x',
+            ...(amount === undefined ? {} : { amount }),
+            ...r.params,
+          });
+          const one = sent(runtime);
+          assert.deepEqual(one.assignment, { Fungible: expected });
+          // The invoice's recipient details are kept as they are.
+          assert.equal(
+            one.recipientId,
+            r.invoice.recipientId ?? 'utxob:recipient'
+          );
+          assert.deepEqual(one.transportEndpoints, ['rpc://proxy']);
+          assert.equal(one.publicKey, 'pk');
+          assert.equal(one.encryption, 'Required');
+          assert.equal(one.expirationTimestamp, BigInt(NOW + 7200));
+        });
+
+  for (const [label, amount] of [
+    ['zero', 0],
+    ['negative', -1],
+    ['fractional', 1.5],
+    ['above u64', '18446744073709551616'],
+  ])
+    it(`refuses a ${label} amount before any call`, async (t) => {
+      clock(t);
+      const env = await ready({ invoice: fungible() });
+      await refused(
+        env,
+        () => env.engine.onchainSend({ invoice: 'rgb:x', amount }),
+        'INVALID_AMOUNT'
+      );
+    });
+
+  for (const [label, over, params, message] of [
+    [
+      'another network',
+      { network: 'Mainnet' },
+      {},
+      'Invoice network does not match wallet',
+    ],
+    [
+      'a different asset',
+      {},
+      { assetId: 'rgb:other' },
+      'Asset override does not match invoice',
+    ],
+    [
+      'an invoice that expires too soon',
+      { expirationTimestamp: BigInt(NOW + 900) },
+      {},
+      'Invoice expires too soon',
+    ],
+  ])
+    it(`keeps refusing ${label}`, async (t) => {
+      clock(t);
+      const env = await ready({ invoice: fungible(over) });
+      await noSend(
+        env,
+        () =>
+          env.engine.onchainSend({
+            invoice: 'rgb:x',
+            amount: 100_000,
+            ...params,
+          }),
+        message
+      );
+    });
+
+  it('does not change an open-amount or a non-fungible invoice', async (t) => {
+    clock(t);
+    const open = await ready({ invoice: invoice() });
+    await open.engine.onchainSend({ invoice: 'rgb:x', amount: 7 });
+    assert.deepEqual(sent(open.runtime).assignment, { Fungible: 7n });
+
+    const openEmpty = await ready({ invoice: invoice() });
+    await noSend(
+      openEmpty,
+      () => openEmpty.engine.onchainSend({ invoice: 'rgb:x' }),
+      'Amount is required'
+    );
+
+    const nft = await ready({
+      invoice: invoice({ assignment: 'NonFungible' }),
+    });
+    await noSend(
+      nft,
+      () => nft.engine.onchainSend({ invoice: 'rgb:x', amount: 1 }),
+      'Amount override is incompatible with invoice'
+    );
+  });
 });
 
 describe('other parity rules', () => {

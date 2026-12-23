@@ -909,9 +909,10 @@ function resolveRecipient(
     if (n === null || n === 0n) fail('Amount is required');
     assignment = { Fungible: n };
   } else if (invoice.assignment.type === 'Fungible') {
-    if (n !== null && n !== invoice.assignment.amount)
-      fail('Amount override does not match invoice');
-    assignment = codec.encodeAssignment(invoice.assignment);
+    // As rgb-lib: the caller's amount is sent as given (the invoice's when
+    // omitted), and the receiver's amount policy decides whether it is taken.
+    assignment =
+      n === null ? codec.encodeAssignment(invoice.assignment) : { Fungible: n };
   } else {
     if (n !== null) fail('Amount override is incompatible with invoice');
     assignment = codec.encodeAssignment(invoice.assignment);

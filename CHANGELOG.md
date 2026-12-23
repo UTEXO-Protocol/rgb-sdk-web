@@ -1,6 +1,18 @@
 # Changelog
 
-## 1.0.0-beta.22 (unreleased)
+## Unreleased
+
+### Changed (breaking)
+
+- Requires `@utexo/rgb-sdk-core` `^1.0.0-beta.15`.
+- `onchainSend`, `onchainSendBatch` and their `beginEnd` begins send the given
+  `amount` even when it differs from the invoice's, as rgb-lib does (it was
+  `INVALID_PARAMS`). Without `amount` they send the invoice's.
+- The receiver's `receiveAmountPolicy` decides whether another amount is
+  accepted; a refused transfer becomes `Failed`. `donation: true` sends are
+  not checked.
+
+## 1.0.0-beta.22
 
 Runs on `@utexo/rgb-lib-wasm` 1.0.0-beta.9 (rgb-lib 0.3.0-beta.9, RGB
 0.11.2-rc.4). Needs `@utexo/rgb-sdk-core` 1.0.0-beta.14 (rgb-lib's result

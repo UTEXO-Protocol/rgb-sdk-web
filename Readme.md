@@ -23,7 +23,7 @@ This package has no Lightning.
 ## Installation
 
 ```bash
-npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.14
+npm install @utexo/rgb-sdk-web @utexo/rgb-sdk-core@1.0.0-beta.15
 ```
 
 ## Bundler setup
@@ -126,6 +126,15 @@ const { txid } = await wallet.onchainSend({
   witnessData: { amountSat: 1000 }, // only for a witness invoice
 });
 ```
+
+As in rgb-lib, `amount` is sent as given, also when the invoice names another
+amount: leave it out to pay the invoice's. The invoice and its recipient stay
+as they are. The receiver decides whether it takes another amount: an invoice
+made with `receiveAmountPolicy: 'Exact'` refuses it, and one with `'AtLeast'`
+a lower one. A refused transfer becomes `Failed` on `refresh()`; the SDK does
+not send it again at the invoice's amount. A `donation: true` send is not
+checked: any amount goes through. The same holds for each recipient of
+`onchainSendBatch`.
 
 A transfer completes in steps: the receiver accepts the consignment, then the
 transaction confirms. Call `refresh()` on both wallets until the transfer is
@@ -558,13 +567,13 @@ Pass exactly one of `mnemonic` and `keys`, and at most one of `runtime` and
 
 Network defaults:
 
-| Network               | Enough to set `network` alone?                                                |
-| --------------------- | ----------------------------------------------------------------------------- |
-| `mainnet`, `utexo`    | Yes: UTEXO Esplora and proxy                                                  |
-| `testnet`, `testnet4` | Yes: UTEXO Esplora and proxy                                                  |
-| `signet`              | Yes: UTEXO sandbox Esplora and proxy                                          |
-| `regtest`             | No: set `indexerUrl` and `proxyEndpoint` to your local stand                  |
-| `signet_custom`       | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers   |
+| Network               | Enough to set `network` alone?                                              |
+| --------------------- | --------------------------------------------------------------------------- |
+| `mainnet`, `utexo`    | Yes: UTEXO Esplora and proxy                                                |
+| `testnet`, `testnet4` | Yes: UTEXO Esplora and proxy                                                |
+| `signet`              | Yes: UTEXO sandbox Esplora and proxy                                        |
+| `regtest`             | No: set `indexerUrl` and `proxyEndpoint` to your local stand                |
+| `signet_custom`       | No: set `indexerUrl` (Esplora) and `proxyEndpoint` to your signet's servers |
 
 `signet_custom` is a signet with its own challenge (rgb-lib's `SignetCustom`).
 Keys and addresses are the same as on `signet`, but its RGB invoices and assets

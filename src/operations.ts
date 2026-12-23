@@ -896,6 +896,12 @@ function resolveRecipient(
     fail('outOfBand: the invoice has a transport endpoint');
   const asset = invoice.assetId ?? r.assetId ?? fail('Asset ID is required');
   const n = r.amount;
+  if (
+    invoice.assignment.type === 'Fungible' &&
+    invoice.assignment.amount === 0n &&
+    n === null
+  )
+    fail('Amount is required');
   let assignment: unknown;
   if (
     invoice.assignment.type === 'Any' &&

@@ -132,8 +132,9 @@ amount: leave it out to pay the invoice's. The invoice and its recipient stay
 as they are. The receiver decides whether it takes another amount: an invoice
 made with `receiveAmountPolicy: 'Exact'` refuses it, and one with `'AtLeast'`
 a lower one. A refused transfer becomes `Failed` on `refresh()`; the SDK does
-not send it again at the invoice's amount. The same holds for each recipient
-of `onchainSendBatch`.
+not send it again at the invoice's amount. A `donation: true` send is not
+checked: any amount goes through. The same holds for each recipient of
+`onchainSendBatch`.
 
 A transfer completes in steps: the receiver accepts the consignment, then the
 transaction confirms. Call `refresh()` on both wallets until the transfer is

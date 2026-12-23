@@ -364,6 +364,12 @@ describe('onchainSend invoice rules', () => {
     ],
     ['Any without amount', {}, {}, 'Amount is required'],
     [
+      'an open Fungible invoice without amount',
+      { assignment: { Fungible: 0n } },
+      {},
+      'Amount is required',
+    ],
+    [
       'an amount on a NonFungible invoice',
       { assignment: 'NonFungible' },
       { amount: 1 },
@@ -379,6 +385,25 @@ describe('onchainSend invoice rules', () => {
         (e) => isEngineError(e, 'INVALID_PARAMS') && e.message === message
       );
       assert.ok(!names().some(SENDS));
+    });
+
+  for (const step of ['onchainSend', 'onchainSendBegin'])
+    it(`${step} refuses an open Fungible invoice without an amount before calling the runtime`, async (t) => {
+      clock(t);
+      const env = await ready({
+        invoice: invoice({ assignment: { Fungible: 0n } }),
+      });
+      const run =
+        step === 'onchainSend'
+          ? env.engine.onchainSend({ invoice: 'rgb:x' })
+          : env.engine.beginEnd.onchainSendBegin({ invoice: 'rgb:x' });
+      await assert.rejects(
+        run,
+        (e) =>
+          isEngineError(e, 'INVALID_PARAMS') &&
+          e.message === 'Amount is required'
+      );
+      assert.ok(!env.names().some(SENDS));
     });
 
   for (const step of ['onchainSend', 'onchainSendBegin'])

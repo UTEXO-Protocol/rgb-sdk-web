@@ -4,6 +4,7 @@
 
 ### Changed (breaking)
 
+- Requires `@utexo/rgb-sdk-core` `^1.0.0-beta.15`.
 - `onchainSend`, `onchainSendBatch` and their `beginEnd` begins send the given
   `amount` even when it differs from the invoice's, as rgb-lib does (it was
   `INVALID_PARAMS`). Without `amount` they send the invoice's.
